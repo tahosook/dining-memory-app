@@ -3,6 +3,25 @@ export {
   deriveSceneFromDishes,
   normalizeMediaPipeStaticImageResult,
 } from './mediapipeStaticImageNormalizer';
+export {
+  createEmptyMultiModelPredictions,
+  getMultiModelBridgeAvailability,
+  prewarmMultiModelMealInputAssist,
+  runMultiModelMealInputAssist,
+  type MultiModelBridgeAvailability,
+  type MultiModelMealAssistRunner,
+  type MultiModelPredictionEntry,
+  type MultiModelPredictionsMap,
+  type MultiModelRunOptions,
+  type MultiModelRunResult,
+  type MultiModelSlotStatus,
+} from './multiModelMealAssistRunner';
+export {
+  extractMultiModelPredictionInsights,
+  type MultiModelPredictionInsights,
+  type MultiModelRawLabelScore,
+  type MultiModelTopRawLabels,
+} from './mediapipeStaticImageNormalizer';
 export { createMealInputAssistPolicy } from './policy';
 export { invalidateMealInputAssistEnvironment } from './environment';
 export { getMediaPipeStaticImageAvailability } from './mediapipeStaticImageProvider';

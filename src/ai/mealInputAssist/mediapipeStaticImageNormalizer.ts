@@ -208,6 +208,120 @@ export function deriveSceneFromDishes(input: SceneDerivationInput): string | nul
   return null;
 }
 
+export interface MultiModelRawLabelScore {
+  label: string;
+  score: number;
+}
+
+export type MultiModelTopRawLabels =
+  | MultiModelRawLabelScore[]
+  | {
+      main: MultiModelRawLabelScore[];
+      side: MultiModelRawLabelScore[];
+    };
+
+export interface MultiModelPredictionInsights {
+  topRawLabels: MultiModelTopRawLabels | null;
+  derivedScene: string | null;
+}
+
+const MAX_TOP_RAW_LABELS = 3;
+
+function roundScore(score: number): number {
+  return Math.round(score * 10000) / 10000;
+}
+
+/**
+ * Extracts Top-3 raw labels (or main Top-3 + side Top-3 for dual-dish results)
+ * and derived scene metadata without altering the core provider normalization contract.
+ */
+export function extractMultiModelPredictionInsights(
+  rawResult: MediaPipeStaticImageRawResult
+): MultiModelPredictionInsights {
+  const sortableCategories = (rawResult.categories ?? [])
+    .map(category => toSortableCategory(category))
+    .filter((category): category is { label: string; score: number } => Boolean(category))
+    .sort((left, right) => right.score - left.score);
+
+  if (sortableCategories.length === 0) {
+    return { topRawLabels: null, derivedScene: null };
+  }
+
+  const hasAxisTags = sortableCategories.some(c => Boolean(LABEL_MAPPING[c.label]?.axis));
+  if (!hasAxisTags) {
+    return {
+      topRawLabels: sortableCategories.slice(0, MAX_TOP_RAW_LABELS).map(c => ({
+        label: c.label,
+        score: roundScore(c.score),
+      })),
+      derivedScene: null,
+    };
+  }
+
+  const mainCategories: Array<{ label: string; score: number }> = [];
+  const sideCategories: Array<{ label: string; score: number }> = [];
+  const sceneCategories: Array<{ label: string; score: number }> = [];
+
+  for (const category of sortableCategories) {
+    const mapping = LABEL_MAPPING[category.label];
+    if (!mapping) {
+      continue;
+    }
+    if (mapping.axis === 'main') {
+      mainCategories.push(category);
+    } else if (mapping.axis === 'side') {
+      sideCategories.push(category);
+    } else if (mapping.axis === 'scene') {
+      sceneCategories.push(category);
+    }
+  }
+
+  const topMain = mainCategories[0];
+  const topMainMapping = topMain ? LABEL_MAPPING[topMain.label] : undefined;
+  const detectedMainLabel =
+    topMain && topMain.score >= PERSONAL_MAIN_MIN_THRESHOLD && topMainMapping
+      ? topMain.label
+      : null;
+
+  const validSides = sortableCategories.filter(c => {
+    const mapping = LABEL_MAPPING[c.label];
+    return (
+      mapping?.axis === 'side' &&
+      c.label !== 'side_none' &&
+      Boolean(mapping.cleanName) &&
+      c.score >= PERSONAL_SIDE_MIN_THRESHOLD
+    );
+  });
+  const detectedSideLabels = validSides.slice(0, PERSONAL_MAX_SIDE_SUGGESTIONS).map(c => c.label);
+
+  let derivedScene: string | null = null;
+  if (detectedMainLabel || detectedSideLabels.length > 0) {
+    const validScene = sceneCategories.find(c => c.score >= PERSONAL_SCENE_MIN_THRESHOLD);
+    if (validScene) {
+      derivedScene = LABEL_MAPPING[validScene.label]?.cleanName ?? null;
+    }
+    if (!derivedScene) {
+      derivedScene = deriveSceneFromDishes({
+        mainDishLabel: detectedMainLabel,
+        sideDishLabels: detectedSideLabels,
+        timestamp: rawResult.timestamp,
+      });
+    }
+  }
+
+  return {
+    topRawLabels: {
+      main: mainCategories
+        .slice(0, MAX_TOP_RAW_LABELS)
+        .map(c => ({ label: c.label, score: roundScore(c.score) })),
+      side: sideCategories
+        .slice(0, MAX_TOP_RAW_LABELS)
+        .map(c => ({ label: c.label, score: roundScore(c.score) })),
+    },
+    derivedScene,
+  };
+}
+
 export function normalizeMediaPipeStaticImageResult(
   rawResult: MediaPipeStaticImageRawResult
 ): MediaPipeStaticImageNormalizedResult {

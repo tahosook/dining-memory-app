@@ -5,7 +5,7 @@ import { CameraView as ExpoCameraView, CameraView as CameraViewType } from 'expo
 import { Colors } from '../../../constants/Colors';
 import { PLATFORM_CONFIGS } from '../../../constants/CameraConstants';
 import { ErrorBoundary } from '../../../components/common/ErrorBoundary';
-import type { MealInputAssistUiProps } from '../../common/MealInputAssistSection';
+import type { MultiModelAssistUiProps } from './MultiModelAssistSection';
 import type { CameraPermissionState } from '../../../hooks/cameraCapture';
 import type {
   CaptureReviewEditableField,
@@ -33,7 +33,7 @@ export type CameraViewProps = {
   permissionUiState: CameraPermissionState['uiState'];
   captureReview: CaptureReviewState | null;
   savingCapture: boolean;
-  aiAssist: MealInputAssistUiProps;
+  aiAssist: MultiModelAssistUiProps;
   onTakePicture: () => Promise<void>;
   onAddPhotoFromLibrary: () => Promise<void>;
   onFlipCamera: () => void;

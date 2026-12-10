@@ -15,10 +15,7 @@ import {
 import { Colors } from '../../../constants/Colors';
 import { GlobalStyles } from '../../../constants/Styles';
 import { CuisineTypeSelector } from '../../../components/common/CuisineTypeSelector';
-import {
-  MealInputAssistSection,
-  type MealInputAssistUiProps,
-} from '../../common/MealInputAssistSection';
+import { MultiModelAssistSection, type MultiModelAssistUiProps } from './MultiModelAssistSection';
 import type {
   CaptureReviewEditableField,
   CaptureReviewState,
@@ -77,7 +74,7 @@ const RevealableReviewField: React.FC<RevealableReviewFieldProps> = ({
 export interface CaptureReviewProps {
   captureReview: CaptureReviewState;
   savingCapture: boolean;
-  aiAssist: MealInputAssistUiProps;
+  aiAssist: MultiModelAssistUiProps;
   onChange: (field: CaptureReviewEditableField, value: string | boolean) => void;
   onCancel: () => void;
   onSave: () => Promise<void>;
@@ -156,7 +153,7 @@ export const CaptureReview: React.FC<CaptureReviewProps> = ({
             resizeMode="cover"
           />
 
-          <MealInputAssistSection {...aiAssist} variant="dark" />
+          <MultiModelAssistSection {...aiAssist} />
 
           <TextInput
             style={styles.reviewInput}

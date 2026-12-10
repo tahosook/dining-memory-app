@@ -7,8 +7,9 @@ import * as Camera from 'expo-camera';
 import {
   useCameraPermission,
   useCameraCapture,
-  useMealInputAssist,
+  useMultiModelCaptureAssist,
 } from '../src/hooks/cameraCapture';
+import { createEmptyMultiModelPredictions } from '../src/ai/mealInputAssist/multiModelMealAssistRunner';
 import CameraScreen from '../src/screens/CameraScreen/CameraScreen';
 
 jest.mock('react-native-safe-area-context', () => ({
@@ -34,7 +35,7 @@ jest.mock('@expo/vector-icons', () => ({
 jest.mock('../src/hooks/cameraCapture', () => ({
   useCameraPermission: jest.fn(),
   useCameraCapture: jest.fn(),
-  useMealInputAssist: jest.fn(),
+  useMultiModelCaptureAssist: jest.fn(),
 }));
 
 jest.mock('expo-camera', () => {
@@ -213,38 +214,40 @@ type MockCaptureState = {
   onCaptureReviewSave: jest.Mock;
 };
 
-type MockAiAssistState = {
-  status: 'idle' | 'running' | 'success' | 'error' | 'disabled';
-  suggestions: {
-    source: string;
-    noteDraft: { value: string; label: string; confidence?: number; source: string } | null;
-    mealNames: Array<{ value: string; label: string; confidence?: number; source: string }>;
-    cuisineTypes: Array<{ value: string; label: string; confidence?: number; source: string }>;
-  };
-  errorMessage: string | null;
-  progress: {
-    stage:
-      | 'preparing'
-      | 'loading_model'
-      | 'initializing_multimodal'
-      | 'analyzing_photo'
-      | 'generating_response'
-      | 'finalizing';
-    message: string;
-    progress: number | null;
-    elapsedMs: number;
-    estimatedRemainingMs: number | null;
-  } | null;
+type MockMultiModelAssistState = {
+  availability:
+    | { kind: 'enabled' }
+    | {
+        kind: 'disabled';
+        reasonCode: 'missing_photo' | 'setting_disabled' | 'runtime_unavailable';
+        reason: string;
+      };
+  isRunning: boolean;
+  predictions: ReturnType<typeof createEmptyMultiModelPredictions>;
+  selection:
+    | { kind: 'unselected' }
+    | {
+        kind: 'adopted';
+        modelId: 'cooking_method_9class' | 'universal_dining_23class' | 'personal_dual_dish';
+        selectedMealNameRank: number | null;
+      }
+    | { kind: 'explicit_none' };
   prewarmStatus: 'idle' | 'running' | 'success' | 'error';
-  disabledReason: string | null;
-  prewarm: jest.Mock;
-  requestSuggestions: jest.Mock;
-  applyNoteDraftSuggestion: jest.Mock;
   appliedMetadata: {
     aiSource: string;
     aiConfidence?: number;
     appliedFields: string[];
   } | null;
+  noteDraftSkippedManual: boolean;
+  noteDraftManualAppended: boolean;
+  comparisonSnapshot: null;
+  prewarm: jest.Mock;
+  retry: jest.Mock;
+  adoptModel: jest.Mock;
+  selectNone: jest.Mock;
+  selectMealNameChip: jest.Mock;
+  selectCuisineChip: jest.Mock;
+  appendSkippedNoteDraft: jest.Mock;
 };
 
 function createPermissionState(overrides: Partial<MockPermissionState> = {}) {
@@ -292,23 +295,26 @@ function createCaptureState(overrides: Partial<MockCaptureState> = {}): MockCapt
   };
 }
 
-function createAiAssistState(overrides: Partial<MockAiAssistState> = {}): MockAiAssistState {
+function createMultiModelAssistState(
+  overrides: Partial<MockMultiModelAssistState> = {}
+): MockMultiModelAssistState {
   return {
-    status: 'idle',
-    suggestions: {
-      source: 'mock-local',
-      noteDraft: null,
-      mealNames: [],
-      cuisineTypes: [],
-    },
-    errorMessage: null,
-    progress: null,
+    availability: { kind: 'enabled' },
+    isRunning: false,
+    predictions: createEmptyMultiModelPredictions('idle'),
+    selection: { kind: 'unselected' },
     prewarmStatus: 'idle',
-    disabledReason: null,
-    prewarm: jest.fn(),
-    requestSuggestions: jest.fn(),
-    applyNoteDraftSuggestion: jest.fn(),
     appliedMetadata: null,
+    noteDraftSkippedManual: false,
+    noteDraftManualAppended: false,
+    comparisonSnapshot: null,
+    prewarm: jest.fn(),
+    retry: jest.fn().mockResolvedValue(undefined),
+    adoptModel: jest.fn(),
+    selectNone: jest.fn(),
+    selectMealNameChip: jest.fn(),
+    selectCuisineChip: jest.fn(),
+    appendSkippedNoteDraft: jest.fn(),
     ...overrides,
   };
 }
@@ -320,7 +326,7 @@ describe('CameraScreen', () => {
     mockCameraRef.current = null;
     (useCameraCapture as jest.Mock).mockReturnValue(createCaptureState());
     (useCameraPermission as jest.Mock).mockReturnValue(createPermissionState());
-    (useMealInputAssist as jest.Mock).mockReturnValue(createAiAssistState());
+    (useMultiModelCaptureAssist as jest.Mock).mockReturnValue(createMultiModelAssistState());
   });
 
   describe('Permission Flow', () => {
@@ -442,8 +448,8 @@ describe('CameraScreen', () => {
     test('prewarms AI input assist after the camera is ready and idle', async () => {
       jest.useFakeTimers();
       const prewarm = jest.fn().mockResolvedValue(undefined);
-      (useMealInputAssist as jest.Mock).mockReturnValue(
-        createAiAssistState({
+      (useMultiModelCaptureAssist as jest.Mock).mockReturnValue(
+        createMultiModelAssistState({
           prewarm,
         })
       );
@@ -476,8 +482,8 @@ describe('CameraScreen', () => {
         mockCancelIdleCallback;
 
       const prewarm = jest.fn().mockResolvedValue(undefined);
-      (useMealInputAssist as jest.Mock).mockReturnValue(
-        createAiAssistState({
+      (useMultiModelCaptureAssist as jest.Mock).mockReturnValue(
+        createMultiModelAssistState({
           prewarm,
         })
       );
@@ -563,10 +569,11 @@ describe('CameraScreen', () => {
 
       expect(await findByText('撮影内容を確認')).toBeTruthy();
       expect(reviewContainer.props.style.paddingTop).toBe(12);
-      expect(await findByTestId('ai-input-assist-section')).toBeTruthy();
-      expect((await findByTestId('ai-input-assist-status')).props.children).toBe('未実行');
-      expect(await findByTestId('ai-input-assist-button')).toBeTruthy();
-      expect(await findByText('AIで提案を作成')).toBeTruthy();
+      expect(await findByTestId('multi-model-assist-section')).toBeTruthy();
+      expect(await findByTestId('multi-model-badge-cooking_method_9class')).toBeTruthy();
+      expect(await findByTestId('multi-model-badge-universal_dining_23class')).toBeTruthy();
+      expect(await findByTestId('multi-model-badge-personal_dual_dish')).toBeTruthy();
+      expect(await findByTestId('multi-model-select-none-button')).toBeTruthy();
       expect(mealNameInput.props.placeholder).toBe(
         '料理名（入力しない場合は自動で名前が付きます）'
       );
@@ -661,87 +668,97 @@ describe('CameraScreen', () => {
       expect(homemadeSwitch.props.accessibilityState).toEqual({ checked: true });
     });
 
-    test('requests AI suggestions when the assist button is pressed', async () => {
-      const requestSuggestions = jest.fn().mockResolvedValue(undefined);
+    test('triggers retry when the retry button is pressed', async () => {
+      const retry = jest.fn().mockResolvedValue(undefined);
       (useCameraCapture as jest.Mock).mockReturnValue(
         createCaptureState({
           captureReview: createCaptureReview(),
         })
       );
-      (useMealInputAssist as jest.Mock).mockReturnValue(
-        createAiAssistState({
-          requestSuggestions,
+      (useMultiModelCaptureAssist as jest.Mock).mockReturnValue(
+        createMultiModelAssistState({
+          retry,
         })
       );
 
       const { findByTestId } = render(<CameraScreen />);
 
-      fireEvent.press(await findByTestId('ai-input-assist-button'));
+      fireEvent.press(await findByTestId('multi-model-assist-retry-button'));
 
-      expect(requestSuggestions).toHaveBeenCalled();
+      expect(retry).toHaveBeenCalledTimes(1);
     });
 
-    test('shows the AI note draft and applies it to notes', async () => {
-      const applyNoteDraftSuggestion = jest.fn();
+    test('renders 3-model results with constant model badges and triggers adopt and select-none', async () => {
+      const adoptModel = jest.fn();
+      const selectNone = jest.fn();
+      const predictions = createEmptyMultiModelPredictions('success');
+      predictions.personal_dual_dish.suggestions = {
+        source: 'mediapipe-static-image',
+        noteDraft: {
+          value: 'お味噌汁がついた海鮮丼。サクッと平日飯スタイルのごはんです。',
+          label: 'お味噌汁がついた海鮮丼。サクッと平日飯スタイルのごはんです。',
+          confidence: 0.91,
+          source: 'mediapipe-static-image',
+        },
+        mealNames: [
+          { value: '海鮮丼', label: '海鮮丼', confidence: 0.91, source: 'mediapipe-static-image' },
+        ],
+        cuisineTypes: [
+          { value: '和食', label: '和食', confidence: 0.8, source: 'mediapipe-static-image' },
+        ],
+      };
       (useCameraCapture as jest.Mock).mockReturnValue(
         createCaptureState({
           captureReview: createCaptureReview(),
         })
       );
-      (useMealInputAssist as jest.Mock).mockReturnValue(
-        createAiAssistState({
-          status: 'success',
-          suggestions: {
-            source: 'mock-local',
-            noteDraft: {
-              value: '料理名: 海鮮丼に見える\nメモ: 魚介がのった丼もの',
-              label: '料理名: 海鮮丼に見える\nメモ: 魚介がのった丼もの',
-              confidence: 0.91,
-              source: 'mock-local',
-            },
-            mealNames: [
-              { value: '海鮮丼', label: '海鮮丼', confidence: 0.91, source: 'mock-local' },
-            ],
-            cuisineTypes: [{ value: '和食', label: '和食', confidence: 0.8, source: 'mock-local' }],
-          },
-          applyNoteDraftSuggestion,
-        })
-      );
-
-      const { findByTestId, queryByTestId } = render(<CameraScreen />);
-
-      expect(await findByTestId('ai-note-draft-card')).toBeTruthy();
-      expect(queryByTestId('ai-meal-name-suggestion-0')).toBeNull();
-      expect(queryByTestId('ai-cuisine-suggestion-0')).toBeNull();
-
-      fireEvent.press(await findByTestId('ai-note-draft-apply-button'));
-
-      expect(applyNoteDraftSuggestion).toHaveBeenCalledWith({
-        value: '料理名: 海鮮丼に見える\nメモ: 魚介がのった丼もの',
-        label: '料理名: 海鮮丼に見える\nメモ: 魚介がのった丼もの',
-        confidence: 0.91,
-        source: 'mock-local',
-      });
-      expect(queryByTestId('ai-homemade-suggestion-0')).toBeNull();
-    });
-
-    test('keeps the save button available when AI suggestion loading fails', async () => {
-      (useCameraCapture as jest.Mock).mockReturnValue(
-        createCaptureState({
-          captureReview: createCaptureReview(),
-        })
-      );
-      (useMealInputAssist as jest.Mock).mockReturnValue(
-        createAiAssistState({
-          status: 'error',
-          errorMessage: '候補を取得できませんでした。もう一度お試しください。',
+      (useMultiModelCaptureAssist as jest.Mock).mockReturnValue(
+        createMultiModelAssistState({
+          predictions,
+          selection: { kind: 'adopted', modelId: 'personal_dual_dish', selectedMealNameRank: 1 },
+          adoptModel,
+          selectNone,
         })
       );
 
       const { findByTestId, findByText } = render(<CameraScreen />);
 
-      expect(await findByText('候補を取得できませんでした。もう一度お試しください。')).toBeTruthy();
-      expect(await findByTestId('save-meal-button')).toBeTruthy();
+      expect(await findByTestId('multi-model-adopted-panel')).toBeTruthy();
+      expect(await findByText('メモ欄に下書きを自動入力しました')).toBeTruthy();
+
+      fireEvent.press(await findByTestId('multi-model-row-personal_dual_dish'));
+      expect(adoptModel).toHaveBeenCalledWith('personal_dual_dish');
+
+      fireEvent.press(await findByTestId('multi-model-select-none-button'));
+      expect(selectNone).toHaveBeenCalledTimes(1);
+    });
+
+    test('keeps the save button available when models fail or are running', async () => {
+      const onCaptureReviewSave = jest.fn().mockResolvedValue(undefined);
+      const predictions = createEmptyMultiModelPredictions('running');
+      predictions.cooking_method_9class.status = 'error';
+      predictions.cooking_method_9class.errorMessage = '解析失敗';
+      (useCameraCapture as jest.Mock).mockReturnValue(
+        createCaptureState({
+          captureReview: createCaptureReview(),
+          onCaptureReviewSave,
+        })
+      );
+      (useMultiModelCaptureAssist as jest.Mock).mockReturnValue(
+        createMultiModelAssistState({
+          isRunning: true,
+          predictions,
+        })
+      );
+
+      const { findByTestId, findAllByText } = render(<CameraScreen />);
+
+      expect(await findAllByText('解析中...')).toHaveLength(2);
+      const saveButton = await findByTestId('save-meal-button');
+      expect(saveButton.props.disabled).toBeFalsy();
+
+      fireEvent.press(saveButton);
+      expect(onCaptureReviewSave).toHaveBeenCalledTimes(1);
     });
 
     test('disables the save button and shows spinner while capture review is saving', async () => {
@@ -770,46 +787,19 @@ describe('CameraScreen', () => {
       expect(closeButton.props.accessibilityState).toEqual({ disabled: true });
     });
 
-    test('shows AI analysis progress and ETA while running', async () => {
-      (useCameraCapture as jest.Mock).mockReturnValue(
-        createCaptureState({
-          captureReview: createCaptureReview(),
-        })
-      );
-      (useMealInputAssist as jest.Mock).mockReturnValue(
-        createAiAssistState({
-          status: 'running',
-          progress: {
-            stage: 'loading_model',
-            message: 'AI model を読み込んでいます。初回は時間がかかることがあります。',
-            progress: 0.42,
-            elapsedMs: 9000,
-            estimatedRemainingMs: 24000,
-          },
-        })
-      );
-
-      const { findByText, findByTestId } = render(<CameraScreen />);
-
-      expect(
-        await findByText('AI model を読み込んでいます。初回は時間がかかることがあります。')
-      ).toBeTruthy();
-      expect(await findByText('進捗の目安: 42%')).toBeTruthy();
-      expect(await findByText('経過: 9秒')).toBeTruthy();
-      expect(await findByText('残り目安: 約24秒')).toBeTruthy();
-      expect(await findByTestId('ai-input-assist-progress')).toBeTruthy();
-    });
-
     test('shows the disabled reason when AI input assist is unavailable', async () => {
       (useCameraCapture as jest.Mock).mockReturnValue(
         createCaptureState({
           captureReview: createCaptureReview(),
         })
       );
-      (useMealInputAssist as jest.Mock).mockReturnValue(
-        createAiAssistState({
-          status: 'disabled',
-          disabledReason: '設定画面でAI入力補助をオンにすると利用できます。',
+      (useMultiModelCaptureAssist as jest.Mock).mockReturnValue(
+        createMultiModelAssistState({
+          availability: {
+            kind: 'disabled',
+            reasonCode: 'setting_disabled',
+            reason: '設定画面でAI入力補助をオンにすると利用できます。',
+          },
         })
       );
 
@@ -827,10 +817,10 @@ describe('CameraScreen', () => {
           onCaptureReviewSave,
         })
       );
-      (useMealInputAssist as jest.Mock).mockReturnValue(
-        createAiAssistState({
+      (useMultiModelCaptureAssist as jest.Mock).mockReturnValue(
+        createMultiModelAssistState({
           appliedMetadata: {
-            aiSource: 'mock-local',
+            aiSource: 'mediapipe-static-image',
             aiConfidence: 0.93,
             appliedFields: ['mealName'],
           },
@@ -843,7 +833,7 @@ describe('CameraScreen', () => {
 
       expect(onCaptureReviewSave).toHaveBeenCalledWith({
         aiMetadata: {
-          aiSource: 'mock-local',
+          aiSource: 'mediapipe-static-image',
           aiConfidence: 0.93,
           appliedFields: ['mealName'],
         },
