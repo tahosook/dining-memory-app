@@ -149,6 +149,50 @@ class AnalyzeAiModelComparisonLogsTests(unittest.TestCase):
             self.assertEqual(ingest["duplicate_ids_skipped"], 1)
             self.assertEqual(ingest["malformed_lines"], 3)
 
+    def test_load_jsonl_rejects_records_missing_required_schema_before_dedup(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            file_path = Path(tmpdir) / "schema_cases.jsonl"
+
+            valid_rec = make_record("rec-valid")
+
+            missing_predictions = make_record("rec-no-pred")
+            del missing_predictions["predictions"]
+
+            missing_one_model = make_record("rec-partial-pred")
+            del missing_one_model["predictions"]["personal_dual_dish"]
+
+            invalid_selection = make_record("rec-bad-sel")
+            invalid_selection["selection"]["outcome"] = "adopted_personal_dual_dish"
+            invalid_selection["selection"]["adoptedModelId"] = "cooking_method_9class"
+
+            missing_draft_outcomes = make_record("rec-no-draft")
+            del missing_draft_outcomes["draftOutcomes"]
+
+            # Put a schema-invalid stub with the SAME id before the valid record.
+            # Because schema validation runs before ID deduplication, the valid record must still load.
+            stub_same_id = {"id": "rec-valid", "schemaVersion": 1}
+
+            lines = [
+                json.dumps(stub_same_id, ensure_ascii=False),
+                json.dumps(missing_predictions, ensure_ascii=False),
+                json.dumps(missing_one_model, ensure_ascii=False),
+                json.dumps(invalid_selection, ensure_ascii=False),
+                json.dumps(missing_draft_outcomes, ensure_ascii=False),
+                json.dumps(valid_rec, ensure_ascii=False),
+            ]
+            file_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+            records, ingest = analyzer.load_jsonl_records([file_path])
+            self.assertEqual(len(records), 1)
+            self.assertEqual(records[0]["id"], "rec-valid")
+            self.assertEqual(ingest["valid_records"], 1)
+            self.assertEqual(ingest["duplicate_ids_skipped"], 0)
+            self.assertEqual(ingest["malformed_lines"], 5)
+
+            report = analyzer.analyze_records(records, ingest)
+            self.assertEqual(report["total_records"], 1)
+            self.assertAlmostEqual(report["selection_summary"]["adopted_total"]["rate"], 1.0)
+
     def test_analyze_records_computes_model_adoption_latency_and_draft_retention(self) -> None:
         records = [
             make_record(

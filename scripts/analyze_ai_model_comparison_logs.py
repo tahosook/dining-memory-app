@@ -85,8 +85,87 @@ def safe_rate(numerator: int, denominator: int) -> float | None:
     return round(numerator / denominator, 4)
 
 
+def _is_valid_number(value: Any) -> bool:
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and not math.isnan(float(value))
+    )
+
+
+def _is_non_empty_str(value: Any) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def is_valid_comparison_record(record: Any) -> bool:
+    """Validate that a parsed JSON object conforms to the required comparison log schema."""
+    if not isinstance(record, dict):
+        return False
+
+    schema_version = record.get("schemaVersion")
+    if not isinstance(schema_version, int) or isinstance(schema_version, bool) or schema_version < 1:
+        return False
+
+    if not _is_non_empty_str(record.get("id")):
+        return False
+    if not _is_valid_number(record.get("recordedAt")):
+        return False
+    if not _is_non_empty_str(record.get("mealId")):
+        return False
+    if not _is_non_empty_str(record.get("captureSource")):
+        return False
+
+    predictions = record.get("predictions")
+    if not isinstance(predictions, dict):
+        return False
+    for model_id in MODEL_IDS:
+        entry = predictions.get(model_id)
+        if not isinstance(entry, dict):
+            return False
+        if not _is_non_empty_str(entry.get("status")):
+            return False
+        if not isinstance(entry.get("suggestedMealNames"), list):
+            return False
+
+    selection = record.get("selection")
+    if not isinstance(selection, dict):
+        return False
+    outcome = selection.get("outcome")
+    if not isinstance(outcome, str) or outcome not in SELECTION_OUTCOMES:
+        return False
+    adopted_model_id = selection.get("adoptedModelId")
+    if outcome.startswith("adopted_"):
+        expected_model_id = outcome[len("adopted_") :]
+        if adopted_model_id != expected_model_id or adopted_model_id not in MODEL_IDS:
+            return False
+    elif adopted_model_id is not None:
+        return False
+
+    draft_outcomes = record.get("draftOutcomes")
+    if not isinstance(draft_outcomes, dict):
+        return False
+
+    meal_name = draft_outcomes.get("mealName")
+    if (
+        not isinstance(meal_name, dict)
+        or meal_name.get("status") not in MEAL_NAME_STATUSES
+        or not isinstance(meal_name.get("finalValue"), str)
+    ):
+        return False
+
+    cuisine = draft_outcomes.get("cuisine")
+    if not isinstance(cuisine, dict) or cuisine.get("status") not in CUISINE_STATUSES:
+        return False
+
+    note_draft = draft_outcomes.get("noteDraft")
+    if not isinstance(note_draft, dict) or note_draft.get("status") not in NOTE_DRAFT_STATUSES:
+        return False
+
+    return True
+
+
 def load_jsonl_records(paths: list[Path]) -> tuple[list[dict[str, Any]], dict[str, int]]:
-    """Load JSONL files, deduplicating by record id while tolerating malformed lines."""
+    """Load JSONL files, validating required schema before deduplicating by record id."""
     records: list[dict[str, Any]] = []
     seen_ids: set[str] = set()
     stats = {
@@ -111,15 +190,11 @@ def load_jsonl_records(paths: list[Path]) -> tuple[list[dict[str, Any]], dict[st
                     stats["malformed_lines"] += 1
                     continue
 
-                if not isinstance(parsed, dict):
+                if not is_valid_comparison_record(parsed):
                     stats["malformed_lines"] += 1
                     continue
 
-                record_id = parsed.get("id")
-                if not isinstance(record_id, str) or not record_id.strip():
-                    stats["malformed_lines"] += 1
-                    continue
-
+                record_id = parsed["id"]
                 if record_id in seen_ids:
                     stats["duplicate_ids_skipped"] += 1
                     continue

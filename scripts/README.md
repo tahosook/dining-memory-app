@@ -112,11 +112,11 @@
 
 ## 4. テスト対応表 (`scripts/tests/`)
 
-`scripts/tests/` 配下に実在する **全 29 テストスイート（全 335 件のテストケース）** の一覧です。
+`scripts/tests/` 配下に実在する **全 29 テストスイート（全 336 件のテストケース）** の一覧です。
 
 | テストスクリプト名 | テスト件数 | テスト対象スクリプト / モジュール | 主な検証内容 |
 |---|:---:|---|---|
-| `test_analyze_ai_model_comparison_logs.py` | 3 | `analyze_ai_model_comparison_logs.py` | JSONL 読み込み・ID 重複排除・不正行スキップ、モデル別採用率/遅延/下書き残存率の集計、空データ時のゼロ除算安全性 |
+| `test_analyze_ai_model_comparison_logs.py` | 4 | `analyze_ai_model_comparison_logs.py` | JSONL 読み込み・必須スキーマ検証・ID 重複排除・不正行スキップ、モデル別採用率/遅延/下書き残存率の集計、空データ時のゼロ除算安全性 |
 | `test_publish_mediapipe_model.py` | 11 | `publish_mediapipe_model.py` | モデルバイナリ妥当性検査、4ファイル一括 SHA-256 更新ロジック、部分更新安全性 |
 | `test_promotion_gate_v2.py` | 33 | `run-autonomous-model-improvement.sh` | 二段階昇格判定、Golden Set v2 フェイルクローズ検証、メトリクス完全性、鮮度保証、ディレクトリ整合性 |
 | `test_verify_golden_dataset_v2.py` | 22 | `verify-golden-dataset-v2.py` | Golden Set v2 のマニフェスト整合性、画像破損、SHA256、学習漏洩検知 |
@@ -145,13 +145,13 @@
 | `test_mediapipe_labeling_loop.py` | 12 | `mediapipe_labeling_loop.py` | ループ制御、executor 連携、停止条件 |
 | `test_generate_github_status.py` | 14 | `generate_github_status.py` | GitHub ステータス生成ユーティリティ |
 | `test_train_mediapipe_model.py` | 4 | `train-mediapipe-model.py` | MobileNet V2 仕様生成、KerasLayer ハンドリング、パラメータ検証 |
-| **合計** | **335** | — | — |
+| **合計** | **336** | — | — |
 
 ---
 
 ## 5. テスト実行方法
 
-Python テストスイート（全 335 件）は、標準ライブラリ `unittest` で実行可能です。
+Python テストスイート（全 336 件）は、標準ライブラリ `unittest` で実行可能です。
 ```bash
 python3 -m unittest discover -s scripts/tests -p 'test_*.py'
 # または npm スクリプト
@@ -159,5 +159,5 @@ npm run test:python:fast
 ```
 
 > **Note**:
-> - `npm run test:python:fast` は標準ライブラリのみで動作する軽量テスト群（全 335 件）を実行し、CI（GitHub Actions）および `npm run verify` で自動実行されます。`npm run test:python` は将来の重い ML 統合テストの拡張用に準備されています。
+> - `npm run test:python:fast` は標準ライブラリのみで動作する軽量テスト群（全 336 件）を実行し、CI（GitHub Actions）および `npm run verify` で自動実行されます。`npm run test:python` は将来の重い ML 統合テストの拡張用に準備されています。
 > - `run-autonomous-model-improvement.sh` 内の評価コマンドは `EVALUATE_MODEL_CMD`（デフォルト: `uv run --python .venv_mediapipe python scripts/evaluate-mediapipe-model.py`）で制御されます。テスト時は環境変数でモック評価スクリプトを注入できるため、CI 上で `.venv_mediapipe` や重い ML 依存関係がなくても独立してゲート検証が可能です。
