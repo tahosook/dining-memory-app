@@ -26,12 +26,11 @@
 - Cuisine type should stay visible, but the selector should hide its label inside capture review.
 - Homemade should remain visible as a short inline toggle row, and its initial value may be inherited from the most recent nearby meal recorded within 80m and the last week. Manual changes should win over the auto default.
 - Location and note should default to compact one-line triggers and swap into inline inputs after a single tap.
-- AI suggestion section should show `未実行 / 解析中 / 成功 / 失敗 / 無効` and keep the save and cancel actions available in every state.
-- AI suggestion section の `解析中` では、少なくとも current stage、進捗の目安、経過時間、残り時間の目安を表示する。
-- Current visible AI output includes a `noteDraft` card (`メモに追加` appends it to notes only when the user taps the action) as well as tap-to-apply suggestion buttons (`サジェストボタン`) for `mealNames` and `cuisineTypes` when provided by the MediaPipe static-image classifier.
-- AI suggestion section の `無効` 理由は、少なくとも `設定で未許可` `この build では未対応` `model / projector 未準備` を区別できるようにする。
+- In capture review (both camera capture and `写真から追加`), when AI input assist is enabled on Android, all 3 MediaPipe models (`cooking_method_9class`, `universal_dining_23class`, `personal_dual_dish`) run automatically in the background regardless of the single-model setting, using a single shared downsized image that is cleaned up after inference.
+- Capture review displays a compact 3-row model comparison section above the meal name input, always labeling each row and the adopted detail panel with its model name (`調理法 (9)` / `定番料理 (23)` / `わたし専用`). The user can tap one model to adopt it, switch models, tap `どれも選ばない` (explicitly rejecting all suggestions), or ignore the section and save immediately without blocking.
+- Adopting a model fills `mealName` and `cuisineType` if not manually edited, reveals Top-2/3 or side-dish suggestion buttons (`サジェストボタン`) for quick refinement, and for `personal_dual_dish` auto-fills `noteDraft` into the note field only when the note field has no manual input (any user-entered text is strictly protected, and untouched AI auto-fills roll back cleanly when switching models or tapping `どれも選ばない`).
+- Per-model failure or uninstalled state is shown inline per row without auto-downloading or hiding healthy models, and AI disabled reasons distinguish at least `設定で未許可`, `この build では未対応`, and `model / projector 未準備`. Keep the save and cancel actions available in every state.
 - capture review 中は Android カメラプレビュー安定性のため `ExpoCameraView` を背面にマウントしたまま維持し、不透明なバックドロップと review overlay で前面を覆う。
-- AI 入力補助は captured original をそのまま解析せず、端末内で一時的に downsized image を作ってから推論し、終わったら一時 file を片付ける。
 - Saved photos should be resized to a practical review size for the device-first experience instead of preserving the original full-resolution capture.
 - Capture review save should lock immediately after the save action starts, show `保存中...`, and disable save, cancel, close, and Android back until the save settles.
 - If Android photo-save permission is missing at save time, keep the review visible and offer an alert-based recovery path to the system settings screen instead of collapsing into a generic save failure.
@@ -75,7 +74,8 @@
 ## Settings Screen
 - Prioritize privacy, current scope, data management (backup export / restore, local data deletion), and app information.
 - AI 入力補助の事前許可トグルを置き、端末内処理だけで外部送信しないことを短く説明する。デフォルトの MediaPipe static-image ランタイムまたは GGUF model / runtime のいずれかが利用可能な場合にトグルを有効化できる。
-- MediaPipe ランタイムが利用可能な場合、「分類モデル」ブロックを表示し、写真から提案する候補の分類体系（標準（調理法・9クラス）［既定］、汎用（定番料理・23クラス）、わたし専用（主菜＋副菜ペア））をラジオ選択カード形式で切り替える。選択は SQLite `app_settings` に永続化され、即座に推論ランタイムへ反映される。
+- MediaPipe ランタイムが利用可能な場合、「分類モデル」ブロックを表示し、保存済み記録の詳細編集画面（`MealEditModal`）および個別モデルの導入状態確認で使うモデル（標準（調理法・9クラス）［既定］、汎用（定番料理・23クラス）、わたし専用（主菜＋副菜ペア））をラジオ選択カード形式で切り替えられる（なお、撮影後の確認画面ではこの単一選択に依存せず常時 3 モデルが自動実行される）。
+- 「AI入力補助」セクション内に撮影後 3 モデル比較ログの管理ブロックを配置し、蓄積件数と推定テキストサイズを表示するとともに、既存バックアップ ZIP とは独立した「AI比較ログを書き出す（JSONL）」（OS 共有シート経由のテキスト単体書き出し）および確認ダイアログ付きの「AI比較ログを削除」を提供する。
 - GGUF meal input assist model の status を `未導入 / ダウンロード中 / 利用可能 / エラー` で表示し、`ダウンロード / 再ダウンロード / 削除` を提供する。また、MediaPipe 食事分類モデルのリモート取得・削除導線も提供する。
 - `Local AI Runtime Status` では AI 入力補助だけを表示し、ready / unavailable、reason、expected path を確認できる。
 - 「データ管理」セクションに「バックアップをエクスポート」と「バックアップから復元」ボタンを提供し、食事記録とオリジナル写真の単一 ZIP 書き出しおよび復元を行う。復元時は検証成功後に日時・件数・置換警告を含む確認ダイアログを表示する。
