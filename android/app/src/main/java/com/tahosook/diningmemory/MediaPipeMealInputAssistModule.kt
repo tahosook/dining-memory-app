@@ -7,6 +7,9 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
+import com.facebook.react.bridge.ReadableArray
+import com.facebook.react.bridge.ReadableType
+import com.facebook.react.bridge.WritableMap
 import com.google.mediapipe.framework.image.BitmapImageBuilder
 import com.google.mediapipe.tasks.core.BaseOptions
 import com.google.mediapipe.tasks.vision.core.RunningMode
@@ -27,30 +30,15 @@ class MediaPipeMealInputAssistModule(
   reactContext: ReactApplicationContext,
 ) : ReactContextBaseJavaModule(reactContext) {
   private val worker: ExecutorService = Executors.newSingleThreadExecutor()
-
-  @Volatile
-  private var classifierSingle: ImageClassifier? = null
-
-  @Volatile
-  private var activeSingleModelId: String? = null
-
-  @Volatile
-  private var classifierMain: ImageClassifier? = null
-
-  @Volatile
-  private var classifierSide: ImageClassifier? = null
+  private val classifierCache = MediaPipeClassifierCache<ImageClassifier> { classifier ->
+    classifier.close()
+  }
 
   override fun getName(): String = MODULE_NAME
 
   override fun invalidate() {
     synchronized(this) {
-      classifierSingle?.close()
-      classifierSingle = null
-      activeSingleModelId = null
-      classifierMain?.close()
-      classifierMain = null
-      classifierSide?.close()
-      classifierSide = null
+      classifierCache.clear()
     }
     worker.shutdown()
     super.invalidate()
@@ -165,8 +153,107 @@ class MediaPipeMealInputAssistModule(
   }
 
   @ReactMethod
+  fun prewarmModels(modelIds: ReadableArray?, promise: Promise) {
+    val requestedModelIds = readableArrayToStringList(modelIds)
+    worker.execute {
+      val report = MediaPipeMealInputAssistSupport.runPrewarmModels(
+        modelIds = requestedModelIds,
+        ensureClassifier = { spec -> ensureClassifierForSpec(spec) },
+        resolveMissingModelPath = { spec ->
+          MediaPipeMealInputAssistSupport.resolveModelFile(reactApplicationContext, spec).absolutePath
+        },
+      )
+
+      val statusesMap = Arguments.createMap()
+      report.statuses.forEach { (modelId, outcome) ->
+        statusesMap.putMap(modelId, buildPrewarmStatusMap(outcome))
+      }
+
+      val resultMap = Arguments.createMap().apply {
+        putDouble("totalLatencyMs", report.totalLatencyMs)
+        putMap("statuses", statusesMap)
+      }
+      promise.resolve(resultMap)
+    }
+  }
+
+  @ReactMethod
   fun classifyStaticImage(photoUri: String, promise: Promise) {
     classifyStaticImageWithModel(photoUri, MODEL_ID_COOKING_METHOD_9CLASS, promise)
+  }
+
+  @ReactMethod
+  fun classifyStaticImageWithModels(photoUri: String, modelIds: ReadableArray, promise: Promise) {
+    val requestedModelIds = readableArrayToStringList(modelIds) ?: emptyList()
+    worker.execute {
+      val photoPath = MediaPipeMealInputAssistSupport.resolveLocalPhotoPath(photoUri)
+      if (photoPath == null) {
+        promise.reject(
+          "E_INVALID_PHOTO_URI",
+          MediaPipeMealInputAssistSupport.buildInvalidPhotoUriReason(photoUri),
+        )
+        return@execute
+      }
+
+      val photoFile = File(photoPath)
+      if (!photoFile.exists()) {
+        promise.reject(
+          "E_PHOTO_MISSING",
+          MediaPipeMealInputAssistSupport.buildPhotoMissingReason(photoPath),
+        )
+        return@execute
+      }
+
+      val normalizedIds = MediaPipeMealInputAssistSupport.normalizeBatchModelIds(requestedModelIds)
+      if (normalizedIds.isEmpty()) {
+        promise.resolve(
+          Arguments.createMap().apply {
+            putString("photoUri", photoUri)
+            putDouble("totalLatencyMs", 0.0)
+            putMap("results", Arguments.createMap())
+          },
+        )
+        return@execute
+      }
+
+      val bitmap = BitmapFactory.decodeFile(photoPath)
+      if (bitmap == null) {
+        promise.reject(
+          "E_PHOTO_DECODE_FAILED",
+          MediaPipeMealInputAssistSupport.buildPhotoDecodeFailedReason(photoPath),
+        )
+        return@execute
+      }
+
+      try {
+        val mpImage = BitmapImageBuilder(bitmap).build()
+        val report = MediaPipeMealInputAssistSupport.runBatchModelClassification(
+          modelIds = normalizedIds,
+          ensureClassifier = { spec -> ensureClassifierForSpec(spec) },
+          classify = { classifier ->
+            extractCategoryPayloads(classifier.classify(mpImage))
+          },
+          resolveMissingModelPath = { spec ->
+            MediaPipeMealInputAssistSupport.resolveModelFile(reactApplicationContext, spec).absolutePath
+          },
+        )
+
+        val resultsMap = Arguments.createMap()
+        report.outcomes.forEach { (modelId, outcome) ->
+          resultsMap.putMap(modelId, buildBatchOutcomeMap(photoUri, outcome))
+        }
+
+        promise.resolve(
+          Arguments.createMap().apply {
+            putString("photoUri", photoUri)
+            putDouble("totalLatencyMs", report.totalLatencyMs)
+            putMap("results", resultsMap)
+          },
+        )
+      } finally {
+        bitmap.recycle()
+      }
+    }
   }
 
   @ReactMethod
@@ -258,53 +345,19 @@ class MediaPipeMealInputAssistModule(
   private fun ensureClassifier(modelId: String = MODEL_ID_COOKING_METHOD_9CLASS): ImageClassifier {
     val spec = MediaPipeMealInputAssistSupport.resolveModelSpec(modelId)
       ?: throw IllegalArgumentException("Unknown MediaPipe model ID: $modelId")
+    return ensureClassifierForSpec(spec)
+  }
 
-    when (spec.id) {
-      MODEL_ID_PERSONAL_MAIN_DISH -> {
-        classifierSingle?.let {
-          try { it.close() } catch (_: Exception) {}
-          classifierSingle = null
-          activeSingleModelId = null
-        }
-        classifierMain?.let { return it }
-        val created = createClassifier(spec)
-        classifierMain = created
-        return created
-      }
-      MODEL_ID_PERSONAL_SIDE_DISH -> {
-        classifierSingle?.let {
-          try { it.close() } catch (_: Exception) {}
-          classifierSingle = null
-          activeSingleModelId = null
-        }
-        classifierSide?.let { return it }
-        val created = createClassifier(spec)
-        classifierSide = created
-        return created
-      }
-      else -> {
-        classifierMain?.let {
-          try { it.close() } catch (_: Exception) {}
-          classifierMain = null
-        }
-        classifierSide?.let {
-          try { it.close() } catch (_: Exception) {}
-          classifierSide = null
-        }
-        if (classifierSingle != null && activeSingleModelId == spec.id) {
-          return classifierSingle!!
-        }
-        classifierSingle?.let {
-          try { it.close() } catch (_: Exception) {}
-          classifierSingle = null
-          activeSingleModelId = null
-        }
-        val created = createClassifier(spec)
-        classifierSingle = created
-        activeSingleModelId = spec.id
-        return created
-      }
-    }
+  @Synchronized
+  private fun ensureClassifierForSpec(spec: MediaPipeModelSpec): ImageClassifier {
+    val modelFile = MediaPipeMealInputAssistSupport.resolveModelFile(reactApplicationContext, spec)
+    val currentStamp = MediaPipeMealInputAssistSupport.readFileStamp(modelFile)
+    classifierCache.getIfFresh(spec.id, currentStamp)?.let { return it }
+
+    val created = createClassifier(spec)
+    val updatedStamp = MediaPipeMealInputAssistSupport.readFileStamp(modelFile)
+    classifierCache.put(spec.id, created, updatedStamp)
+    return created
   }
 
   private fun createClassifier(spec: MediaPipeModelSpec): ImageClassifier {
@@ -360,22 +413,65 @@ class MediaPipeMealInputAssistModule(
     return ImageClassifier.createFromOptions(reactApplicationContext, classifierOptions)
   }
 
-  private fun buildClassificationResultMap(
-    photoUri: String,
-    classifierResult: ImageClassifierResult,
-    modelVersion: String? = null,
-  ) = Arguments.createMap().apply {
-    putString("photoUri", photoUri)
-    putArray("categories", buildCategoriesArray(classifierResult))
-    putString("classifierName", MEDIAPIPE_MEAL_INPUT_ASSIST_CLASSIFIER_NAME)
-    if (modelVersion != null) {
-      putString("modelVersion", modelVersion)
+  private fun readableArrayToStringList(array: ReadableArray?): List<String?>? {
+    if (array == null) {
+      return null
     }
+    val list = ArrayList<String?>(array.size())
+    for (index in 0 until array.size()) {
+      if (array.getType(index) == ReadableType.String) {
+        list.add(array.getString(index))
+      }
+    }
+    return list
   }
 
-  private fun buildCategoriesArray(classifierResult: ImageClassifierResult) = Arguments.createArray().apply {
+  private fun buildPrewarmStatusMap(outcome: MediaPipePrewarmModelOutcome): WritableMap =
+    Arguments.createMap().apply {
+      when (outcome) {
+        is MediaPipePrewarmModelOutcome.Ready -> {
+          putString("kind", "ready")
+          putString("resolvedModelId", outcome.resolvedSpecId)
+          putDouble("latencyMs", outcome.latencyMs)
+        }
+        is MediaPipePrewarmModelOutcome.Unavailable -> {
+          putString("kind", "unavailable")
+          putString("errorCode", outcome.errorCode)
+          putString("reason", outcome.reason)
+          putDouble("latencyMs", outcome.latencyMs)
+        }
+      }
+    }
 
-    val rawCategories = classifierResult.classificationResult().classifications().flatMap { classifications ->
+  private fun buildBatchOutcomeMap(
+    photoUri: String,
+    outcome: MediaPipeBatchModelOutcome,
+  ): WritableMap =
+    Arguments.createMap().apply {
+      when (outcome) {
+        is MediaPipeBatchModelOutcome.Success -> {
+          putString("status", "success")
+          putDouble("latencyMs", outcome.latencyMs)
+          putMap(
+            "result",
+            buildClassificationResultMapFromSanitized(
+              photoUri = photoUri,
+              categories = outcome.categories,
+              modelVersion = outcome.resolvedSpecId,
+            ),
+          )
+        }
+        is MediaPipeBatchModelOutcome.Failure -> {
+          putString("status", "error")
+          putDouble("latencyMs", outcome.latencyMs)
+          putString("errorCode", outcome.errorCode)
+          putString("errorMessage", outcome.errorMessage)
+        }
+      }
+    }
+
+  private fun extractCategoryPayloads(classifierResult: ImageClassifierResult): List<MediaPipeCategoryPayload> =
+    classifierResult.classificationResult().classifications().flatMap { classifications ->
       classifications.categories().map { category ->
         MediaPipeCategoryPayload(
           label = category.categoryName(),
@@ -386,19 +482,46 @@ class MediaPipeMealInputAssistModule(
       }
     }
 
-    MediaPipeMealInputAssistSupport.sanitizeCategories(rawCategories).forEach { category ->
-      pushMap(Arguments.createMap().apply {
-        putString("label", category.label)
-        if (category.score != null) {
-          putDouble("score", category.score)
+  private fun buildClassificationResultMap(
+    photoUri: String,
+    classifierResult: ImageClassifierResult,
+    modelVersion: String? = null,
+  ) = buildClassificationResultMapFromSanitized(
+    photoUri = photoUri,
+    categories = MediaPipeMealInputAssistSupport.sanitizeCategories(extractCategoryPayloads(classifierResult)),
+    modelVersion = modelVersion,
+  )
+
+  private fun buildClassificationResultMapFromSanitized(
+    photoUri: String,
+    categories: List<MediaPipeCategoryPayload>,
+    modelVersion: String? = null,
+  ) = Arguments.createMap().apply {
+    putString("photoUri", photoUri)
+    putArray(
+      "categories",
+      Arguments.createArray().apply {
+        categories.forEach { category ->
+          pushMap(
+            Arguments.createMap().apply {
+              putString("label", category.label)
+              if (category.score != null) {
+                putDouble("score", category.score)
+              }
+              if (category.index != null) {
+                putInt("index", category.index)
+              }
+              if (category.displayName != null) {
+                putString("displayName", category.displayName)
+              }
+            },
+          )
         }
-        if (category.index != null) {
-          putInt("index", category.index)
-        }
-        if (category.displayName != null) {
-          putString("displayName", category.displayName)
-        }
-      })
+      },
+    )
+    putString("classifierName", MEDIAPIPE_MEAL_INPUT_ASSIST_CLASSIFIER_NAME)
+    if (modelVersion != null) {
+      putString("modelVersion", modelVersion)
     }
   }
 }

@@ -43,13 +43,14 @@ flowchart TD
   end
 
   subgraph AppInference ["4. アプリ推論 & UI (App Runtime)"]
-    Settings["設定画面 (SettingsScreen)\n3モデル選択 & 永続化"] --> AppSettings["AppSettingsService\n(modelId 永続化)"]
-    AppSettings --> Provider["mediapipeStaticImageProvider.ts\n(personal_dual_dish 時は主菜・副菜を順次推論)"]
-    LocalModel --> Bridge["Android Native Bridge\n(MediaPipeMealInputAssistModule.kt)\n主菜・副菜 2インスタンス保持 & 排他制御"]
+    Settings["設定画面 (SettingsScreen)\n詳細編集用モデル選択 & JSONLログ書き出し"] --> AppSettings["AppSettingsService\n(modelId 永続化)"]
+    AppSettings --> Provider["mediapipeStaticImageProvider.ts\n(詳細編集は単一選択 / 撮影後は3モデル常時自動実行)"]
+    LocalModel --> Bridge["Android Native Bridge\n(MediaPipeMealInputAssistModule.kt)\n4モデル同時キャッシュ & バッチ推論"]
     Asset -->|自動シードコピー| LocalModel
     Provider --> Bridge
     Bridge --> Norm["mediapipeStaticImageNormalizer.ts\n(主菜τ=0.30 / 副菜τ=0.20 Top-2 / side_none 抑制 / ルールベースシーン導出 & noteDraft 合成)"]
-    Norm --> UI["Review UI (tap-to-apply)\n(MealInputAssistSection)"]
+    Norm --> UI["Review UI\n(3モデル比較採用 & 手入力保護付き自動反映)"]
+    UI --> CompDB["独立分析ログDB\n(DiningMemoryAiComparison.db)\nJSONL 単体共有シート書き出し"]
   end
 ```
 
@@ -77,10 +78,10 @@ flowchart TD
 
 ### 3.1 アプリ推論 & UI (Runtime)
 - **ステータス**: **確認済み**
-- **役割**: Android Native Bridge（MediaPipe Tasks Vision）を介してローカルの `.task` ファイルから推論を実行し、TS 層で料理名・ジャンルに正規化して Review 画面に tap-to-apply 提示する。設定画面（`SettingsScreen`）から分類モデル（3枠: 標準9クラス、汎用23クラス、わたし専用ペア）の切り替えに対応。
+- **役割**: Android Native Bridge（MediaPipe Tasks Vision）を介してローカルの `.task` ファイルから推論を実行し、TS 層で料理名・ジャンルに正規化して UI へ提示する。撮影後確認画面（`CaptureReview`）では設定の単一モデル選択に依存せず常時 3 モデル（標準9クラス、汎用23クラス、わたし専用ペア）を自動実行して比較提示し、保存時に独立 DB（`DiningMemoryAiComparison.db`）へ軽量テキスト比較ログを記録して設定画面から JSONL 単体書き出しを行える。保存済み記録の編集画面（`MealEditModal`）は引き続き設定画面（`SettingsScreen`）で選んだ単一モデルをユーザー明示操作で実行する。
 - **確認済み事実**:
   - `MediaPipeMealInputAssistModule.kt` は `filesDir/ai-models/` にモデルがない場合、同梱アセット（`assets/mediapipe/`）から自動シードコピーして `MappedByteBuffer` で安全にロードする仕組みを保持。
-  - `MediaPipeMealInputAssistSupport.kt` およびモジュール本体にて、単一モデルID（`cooking_method_9class`、`universal_dining_23class`）に加えてペアモデル（`personal_dual_dish` = `personal_main_dish` + `personal_side_dish`）の2つの `ImageClassifier` インスタンスを同時に保持し、TS からの順次推論および `@Synchronized` による排他的ライフサイクル管理（close・再生成）を両立。旧モデルID（`personal_multilabel_44tag`, `personal_household_8class` 等）からの自動移行・フォールバックも配備。
+  - `MediaPipeMealInputAssistSupport.kt` およびモジュール本体にて、4 つのモデル（`cooking_method_9class`、`universal_dining_23class`、`personal_main_dish`、`personal_side_dish`）の `ImageClassifier` インスタンスを同時にキャッシュ保持し、1 回の Bitmap デコードで全モデルを順次推論するバッチ API（`classifyStaticImageWithModels`）および事前ロード補助（`prewarmModels`）を備える。旧モデル ID（`personal_multilabel_44tag`, `personal_household_8class` 等）からの自動移行・フォールバックも配備。
   - `main` ブランチ上の既定ランタイムは `mediapipe-static-image`、既定モデルは `cooking_method_9class` に設定済み。
   - `src/ai/mealInputAssist/mediapipeStaticImageNormalizer.ts` は以下の体系の正規化マッピングを配備：
     1. **調理法9クラス**（`curry_rice`, `drink`, `fish_dish`, `fried_dish`, `meat_dish`, `noodles`, `simmered_dish`, `stir_fry`, `other_or_exclude`）

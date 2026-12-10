@@ -24,6 +24,13 @@ internal const val MODEL_ID_PERSONAL_MULTILABEL_44TAG = "personal_multilabel_44t
 internal const val MODEL_ID_PERSONAL_MAIN_DISH = "personal_main_dish"
 internal const val MODEL_ID_PERSONAL_SIDE_DISH = "personal_side_dish"
 
+internal val ALL_SUPPORTED_MEDIAPIPE_MODEL_IDS = listOf(
+  MODEL_ID_COOKING_METHOD_9CLASS,
+  MODEL_ID_UNIVERSAL_DINING_23CLASS,
+  MODEL_ID_PERSONAL_MAIN_DISH,
+  MODEL_ID_PERSONAL_SIDE_DISH,
+)
+
 internal data class MediaPipeModelSpec(
   val id: String,
   val fileName: String,
@@ -68,6 +75,106 @@ internal data class MediaPipeCategoryPayload(
   val score: Double? = null,
   val index: Int? = null,
   val displayName: String? = null,
+)
+
+internal data class MediaPipeModelFileStamp(
+  val exists: Boolean,
+  val length: Long,
+  val lastModified: Long,
+)
+
+internal data class MediaPipeCachedClassifierEntry<T>(
+  val classifier: T,
+  val fileStamp: MediaPipeModelFileStamp,
+)
+
+internal class MediaPipeClassifierCache<T>(
+  private val closer: (T) -> Unit,
+) {
+  private val entries = LinkedHashMap<String, MediaPipeCachedClassifierEntry<T>>()
+
+  @Synchronized
+  fun getIfFresh(modelId: String, currentStamp: MediaPipeModelFileStamp): T? {
+    val existing = entries[modelId] ?: return null
+    if (currentStamp.exists && existing.fileStamp == currentStamp) {
+      return existing.classifier
+    }
+    entries.remove(modelId)
+    safeClose(existing.classifier)
+    return null
+  }
+
+  @Synchronized
+  fun put(modelId: String, classifier: T, fileStamp: MediaPipeModelFileStamp) {
+    val previous = entries.put(modelId, MediaPipeCachedClassifierEntry(classifier, fileStamp))
+    if (previous != null && previous.classifier !== classifier) {
+      safeClose(previous.classifier)
+    }
+  }
+
+  @Synchronized
+  fun clear() {
+    val snapshot = entries.values.toList()
+    entries.clear()
+    snapshot.forEach { entry ->
+      safeClose(entry.classifier)
+    }
+  }
+
+  @Synchronized
+  fun size(): Int = entries.size
+
+  @Synchronized
+  fun cachedModelIds(): Set<String> = entries.keys.toSet()
+
+  private fun safeClose(classifier: T) {
+    try {
+      closer(classifier)
+    } catch (_: Exception) {
+      // Ignore close errors so remaining cached classifiers are still released safely.
+    }
+  }
+}
+
+internal sealed class MediaPipeBatchModelOutcome {
+  data class Success(
+    val modelId: String,
+    val resolvedSpecId: String,
+    val latencyMs: Double,
+    val categories: List<MediaPipeCategoryPayload>,
+  ) : MediaPipeBatchModelOutcome()
+
+  data class Failure(
+    val modelId: String,
+    val errorCode: String,
+    val errorMessage: String,
+    val latencyMs: Double,
+  ) : MediaPipeBatchModelOutcome()
+}
+
+internal data class MediaPipeBatchClassificationReport(
+  val totalLatencyMs: Double,
+  val outcomes: Map<String, MediaPipeBatchModelOutcome>,
+)
+
+internal sealed class MediaPipePrewarmModelOutcome {
+  data class Ready(
+    val modelId: String,
+    val resolvedSpecId: String,
+    val latencyMs: Double,
+  ) : MediaPipePrewarmModelOutcome()
+
+  data class Unavailable(
+    val modelId: String,
+    val errorCode: String,
+    val reason: String,
+    val latencyMs: Double,
+  ) : MediaPipePrewarmModelOutcome()
+}
+
+internal data class MediaPipePrewarmReport(
+  val totalLatencyMs: Double,
+  val statuses: Map<String, MediaPipePrewarmModelOutcome>,
 )
 
 internal object MediaPipeMealInputAssistSupport {
@@ -267,5 +374,186 @@ internal object MediaPipeMealInputAssistSupport {
         displayName = normalizedDisplayName,
       )
     }
+  }
+
+  fun readFileStamp(file: File): MediaPipeModelFileStamp {
+    if (!file.exists() || !file.isFile) {
+      return MediaPipeModelFileStamp(exists = false, length = -1L, lastModified = -1L)
+    }
+    return MediaPipeModelFileStamp(
+      exists = true,
+      length = file.length(),
+      lastModified = file.lastModified(),
+    )
+  }
+
+  fun normalizeBatchModelIds(rawModelIds: List<String?>?): List<String> {
+    if (rawModelIds == null) {
+      return emptyList()
+    }
+    val seen = LinkedHashSet<String>()
+    for (rawId in rawModelIds) {
+      val trimmed = rawId?.trim().orEmpty()
+      if (trimmed.isNotEmpty()) {
+        seen.add(trimmed)
+      }
+    }
+    return seen.toList()
+  }
+
+  fun resolvePrewarmModelIds(rawModelIds: List<String?>?): List<String> {
+    val normalized = normalizeBatchModelIds(rawModelIds)
+    return if (normalized.isEmpty()) ALL_SUPPORTED_MEDIAPIPE_MODEL_IDS else normalized
+  }
+
+  private fun elapsedMs(startedNs: Long, nowNs: Long = System.nanoTime()): Double {
+    return max(0.0, (nowNs - startedNs) / 1_000_000.0)
+  }
+
+  fun <C> runBatchModelClassification(
+    modelIds: List<String?>?,
+    ensureClassifier: (MediaPipeModelSpec) -> C,
+    classify: (C) -> List<MediaPipeCategoryPayload>,
+    resolveMissingModelPath: (MediaPipeModelSpec) -> String = { spec ->
+      "$MEDIAPIPE_DEFAULT_MODEL_DIR/${spec.fileName}"
+    },
+  ): MediaPipeBatchClassificationReport {
+    val normalizedIds = normalizeBatchModelIds(modelIds)
+    if (normalizedIds.isEmpty()) {
+      return MediaPipeBatchClassificationReport(
+        totalLatencyMs = 0.0,
+        outcomes = emptyMap(),
+      )
+    }
+
+    val batchStartNs = System.nanoTime()
+    val outcomes = LinkedHashMap<String, MediaPipeBatchModelOutcome>()
+
+    for (modelId in normalizedIds) {
+      val modelStartNs = System.nanoTime()
+      val spec = resolveModelSpec(modelId)
+      if (spec == null) {
+        outcomes[modelId] = MediaPipeBatchModelOutcome.Failure(
+          modelId = modelId,
+          errorCode = "E_INVALID_MODEL_ID",
+          errorMessage = "Unknown MediaPipe model ID: $modelId",
+          latencyMs = elapsedMs(modelStartNs),
+        )
+        continue
+      }
+
+      val classifier = try {
+        ensureClassifier(spec)
+      } catch (error: FileNotFoundException) {
+        outcomes[modelId] = MediaPipeBatchModelOutcome.Failure(
+          modelId = modelId,
+          errorCode = "E_MODEL_MISSING",
+          errorMessage = error.message ?: buildModelMissingReason(resolveMissingModelPath(spec)),
+          latencyMs = elapsedMs(modelStartNs),
+        )
+        continue
+      } catch (error: IOException) {
+        outcomes[modelId] = MediaPipeBatchModelOutcome.Failure(
+          modelId = modelId,
+          errorCode = "E_MODEL_LOAD_FAILED",
+          errorMessage = error.message ?: buildModelLoadFailedReason(error.javaClass.simpleName),
+          latencyMs = elapsedMs(modelStartNs),
+        )
+        continue
+      } catch (error: Exception) {
+        outcomes[modelId] = MediaPipeBatchModelOutcome.Failure(
+          modelId = modelId,
+          errorCode = "E_CLASSIFIER_INIT_FAILED",
+          errorMessage = error.message ?: buildClassifierInitFailedReason(error.javaClass.simpleName),
+          latencyMs = elapsedMs(modelStartNs),
+        )
+        continue
+      }
+
+      val categories = try {
+        sanitizeCategories(classify(classifier))
+      } catch (error: Exception) {
+        outcomes[modelId] = MediaPipeBatchModelOutcome.Failure(
+          modelId = modelId,
+          errorCode = "E_CLASSIFICATION_FAILED",
+          errorMessage = buildClassificationFailedReason(error.message ?: error.javaClass.simpleName),
+          latencyMs = elapsedMs(modelStartNs),
+        )
+        continue
+      }
+
+      outcomes[modelId] = MediaPipeBatchModelOutcome.Success(
+        modelId = modelId,
+        resolvedSpecId = spec.id,
+        latencyMs = elapsedMs(modelStartNs),
+        categories = categories,
+      )
+    }
+
+    return MediaPipeBatchClassificationReport(
+      totalLatencyMs = elapsedMs(batchStartNs),
+      outcomes = outcomes,
+    )
+  }
+
+  fun runPrewarmModels(
+    modelIds: List<String?>?,
+    ensureClassifier: (MediaPipeModelSpec) -> Any?,
+    resolveMissingModelPath: (MediaPipeModelSpec) -> String = { spec ->
+      "$MEDIAPIPE_DEFAULT_MODEL_DIR/${spec.fileName}"
+    },
+  ): MediaPipePrewarmReport {
+    val targetIds = resolvePrewarmModelIds(modelIds)
+    val totalStartNs = System.nanoTime()
+    val statuses = LinkedHashMap<String, MediaPipePrewarmModelOutcome>()
+
+    for (modelId in targetIds) {
+      val modelStartNs = System.nanoTime()
+      val spec = resolveModelSpec(modelId)
+      if (spec == null) {
+        statuses[modelId] = MediaPipePrewarmModelOutcome.Unavailable(
+          modelId = modelId,
+          errorCode = "E_INVALID_MODEL_ID",
+          reason = "Unknown MediaPipe model ID: $modelId",
+          latencyMs = elapsedMs(modelStartNs),
+        )
+        continue
+      }
+
+      try {
+        ensureClassifier(spec)
+        statuses[modelId] = MediaPipePrewarmModelOutcome.Ready(
+          modelId = modelId,
+          resolvedSpecId = spec.id,
+          latencyMs = elapsedMs(modelStartNs),
+        )
+      } catch (error: FileNotFoundException) {
+        statuses[modelId] = MediaPipePrewarmModelOutcome.Unavailable(
+          modelId = modelId,
+          errorCode = "E_MODEL_MISSING",
+          reason = error.message ?: buildModelMissingReason(resolveMissingModelPath(spec)),
+          latencyMs = elapsedMs(modelStartNs),
+        )
+      } catch (error: IOException) {
+        statuses[modelId] = MediaPipePrewarmModelOutcome.Unavailable(
+          modelId = modelId,
+          errorCode = "E_MODEL_LOAD_FAILED",
+          reason = error.message ?: buildModelLoadFailedReason(error.javaClass.simpleName),
+          latencyMs = elapsedMs(modelStartNs),
+        )
+      } catch (error: Exception) {
+        statuses[modelId] = MediaPipePrewarmModelOutcome.Unavailable(
+          modelId = modelId,
+          errorCode = "E_CLASSIFIER_INIT_FAILED",
+          reason = error.message ?: buildClassifierInitFailedReason(error.javaClass.simpleName),
+          latencyMs = elapsedMs(modelStartNs),
+        )
+      }
+    }
+
+    return MediaPipePrewarmReport(
+      totalLatencyMs = elapsedMs(totalStartNs),
+      statuses = statuses,
+    )
   }
 }

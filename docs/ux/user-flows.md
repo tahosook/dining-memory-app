@@ -11,7 +11,7 @@
 2. Land on Camera.
 3. Capture a photo.
 4. Review the captured image and enter meal details (`ExpoCameraView` stays mounted behind an opaque backdrop for Android preview stability).
-5. Optionally request AI suggestions, then watch the current stage, progress estimate, and remaining-time estimate while the local runtime works.
+5. When AI input assist is enabled on Android, all 3 MediaPipe classifiers (`cooking_method_9class`, `universal_dining_23class`, `personal_dual_dish`) run automatically in the background using one shared downsized photo without blocking manual entry or save. The user can compare the 3 labeled results, adopt one model (auto-applying meal name and cuisine, plus auto-filling `noteDraft` into empty notes for `personal_dual_dish` while preserving any user-entered text), switch models, or choose `どれも選ばない` — or save directly at any time.
 6. If the current location is within 80m of a meal recorded in the last week, inherit that meal's `自炊` value as the initial toggle state. If no nearby record is found or location lookup fails, the initial state stays `off` and the user can change it manually.
 7. Add location or note only when needed by tapping each compact row once.
 8. Save the record only after the image is persisted locally; while saving, the review stays visible and save/cancel/close/back actions stay locked.
@@ -21,7 +21,7 @@
 1. Open Camera.
 2. Tap `写真から追加`; while the picker is opening, repeated taps do not start another picker.
 3. Select a single photo from the library.
-4. Enter the same capture review flow used after camera capture.
+4. Enter the same capture review flow used after camera capture (including automatic 3-model MediaPipe execution when AI input assist is enabled).
 5. Save through the same local persistence pipeline.
 6. Move directly to Records after save completes.
 
@@ -51,10 +51,11 @@
 1. Open Settings.
 2. Review privacy guidance and the AI 入力補助の端末内利用許可.
 3. Review meal input assist model status, then download or re-download the model from Settings when needed.
-4. Review `Local AI Runtime Status` to confirm ready / unavailable and the expected app-local model paths.
-5. Export meal records and original photos as a single backup ZIP file, or select a backup ZIP to restore data after reviewing the confirmation summary (date, record count, and overwrite warning).
-6. Optionally change the AI setting, optionally delete the model, then optionally delete local data.
-7. Review the remaining feature scope and app info.
+4. Review `Local AI Runtime Status` to confirm ready / unavailable and the expected app-local model paths, and use the single-model radio selector when adjusting the model used by saved-record detail edit or inspecting model status.
+5. In the AI comparison log block, check accumulated log count and estimated text size, export standalone lightweight `.jsonl` comparison logs via the OS share sheet (separate from meal ZIP backups), or delete comparison logs with confirmation.
+6. Export meal records and original photos as a single backup ZIP file, or select a backup ZIP to restore data after reviewing the confirmation summary (date, record count, and overwrite warning).
+7. Optionally change the AI setting, optionally delete the model, then optionally delete local data.
+8. Review the remaining feature scope and app info.
 
 ## Camera Permission Flow
 1. Open the Camera tab.
@@ -68,7 +69,7 @@
 - Capture failure: let the user retry or return to the camera.
 - Local persistence failure: do not create the meal record and show a retry path.
 - Android photo-save permission denied during capture review: do not create the meal record, keep the review inputs intact, and offer a direct path to the system settings screen.
-- AI suggestion failure during capture review or detail edit: keep manual input and save available, explain the failure briefly, show the last known running stage only while active, and offer a retry path without resetting the current form.
+- AI suggestion failure during capture review or detail edit: keep manual input and save available, explain per-model or runtime failures briefly (showing results from any remaining healthy models in 3-model comparison, and marking uninstalled models without auto-downloading), and offer a retry path without resetting the current form.
 - AI input assist disabled by setting or runtime blocker: keep manual input and save available, explain why AI is unavailable, and do not silently fall back to an external or mock provider. Model / projector 未配置や unsupported ABI もこの系統で扱う。
 - Share handoff failure: keep the current record visible, show a retryable error, and let the user reopen the share sheet.
 - Search refresh failure: keep the last successful results when possible and show a retry action.

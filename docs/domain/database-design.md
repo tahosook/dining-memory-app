@@ -7,14 +7,16 @@
 - Related docs: [AGENTS.md](../../AGENTS.md), [docs/index.md](../index.md), [docs/architecture/tech-spec.md](../architecture/tech-spec.md)
 
 ## Source of Truth
-- The active schema lives in `src/database/services/localDatabase.ts`.
-- This document explains the intent and responsibilities of that schema.
-- `MealService` remains the persistence-facing API, while pure meal logic such as default names, nearby location reuse, search filters, and statistics ranking lives under `src/domain/meals/`.
+- The active schema for meal records and app settings lives in `src/database/services/localDatabase.ts` (`DiningMemory.db`, `DATABASE_SCHEMA_VERSION = 2`).
+- Post-capture 3-model comparison analytics logs are stored in a separate additive local SQLite database (`DiningMemoryAiComparison.db`) managed independently from `DiningMemory.db` so existing `meals` schema and ZIP backup/restore compatibility remain untouched.
+- This document explains the intent and responsibilities of those schemas.
+- `MealService` remains the persistence-facing API for meal records, while pure meal logic such as default names, nearby location reuse, search filters, and statistics ranking lives under `src/domain/meals/`.
 
 ## Current Tables
 - `meals`: primary meal record with name, type, cuisine, minimal AI metadata, notes, homemade flag, homemade style `cooking_level`, location, time, image paths, derived `search_text`, tags, and deletion flags.
 - `app_settings`: persistent app preferences and local feature flags such as `ai_input_assist_enabled`, `meal_input_assist_model_version`, `meal_input_assist_model_status`, `meal_input_assist_model_downloaded_at`, `meal_input_assist_model_error_message`, `mediapipe_classifier_model_id`, `mediapipe_model_*`, and per-model keys `mediapipe_model_<modelId>_*`.
 - `search_vectors`: legacy additive table kept only for migration compatibility. current app behavior does not actively read or write semantic-search vectors.
+- `ai_model_comparison_logs` (in separate `DiningMemoryAiComparison.db`): post-capture 3-model comparison analytics log (`schema_version = 1`, ~1–2 KB text-only per saved capture). Records 3-model Top-3 predictions, inference status/latency, user selection (`adopted_cooking_method_9class` / `adopted_universal_dining_23class` / `adopted_personal_dual_dish` / `explicit_none` / `implicit_none`), and auto-filled draft outcomes (`mealName`, `cuisine`, `noteDraft` — kept as-is, edited/appended with length and similarity, deleted, skipped due to manual input, or rolled back on switch). Excludes photos, `photo_path`, location coordinates/names, and raw free-form note bodies.
 
 ## Planned Additive Tables
 - Additional analytics or support tables should stay additive and must not become the primary source of truth for meal history.
@@ -25,7 +27,9 @@
 - Use indexed columns for high-frequency lookups such as meal date, meal name, location, and deletion state.
 - Keep optional fields optional; do not force data where the user did not provide it.
 - `meals.cooking_level` stores homemade style as `quick` / `daily` / `gourmet`; eating-out records keep it unset.
-- AI 入力補助は、新規保存時および detail edit modal の保存時に、ユーザーがメモ下書きや provider suggestion を採用したときだけ `meals.ai_source` と `meals.ai_confidence` を保存し、生レスポンスや候補一覧は保存しない。
+- AI 入力補助は、新規保存時および detail edit modal の保存時に、ユーザーが提案を採用して適用済みの AI メタデータが存在する場合に限り最小限の metadata（`ai_confidence` と `ai_source`）だけを `meals` に保存し、生レスポンスや候補一覧を `meals` に混ぜない。
+- 撮影後 3 モデル比較ログは `DiningMemory.db` とは独立した `DiningMemoryAiComparison.db` に best-effort で追記し（書き込み失敗時も食事保存を妨げない）、`photoLifecycle.ts` の `.db` 保護境界により孤児写真クリーンアップ対象から除外する。
+- 比較ログの書き出しは既存バックアップ ZIP へ相乗りせず、設定画面の AI 関連セクションから JSONL テキスト単体（`dining-memory-ai-comparison-YYYYMMDD-HHMMSS.jsonl`、写真・位置情報・自由メモ本文なし）として OS 共有シート経由でエクスポートし、ログのみ独立して削除できる。
 - `app_settings` は user-controlled feature flags や meal input assist model の導入状態を保存し、実際の ready 判定は app-local fixed path の file existence を優先する。
 - Preserve latitude and longitude when available, and allow service-layer logic to reuse an existing place name when a new record is captured within roughly 100 meters of a known location.
 - The same location history can also be used to initialize `is_homemade` from a recent nearby meal record, but this remains a service-layer decision rather than schema state.
@@ -39,7 +43,7 @@
 - `search_vectors` は legacy schema として残すが、current feature path では source of truth にしない。
 
 ## Backup and Export Specification (Issue #63)
-- バックアップアーカイブは単一 ZIP 形式（`dining-memory-backup-YYYYMMDD-HHMMSS.zip`）でエクスポートする。
+- バックアップアーカイブは単一 ZIP 形式（`dining-memory-backup-YYYYMMDD-HHMMSS.zip`）でエクスポートする（`DiningMemoryAiComparison.db` の AI 比較ログはバックアップ ZIP には同梱せず、設定画面 AI セクションからの JSONL 単体書き出しで扱う）。
   - `manifest.json`: `formatVersion`（現在 1）、`appId`、`appVersion`、`schemaVersion`（現在 2）、`exportedAt`（ISO8601）、`mealCount`、`photoCount` を保持。
   - `database/meals.json`: `PersistedMealRow` をポータブル化した JSON 配列。端末依存の絶対パス `photo_path` は `photo_file_name`（ファイル名のみ）に正規化。`photo_thumbnail_path` は除外する。
   - `database/app_settings.json`: `app_settings` のポータブル JSON 配列。
