@@ -6,3 +6,8 @@ export {
 export { useSettingsMediaPipeDev } from './useSettingsMediaPipeDev';
 export { useSettingsDataManagement } from './useSettingsDataManagement';
 export { useSettingsOtaUpdate } from './useSettingsOtaUpdate';
+export {
+  useSettingsAiComparisonLogs,
+  formatComparisonLogBytes,
+  type ComparisonLogActionState,
+} from './useSettingsAiComparisonLogs';

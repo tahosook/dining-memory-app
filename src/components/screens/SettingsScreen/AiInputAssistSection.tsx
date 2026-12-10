@@ -6,8 +6,14 @@ import type {
   MediaPipeClassifierModelId,
 } from '../../../ai/mealInputAssist';
 import type { LocalAiRuntimeStatusSnapshot } from '../../../ai/runtime';
+import type { AiComparisonLogSummary } from '../../../database/services/aiComparisonLogRepository';
 import { Colors } from '../../../constants/Colors';
-import type { AiAssistState, ModelActionState } from '../../../hooks/settings';
+import {
+  formatComparisonLogBytes,
+  type AiAssistState,
+  type ComparisonLogActionState,
+  type ModelActionState,
+} from '../../../hooks/settings';
 import { AiDownloadProgressCard } from './AiDownloadProgressCard';
 import { AiModelStatusCard } from './AiModelStatusCard';
 import { MediaPipeModelSelector } from './MediaPipeModelSelector';
@@ -39,6 +45,11 @@ export function AiInputAssistSection({
   onSelectMediaPipeModel,
   onModelDownload,
   onDeleteAllModels,
+  comparisonLogSummary,
+  comparisonLogSummaryLoading,
+  comparisonLogActionState,
+  onExportComparisonLogs,
+  onDeleteComparisonLogs,
 }: {
   aiAssistState: AiAssistState;
   aiInputAssistEnabled: boolean;
@@ -62,8 +73,15 @@ export function AiInputAssistSection({
   onSelectMediaPipeModel: (modelId: MediaPipeClassifierModelId) => void;
   onModelDownload: (mode: 'install' | 'redownload') => void;
   onDeleteAllModels: () => void;
+  comparisonLogSummary: AiComparisonLogSummary;
+  comparisonLogSummaryLoading: boolean;
+  comparisonLogActionState: ComparisonLogActionState;
+  onExportComparisonLogs: () => void;
+  onDeleteComparisonLogs: () => void;
 }) {
   const [showAiDetails, setShowAiDetails] = useState(false);
+  const comparisonLogEmpty = comparisonLogSummary.count === 0;
+  const comparisonLogBusy = comparisonLogActionState !== 'idle';
 
   return (
     <SettingsSection title="AI入力補助">
@@ -219,6 +237,51 @@ export function AiInputAssistSection({
           )}
         </View>
       ) : null}
+      <View style={localStyles.comparisonLogBlock} testID="ai-comparison-log-section">
+        <Text style={localStyles.settingTitle}>AIモデル比較ログ（テキストのみ）</Text>
+        <Text style={localStyles.settingDescription}>
+          撮影後に自動実行した3モデルの比較結果と採用傾向を、写真や位置情報を含まないテキスト形式（JSONL）で書き出して分析できます。
+        </Text>
+        <Text style={settingsStyles.metaText} testID="ai-comparison-log-summary">
+          {comparisonLogSummaryLoading
+            ? '比較ログの件数を確認しています...'
+            : `蓄積件数: ${comparisonLogSummary.count}件（推定 ${formatComparisonLogBytes(comparisonLogSummary.estimatedBytes)}）`}
+        </Text>
+        <TouchableOpacity
+          style={[
+            settingsStyles.actionButton,
+            comparisonLogEmpty || comparisonLogBusy ? settingsStyles.actionButtonDisabled : null,
+          ]}
+          onPress={onExportComparisonLogs}
+          disabled={comparisonLogEmpty || comparisonLogBusy}
+          testID="export-ai-comparison-logs-button"
+          accessibilityRole="button"
+          accessibilityLabel="AI比較ログを書き出す（JSONL）"
+          accessibilityState={{ disabled: comparisonLogEmpty || comparisonLogBusy }}
+        >
+          <Text style={settingsStyles.actionButtonText}>
+            {comparisonLogActionState === 'exporting'
+              ? '書き出し中...'
+              : 'AI比較ログを書き出す（JSONL）'}
+          </Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[
+            settingsStyles.dangerOutlineButton,
+            comparisonLogEmpty || comparisonLogBusy ? settingsStyles.actionButtonDisabled : null,
+          ]}
+          onPress={onDeleteComparisonLogs}
+          disabled={comparisonLogEmpty || comparisonLogBusy}
+          testID="delete-ai-comparison-logs-button"
+          accessibilityRole="button"
+          accessibilityLabel="AI比較ログを削除"
+          accessibilityState={{ disabled: comparisonLogEmpty || comparisonLogBusy }}
+        >
+          <Text style={settingsStyles.dangerOutlineButtonText}>
+            {comparisonLogActionState === 'deleting' ? '削除中...' : 'AI比較ログを削除'}
+          </Text>
+        </TouchableOpacity>
+      </View>
     </SettingsSection>
   );
 }
@@ -258,5 +321,12 @@ const localStyles = StyleSheet.create({
   detailBlock: {
     gap: 10,
     marginTop: 2,
+  },
+  comparisonLogBlock: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: '#e2e2e2',
+    paddingTop: 12,
+    marginTop: 4,
+    gap: 8,
   },
 });

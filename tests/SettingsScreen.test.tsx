@@ -14,6 +14,7 @@ import SettingsScreen from '../src/screens/SettingsScreen/SettingsScreen';
 import { MealService } from '../src/database/services/MealService';
 import { AppSettingsService } from '../src/database/services/AppSettingsService';
 import { BackupService } from '../src/database/services/BackupService';
+import { aiComparisonLogRepository } from '../src/database/services/aiComparisonLogRepository';
 import { getLocalAiRuntimeStatusSnapshot } from '../src/ai/runtime';
 import {
   cleanupOrphanedDualMediaPipeModel,
@@ -68,6 +69,14 @@ jest.mock('../src/database/services/BackupService', () => ({
     pickAndValidateBackup: jest.fn(),
     restoreVerifiedBackup: jest.fn(),
     cleanupStaging: jest.fn(),
+  },
+}));
+
+jest.mock('../src/database/services/aiComparisonLogRepository', () => ({
+  aiComparisonLogRepository: {
+    getSummary: jest.fn(),
+    exportLogsAsJsonl: jest.fn(),
+    clearAllLogs: jest.fn(),
   },
 }));
 
@@ -254,6 +263,17 @@ describe('SettingsScreen', () => {
       restoredPhotoCount: 4,
     });
     (BackupService.cleanupStaging as jest.Mock).mockResolvedValue(undefined);
+    (aiComparisonLogRepository.getSummary as jest.Mock).mockResolvedValue({
+      count: 0,
+      estimatedBytes: 0,
+    });
+    (aiComparisonLogRepository.exportLogsAsJsonl as jest.Mock).mockResolvedValue({
+      fileName: 'dining-memory-ai-comparison-20261210-120000.jsonl',
+      fileUri: 'file:///mock-cache/dining-memory-ai-comparison-20261210-120000.jsonl',
+      count: 3,
+      byteSize: 2560,
+    });
+    (aiComparisonLogRepository.clearAllLogs as jest.Mock).mockResolvedValue(undefined);
   });
 
   afterEach(() => {
@@ -1240,6 +1260,88 @@ describe('SettingsScreen', () => {
         expect(Alert.alert).toHaveBeenCalledWith('更新確認エラー', 'Network timeout');
         expect(Alert.alert).not.toHaveBeenCalledWith('最新の状態です', expect.anything());
       });
+    });
+  });
+
+  describe('AI comparison logs management', () => {
+    test('displays count and disables export/delete buttons when zero logs exist', async () => {
+      (aiComparisonLogRepository.getSummary as jest.Mock).mockResolvedValue({
+        count: 0,
+        estimatedBytes: 0,
+      });
+
+      const { findByTestId } = render(<SettingsScreen />);
+      await triggerLatestFocus();
+
+      const summary = await findByTestId('ai-comparison-log-summary');
+      expect(summary.props.children).toBe('蓄積件数: 0件（推定 0 B）');
+
+      const exportButton = await findByTestId('export-ai-comparison-logs-button');
+      const deleteButton = await findByTestId('delete-ai-comparison-logs-button');
+      expect(exportButton.props.accessibilityState).toEqual({ disabled: true });
+      expect(deleteButton.props.accessibilityState).toEqual({ disabled: true });
+      fireEvent.press(exportButton);
+      fireEvent.press(deleteButton);
+      expect(aiComparisonLogRepository.exportLogsAsJsonl).not.toHaveBeenCalled();
+      expect(aiComparisonLogRepository.clearAllLogs).not.toHaveBeenCalled();
+    });
+
+    test('exports AI comparison logs as JSONL and deletes logs after confirmation', async () => {
+      (aiComparisonLogRepository.getSummary as jest.Mock).mockResolvedValue({
+        count: 3,
+        estimatedBytes: 2560,
+      });
+
+      const { findByTestId } = render(<SettingsScreen />);
+      await triggerLatestFocus();
+
+      const summary = await findByTestId('ai-comparison-log-summary');
+      expect(summary.props.children).toBe('蓄積件数: 3件（推定 2.5 KB）');
+
+      const exportButton = await findByTestId('export-ai-comparison-logs-button');
+      expect(exportButton.props.accessibilityState).toEqual({ disabled: false });
+
+      fireEvent.press(exportButton);
+
+      await waitFor(() => {
+        expect(aiComparisonLogRepository.exportLogsAsJsonl).toHaveBeenCalledTimes(1);
+        expect(Alert.alert).toHaveBeenCalledWith(
+          'エクスポート完了',
+          'AI比較ログ 3件（2.5 KB）を JSONL 形式で書き出しました。'
+        );
+      });
+
+      (aiComparisonLogRepository.getSummary as jest.Mock).mockResolvedValue({
+        count: 0,
+        estimatedBytes: 0,
+      });
+      fireEvent.press(await findByTestId('delete-ai-comparison-logs-button'));
+
+      await waitFor(() => {
+        expect(Alert.alert).toHaveBeenCalledWith(
+          'AI比較ログを削除',
+          expect.stringContaining('食事記録や写真は削除されません'),
+          expect.any(Array)
+        );
+      });
+
+      const alertCalls = (Alert.alert as jest.Mock).mock.calls;
+      const deletePrompt = alertCalls.find(call => call[0] === 'AI比較ログを削除');
+      const deleteConfirmButton = (
+        deletePrompt?.[2] as Array<{ text: string; onPress?: () => Promise<void> }>
+      ).find(btn => btn.text === '削除する');
+
+      await act(async () => {
+        await deleteConfirmButton?.onPress?.();
+      });
+
+      await waitFor(() => {
+        expect(aiComparisonLogRepository.clearAllLogs).toHaveBeenCalledTimes(1);
+        expect(Alert.alert).toHaveBeenCalledWith('削除完了', 'AI比較ログを削除しました。');
+      });
+      expect((await findByTestId('ai-comparison-log-summary')).props.children).toBe(
+        '蓄積件数: 0件（推定 0 B）'
+      );
     });
   });
 });

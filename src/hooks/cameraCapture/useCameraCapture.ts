@@ -9,6 +9,8 @@ import { MealService } from '../../database/services/MealService';
 import { openAppSettings } from '../../utils/openAppSettings';
 import type { RootTabParamList } from '../../navigation/types';
 import type { AppliedMealInputAssistMetadata } from '../../ai/mealInputAssist/types';
+import { aiComparisonLogRepository } from '../../database/services/aiComparisonLogRepository';
+import type { MultiModelComparisonSnapshot } from './useMultiModelCaptureAssist';
 import {
   createCaptureReviewState,
   type CaptureReviewEditableField,
@@ -32,6 +34,7 @@ export type { CaptureReviewEditableField, CaptureReviewState } from './captureRe
 
 interface SaveCaptureOptions {
   aiMetadata?: AppliedMealInputAssistMetadata | null;
+  comparisonSnapshot?: MultiModelComparisonSnapshot | null;
 }
 
 function shouldLogCaptureDiagnostics() {
@@ -347,6 +350,21 @@ export const useCameraCapture = (cameraPermission: PermissionResponse | null) =>
             })
           );
         }
+        if (options?.comparisonSnapshot?.availability.kind === 'enabled') {
+          try {
+            await aiComparisonLogRepository.recordBestEffort({
+              mealId: result.mealId,
+              finalReview: review,
+              snapshot: options.comparisonSnapshot,
+            });
+          } catch (comparisonLogError) {
+            console.warn(
+              'Best-effort AI comparison log recording failed:',
+              sanitizeLogObject(comparisonLogError)
+            );
+          }
+        }
+
         setCaptureReview(null);
         navigateToRecords();
       } catch {

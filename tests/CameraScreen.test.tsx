@@ -8,6 +8,7 @@ import {
   useCameraPermission,
   useCameraCapture,
   useMultiModelCaptureAssist,
+  type MultiModelComparisonSnapshot,
 } from '../src/hooks/cameraCapture';
 import { createEmptyMultiModelPredictions } from '../src/ai/mealInputAssist/multiModelMealAssistRunner';
 import CameraScreen from '../src/screens/CameraScreen/CameraScreen';
@@ -240,7 +241,7 @@ type MockMultiModelAssistState = {
   } | null;
   noteDraftSkippedManual: boolean;
   noteDraftManualAppended: boolean;
-  comparisonSnapshot: null;
+  comparisonSnapshot: MultiModelComparisonSnapshot | null;
   prewarm: jest.Mock;
   retry: jest.Mock;
   adoptModel: jest.Mock;
@@ -837,6 +838,50 @@ describe('CameraScreen', () => {
           aiConfidence: 0.93,
           appliedFields: ['mealName'],
         },
+      });
+    });
+
+    test('forwards comparisonSnapshot when saving capture review if available', async () => {
+      const onCaptureReviewSave = jest.fn().mockResolvedValue(undefined);
+      const comparisonSnapshot = {
+        captureSource: 'camera' as const,
+        photoTimestampMs: 1733800000000,
+        availability: { kind: 'enabled' as const },
+        predictions: createEmptyMultiModelPredictions('idle'),
+        selection: { kind: 'unselected' as const },
+        selectionChangesCount: 0,
+        visitedModels: [],
+        draftTracking: {
+          mealNameAutoFilledValue: null,
+          mealNameSkippedManual: false,
+          selectedMealNameRank: null,
+          cuisineAutoFilledValue: null,
+          cuisineSkippedManual: false,
+          noteDraftAutoFilledValue: null,
+          noteDraftSkippedManual: false,
+          noteDraftManualAppended: false,
+          noteDraftRolledBackOnSwitch: false,
+        },
+      };
+      (useCameraCapture as jest.Mock).mockReturnValue(
+        createCaptureState({
+          captureReview: createCaptureReview(),
+          onCaptureReviewSave,
+        })
+      );
+      (useMultiModelCaptureAssist as jest.Mock).mockReturnValue(
+        createMultiModelAssistState({
+          appliedMetadata: null,
+          comparisonSnapshot,
+        })
+      );
+
+      const { findByTestId } = render(<CameraScreen />);
+      fireEvent.press(await findByTestId('save-meal-button'));
+
+      expect(onCaptureReviewSave).toHaveBeenCalledWith({
+        aiMetadata: null,
+        comparisonSnapshot,
       });
     });
   });

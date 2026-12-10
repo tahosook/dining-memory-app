@@ -8,6 +8,7 @@ import { MediaPipeDevSection } from '../../components/screens/SettingsScreen/Med
 import { PrivacySection } from '../../components/screens/SettingsScreen/PrivacySection';
 import { settingsStyles } from '../../components/screens/SettingsScreen/settingsStyles';
 import {
+  useSettingsAiComparisonLogs,
   useSettingsAiInputAssist,
   useSettingsDataManagement,
   useSettingsMediaPipeDev,
@@ -16,6 +17,7 @@ import {
 
 export default function SettingsScreen() {
   const aiAssist = useSettingsAiInputAssist();
+  const aiComparisonLogs = useSettingsAiComparisonLogs();
   const mediaPipeDev = useSettingsMediaPipeDev({
     onRuntimeStatusRefresh: aiAssist.loadLocalAiRuntimeStatus,
   });
@@ -27,6 +29,7 @@ export default function SettingsScreen() {
     reloadLocalAiSection,
     handleDeleteAllModels: deleteAllAiModels,
   } = aiAssist;
+  const { loadComparisonLogSummary } = aiComparisonLogs;
   const { loadMediaPipeModelStatus } = mediaPipeDev;
 
   useFocusEffect(
@@ -34,7 +37,13 @@ export default function SettingsScreen() {
       loadAiInputAssistSetting().catch(() => undefined);
       reloadLocalAiSection().catch(() => undefined);
       loadMediaPipeModelStatus().catch(() => undefined);
-    }, [loadAiInputAssistSetting, reloadLocalAiSection, loadMediaPipeModelStatus])
+      loadComparisonLogSummary().catch(() => undefined);
+    }, [
+      loadAiInputAssistSetting,
+      reloadLocalAiSection,
+      loadMediaPipeModelStatus,
+      loadComparisonLogSummary,
+    ])
   );
 
   const handleDeleteAllModels = useCallback(
@@ -69,6 +78,11 @@ export default function SettingsScreen() {
         onSelectMediaPipeModel={aiAssist.handleSelectMediaPipeModel}
         onModelDownload={aiAssist.handleModelDownload}
         onDeleteAllModels={handleDeleteAllModels}
+        comparisonLogSummary={aiComparisonLogs.comparisonLogSummary}
+        comparisonLogSummaryLoading={aiComparisonLogs.comparisonLogSummaryLoading}
+        comparisonLogActionState={aiComparisonLogs.comparisonLogActionState}
+        onExportComparisonLogs={aiComparisonLogs.handleExportComparisonLogs}
+        onDeleteComparisonLogs={aiComparisonLogs.handleDeleteComparisonLogs}
       />
 
       {mediaPipeDev.showMediaPipeDevSection ? (
