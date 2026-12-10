@@ -1,5 +1,6 @@
 import {
   deriveSceneFromDishes,
+  extractMultiModelPredictionInsights,
   normalizeMealInputAssistResult,
   normalizeMediaPipeStaticImageResult,
 } from '../src/ai/mealInputAssist';
@@ -557,5 +558,58 @@ describe('deriveSceneFromDishes', () => {
       })
     ).toBeNull();
     expect(deriveSceneFromDishes({})).toBeNull();
+  });
+
+  test('extractMultiModelPredictionInsights returns Top-3 rounded raw labels and derived scene', () => {
+    const singleInsights = extractMultiModelPredictionInsights({
+      photoUri: 'file:///tmp/single.jpg',
+      categories: [
+        { label: 'fish_dish', score: 0.654321 },
+        { label: 'meat_dish', score: 0.21 },
+        { label: 'simmered_dish', score: 0.09 },
+        { label: 'drink', score: 0.02 },
+      ],
+    });
+    expect(singleInsights).toEqual({
+      topRawLabels: [
+        { label: 'fish_dish', score: 0.6543 },
+        { label: 'meat_dish', score: 0.21 },
+        { label: 'simmered_dish', score: 0.09 },
+      ],
+      derivedScene: null,
+    });
+
+    const dualInsights = extractMultiModelPredictionInsights({
+      photoUri: 'file:///tmp/dual.jpg',
+      timestamp: new Date(2026, 10, 1, 19, 0, 0),
+      categories: [
+        { label: 'main_grilled_fish', score: 0.55 },
+        { label: 'main_hamburg', score: 0.2 },
+        { label: 'side_miso_soup', score: 0.35 },
+        { label: 'side_salad_greens', score: 0.22 },
+      ],
+    });
+    expect(dualInsights).toEqual({
+      topRawLabels: {
+        main: [
+          { label: 'main_grilled_fish', score: 0.55 },
+          { label: 'main_hamburg', score: 0.2 },
+        ],
+        side: [
+          { label: 'side_miso_soup', score: 0.35 },
+          { label: 'side_salad_greens', score: 0.22 },
+        ],
+      },
+      derivedScene: '一汁三菜・夕定食',
+    });
+
+    const lowConfidenceDual = extractMultiModelPredictionInsights({
+      photoUri: 'file:///tmp/dual-low.jpg',
+      categories: [
+        { label: 'main_grilled_fish', score: 0.29 },
+        { label: 'side_miso_soup', score: 0.19 },
+      ],
+    });
+    expect(lowConfidenceDual.derivedScene).toBeNull();
   });
 });

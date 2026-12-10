@@ -1,12 +1,14 @@
-import { NativeModules, Platform } from 'react-native';
+import { Platform } from 'react-native';
 import { PERSONAL_DUAL_DISH_SUBMODEL_IDS } from '../../domain/ai/mediapipeModelIds';
 import { normalizeMediaPipeStaticImageResult } from './mediapipeStaticImageNormalizer';
 import { DEFAULT_MEDIAPIPE_CLASSIFIER_MODEL_ID, MEDIAPIPE_CLASSIFIER_MODELS } from './modelConfig';
 import { AppSettingsService } from '../../database/services/AppSettingsService';
-import type {
-  MediaPipeStaticImageClassifier,
-  MediaPipeStaticImageClassifierStatus,
-  MediaPipeStaticImageRawResult,
+import {
+  getMediaPipeMealInputAssistNativeModule,
+  type MediaPipeMealInputAssistNativeModule,
+  type MediaPipeStaticImageClassifier,
+  type MediaPipeStaticImageClassifierStatus,
+  type MediaPipeStaticImageRawResult,
 } from './mediapipeStaticImageTypes';
 import type {
   MealInputAssistProvider,
@@ -23,21 +25,7 @@ const MEDIAPIPE_MODEL_MISSING_ASSET_REASON_PREFIX =
 const MEDIAPIPE_MODEL_MISSING_FILE_REASON_PREFIX =
   'MediaPipe meal input assist model file が見つかりません:';
 
-export type MediaPipeMealInputAssistNativeModule = {
-  getClassifierStatus?: () => Promise<MediaPipeStaticImageClassifierStatus>;
-  getClassifierStatusForModel?: (modelId: string) => Promise<MediaPipeStaticImageClassifierStatus>;
-  classifyStaticImage?: (photoUri: string) => Promise<MediaPipeStaticImageRawResult>;
-  classifyStaticImageWithModel?: (
-    photoUri: string,
-    modelId: string
-  ) => Promise<MediaPipeStaticImageRawResult>;
-  verifyFileSha256?: (filePathOrUri: string, expectedSha256: string) => Promise<boolean>;
-  computeFileSha256?: (filePathOrUri: string) => Promise<string>;
-};
-
-export function getMediaPipeMealInputAssistNativeModule() {
-  return NativeModules.MediaPipeMealInputAssist as MediaPipeMealInputAssistNativeModule | undefined;
-}
+export { getMediaPipeMealInputAssistNativeModule, type MediaPipeMealInputAssistNativeModule };
 
 function createUnavailableAvailability(
   code: MealInputAssistRuntimeUnavailableCode,

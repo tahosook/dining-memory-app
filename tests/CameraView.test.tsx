@@ -5,10 +5,15 @@ import { PermissionStatus } from 'expo-modules-core';
 import {
   buildMealInputAssistUiProps,
   type MealInputAssistHookLike,
-  type MealInputAssistUiProps,
 } from '../src/components/common/MealInputAssistSection';
 import CameraView, { type CameraViewProps } from '../src/components/screens/camera/CameraView';
 import { CaptureReview } from '../src/components/screens/camera/CaptureReview';
+import {
+  buildMultiModelAssistUiProps,
+  type MultiModelAssistUiProps,
+  type MultiModelCaptureAssistHookLike,
+} from '../src/components/screens/camera/MultiModelAssistSection';
+import { createEmptyMultiModelPredictions } from '../src/ai/mealInputAssist';
 import type { CaptureReviewState } from '../src/hooks/cameraCapture/useCameraCapture';
 
 jest.mock('react-native-safe-area-context', () => ({
@@ -50,24 +55,22 @@ function createCaptureReview(overrides: Partial<CaptureReviewState> = {}): Captu
   };
 }
 
-function createAiAssistUiProps(
-  overrides: Partial<MealInputAssistUiProps> = {}
-): MealInputAssistUiProps {
+function createMultiModelAssistUiProps(
+  overrides: Partial<MultiModelAssistUiProps> = {}
+): MultiModelAssistUiProps {
   return {
-    status: 'idle',
-    suggestions: {
-      source: 'local',
-      noteDraft: null,
-      mealNames: [],
-      cuisineTypes: [],
-    },
-    errorMessage: null,
-    progress: null,
-    disabledReason: null,
-    onRequestSuggestions: jest.fn().mockResolvedValue(undefined),
-    onApplyNoteDraftSuggestion: jest.fn(),
-    onApplyMealNameSuggestion: jest.fn(),
-    onApplyCuisineSuggestion: jest.fn(),
+    availability: { kind: 'enabled' },
+    isRunning: false,
+    predictions: createEmptyMultiModelPredictions('idle'),
+    selection: { kind: 'unselected' },
+    noteDraftSkippedManual: false,
+    noteDraftManualAppended: false,
+    onRetry: jest.fn().mockResolvedValue(undefined),
+    onAdoptModel: jest.fn(),
+    onSelectNone: jest.fn(),
+    onSelectMealNameChip: jest.fn(),
+    onSelectCuisineChip: jest.fn(),
+    onAppendSkippedNoteDraft: jest.fn(),
     ...overrides,
   };
 }
@@ -141,6 +144,33 @@ describe('buildMealInputAssistUiProps', () => {
   });
 });
 
+describe('buildMultiModelAssistUiProps', () => {
+  test('maps all multi-model state fields and handlers into MultiModelAssistUiProps', () => {
+    const hookResult: MultiModelCaptureAssistHookLike = createMultiModelAssistUiProps({
+      isRunning: true,
+      selection: { kind: 'adopted', modelId: 'personal_dual_dish', selectedMealNameRank: 1 },
+      noteDraftSkippedManual: true,
+    });
+
+    const uiProps = buildMultiModelAssistUiProps(hookResult);
+
+    expect(uiProps).toEqual({
+      availability: hookResult.availability,
+      isRunning: true,
+      predictions: hookResult.predictions,
+      selection: { kind: 'adopted', modelId: 'personal_dual_dish', selectedMealNameRank: 1 },
+      noteDraftSkippedManual: true,
+      noteDraftManualAppended: false,
+      onRetry: hookResult.onRetry,
+      onAdoptModel: hookResult.onAdoptModel,
+      onSelectNone: hookResult.onSelectNone,
+      onSelectMealNameChip: hookResult.onSelectMealNameChip,
+      onSelectCuisineChip: hookResult.onSelectCuisineChip,
+      onAppendSkippedNoteDraft: hookResult.onAppendSkippedNoteDraft,
+    });
+  });
+});
+
 describe('CaptureReview', () => {
   test('expands location and notes inputs automatically when initial values are non-empty', () => {
     const { getByTestId, queryByTestId } = render(
@@ -150,7 +180,7 @@ describe('CaptureReview', () => {
           notes: '日替わりランチ',
         })}
         savingCapture={false}
-        aiAssist={createAiAssistUiProps()}
+        aiAssist={createMultiModelAssistUiProps()}
         onChange={jest.fn()}
         onCancel={jest.fn()}
         onSave={jest.fn().mockResolvedValue(undefined)}
@@ -163,24 +193,63 @@ describe('CaptureReview', () => {
     expect(queryByTestId('notes-input-trigger')).toBeNull();
   });
 
-  test('passes bundled aiAssist props to MealInputAssistSection', () => {
-    const onRequestSuggestions = jest.fn().mockResolvedValue(undefined);
-    const onApplyNoteDraftSuggestion = jest.fn();
+  test('renders 3 labeled model rows, handles adopt, select-none, retry, and adopted chips', () => {
+    const onRetry = jest.fn().mockResolvedValue(undefined);
+    const onAdoptModel = jest.fn();
+    const onSelectNone = jest.fn();
+    const onSelectMealNameChip = jest.fn();
+    const onSelectCuisineChip = jest.fn();
 
-    const { getByTestId } = render(
+    const predictions = createEmptyMultiModelPredictions('success');
+    predictions.cooking_method_9class.suggestions = {
+      source: 'mediapipe-static-image',
+      noteDraft: null,
+      mealNames: [
+        { value: '魚料理', label: '魚料理', confidence: 0.72, source: 'mediapipe-static-image' },
+      ],
+      cuisineTypes: [
+        { value: '和食', label: '和食', confidence: 0.72, source: 'mediapipe-static-image' },
+      ],
+    };
+    predictions.universal_dining_23class.suggestions = {
+      source: 'mediapipe-static-image',
+      noteDraft: null,
+      mealNames: [
+        {
+          value: '焼き魚定食',
+          label: '焼き魚定食',
+          confidence: 0.61,
+          source: 'mediapipe-static-image',
+        },
+        {
+          value: '一汁三菜・おうち定食',
+          label: '一汁三菜・おうち定食',
+          confidence: 0.25,
+          source: 'mediapipe-static-image',
+        },
+      ],
+      cuisineTypes: [
+        { value: '和食', label: '和食', confidence: 0.61, source: 'mediapipe-static-image' },
+      ],
+    };
+    predictions.personal_dual_dish.status = 'not_installed';
+
+    const { getByTestId, getByText } = render(
       <CaptureReview
         captureReview={createCaptureReview()}
         savingCapture={false}
-        aiAssist={createAiAssistUiProps({
-          status: 'success',
-          suggestions: {
-            source: 'mediapipe',
-            noteDraft: { value: '濃厚な味噌ラーメン', label: '下書き', source: 'mediapipe' },
-            mealNames: [],
-            cuisineTypes: [],
+        aiAssist={createMultiModelAssistUiProps({
+          predictions,
+          selection: {
+            kind: 'adopted',
+            modelId: 'universal_dining_23class',
+            selectedMealNameRank: 1,
           },
-          onRequestSuggestions,
-          onApplyNoteDraftSuggestion,
+          onRetry,
+          onAdoptModel,
+          onSelectNone,
+          onSelectMealNameChip,
+          onSelectCuisineChip,
         })}
         onChange={jest.fn()}
         onCancel={jest.fn()}
@@ -188,13 +257,36 @@ describe('CaptureReview', () => {
       />
     );
 
-    fireEvent.press(getByTestId('ai-input-assist-button'));
-    expect(onRequestSuggestions).toHaveBeenCalledTimes(1);
-
-    fireEvent.press(getByTestId('ai-note-draft-apply-button'));
-    expect(onApplyNoteDraftSuggestion).toHaveBeenCalledWith(
-      expect.objectContaining({ value: '濃厚な味噌ラーメン' })
+    expect(getByTestId('multi-model-badge-cooking_method_9class').props.children).toBe(
+      '調理法 (9)'
     );
+    expect(getByTestId('multi-model-badge-universal_dining_23class').props.children).toBe(
+      '定番料理 (23)'
+    );
+    expect(getByTestId('multi-model-badge-personal_dual_dish').props.children).toBe('わたし専用');
+    expect(getByText('未導入（設定画面で取得）')).toBeTruthy();
+    expect(getByTestId('multi-model-adopted-label').props.children).toEqual([
+      '採用中: ',
+      '汎用（定番料理・23クラス）',
+    ]);
+
+    fireEvent.press(getByTestId('multi-model-row-cooking_method_9class'));
+    expect(onAdoptModel).toHaveBeenCalledWith('cooking_method_9class');
+
+    fireEvent.press(getByTestId('multi-model-meal-chip-1'));
+    expect(onSelectMealNameChip).toHaveBeenCalledWith(
+      expect.objectContaining({ value: '一汁三菜・おうち定食' }),
+      2
+    );
+
+    fireEvent.press(getByTestId('multi-model-cuisine-chip-0'));
+    expect(onSelectCuisineChip).toHaveBeenCalledWith(expect.objectContaining({ value: '和食' }));
+
+    fireEvent.press(getByTestId('multi-model-select-none-button'));
+    expect(onSelectNone).toHaveBeenCalledTimes(1);
+
+    fireEvent.press(getByTestId('multi-model-assist-retry-button'));
+    expect(onRetry).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -217,7 +309,7 @@ describe('CameraView boundaries', () => {
       permissionUiState: 'granted',
       captureReview: null,
       savingCapture: false,
-      aiAssist: createAiAssistUiProps(),
+      aiAssist: createMultiModelAssistUiProps(),
       onTakePicture: jest.fn().mockResolvedValue(undefined),
       onAddPhotoFromLibrary: jest.fn().mockResolvedValue(undefined),
       onFlipCamera: jest.fn(),

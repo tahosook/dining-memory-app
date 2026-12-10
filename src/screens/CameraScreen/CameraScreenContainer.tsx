@@ -1,10 +1,10 @@
 import React from 'react';
-import { buildMealInputAssistUiProps } from '../../components/common/MealInputAssistSection';
 import { CameraView } from '../../components/screens/camera';
+import { buildMultiModelAssistUiProps } from '../../components/screens/camera/MultiModelAssistSection';
 import {
   useCameraCapture,
   useCameraPermission,
-  useMealInputAssist,
+  useMultiModelCaptureAssist,
 } from '../../hooks/cameraCapture';
 
 /**
@@ -34,11 +34,11 @@ const CameraScreenContainer: React.FC = () => {
     onCaptureReviewCancel,
     onCaptureReviewSave,
   } = useCameraCapture(cameraPermissionState.permission);
-  const mealInputAssist = useMealInputAssist({
+  const multiModelAssist = useMultiModelCaptureAssist({
     captureReview,
     onCaptureReviewChange,
   });
-  const prewarmMealInputAssist = mealInputAssist.prewarm;
+  const prewarmMealInputAssist = multiModelAssist.prewarm;
 
   React.useEffect(() => {
     if (!cameraPermissionState.permission?.granted || captureReview || takingPhoto) {
@@ -80,33 +80,39 @@ const CameraScreenContainer: React.FC = () => {
   ]);
 
   const handleCaptureReviewSave = React.useCallback(
-    () => onCaptureReviewSave({ aiMetadata: mealInputAssist.appliedMetadata }),
-    [mealInputAssist.appliedMetadata, onCaptureReviewSave]
+    () => onCaptureReviewSave({ aiMetadata: multiModelAssist.appliedMetadata }),
+    [multiModelAssist.appliedMetadata, onCaptureReviewSave]
   );
 
   const aiAssist = React.useMemo(
     () =>
-      buildMealInputAssistUiProps({
-        status: mealInputAssist.status,
-        suggestions: mealInputAssist.suggestions,
-        errorMessage: mealInputAssist.errorMessage,
-        progress: mealInputAssist.progress,
-        disabledReason: mealInputAssist.disabledReason,
-        requestSuggestions: mealInputAssist.requestSuggestions,
-        applyNoteDraftSuggestion: mealInputAssist.applyNoteDraftSuggestion,
-        applyMealNameSuggestion: mealInputAssist.applyMealNameSuggestion,
-        applyCuisineSuggestion: mealInputAssist.applyCuisineSuggestion,
+      buildMultiModelAssistUiProps({
+        availability: multiModelAssist.availability,
+        isRunning: multiModelAssist.isRunning,
+        predictions: multiModelAssist.predictions,
+        selection: multiModelAssist.selection,
+        noteDraftSkippedManual: multiModelAssist.noteDraftSkippedManual,
+        noteDraftManualAppended: multiModelAssist.noteDraftManualAppended,
+        onRetry: multiModelAssist.retry,
+        onAdoptModel: multiModelAssist.adoptModel,
+        onSelectNone: multiModelAssist.selectNone,
+        onSelectMealNameChip: multiModelAssist.selectMealNameChip,
+        onSelectCuisineChip: multiModelAssist.selectCuisineChip,
+        onAppendSkippedNoteDraft: multiModelAssist.appendSkippedNoteDraft,
       }),
     [
-      mealInputAssist.status,
-      mealInputAssist.suggestions,
-      mealInputAssist.errorMessage,
-      mealInputAssist.progress,
-      mealInputAssist.disabledReason,
-      mealInputAssist.requestSuggestions,
-      mealInputAssist.applyNoteDraftSuggestion,
-      mealInputAssist.applyMealNameSuggestion,
-      mealInputAssist.applyCuisineSuggestion,
+      multiModelAssist.availability,
+      multiModelAssist.isRunning,
+      multiModelAssist.predictions,
+      multiModelAssist.selection,
+      multiModelAssist.noteDraftSkippedManual,
+      multiModelAssist.noteDraftManualAppended,
+      multiModelAssist.retry,
+      multiModelAssist.adoptModel,
+      multiModelAssist.selectNone,
+      multiModelAssist.selectMealNameChip,
+      multiModelAssist.selectCuisineChip,
+      multiModelAssist.appendSkippedNoteDraft,
     ]
   );
 
