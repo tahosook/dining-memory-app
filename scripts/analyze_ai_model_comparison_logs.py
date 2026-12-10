@@ -16,6 +16,8 @@ from pathlib import Path
 import sys
 from typing import Any
 
+SUPPORTED_SCHEMA_VERSION = 1
+
 MODEL_IDS = (
     "cooking_method_9class",
     "universal_dining_23class",
@@ -103,7 +105,11 @@ def is_valid_comparison_record(record: Any) -> bool:
         return False
 
     schema_version = record.get("schemaVersion")
-    if not isinstance(schema_version, int) or isinstance(schema_version, bool) or schema_version < 1:
+    if (
+        not isinstance(schema_version, int)
+        or isinstance(schema_version, bool)
+        or schema_version != SUPPORTED_SCHEMA_VERSION
+    ):
         return False
 
     if not _is_non_empty_str(record.get("id")):

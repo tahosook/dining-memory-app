@@ -193,6 +193,39 @@ class AnalyzeAiModelComparisonLogsTests(unittest.TestCase):
             self.assertEqual(report["total_records"], 1)
             self.assertAlmostEqual(report["selection_summary"]["adopted_total"]["rate"], 1.0)
 
+    def test_load_jsonl_rejects_unsupported_schema_versions(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            file_path = Path(tmpdir) / "schema_versions.jsonl"
+
+            valid_v1 = make_record("rec-v1")
+
+            future_v2 = make_record("rec-v2")
+            future_v2["schemaVersion"] = 2
+
+            zero_v0 = make_record("rec-v0")
+            zero_v0["schemaVersion"] = 0
+
+            bool_v = make_record("rec-bool")
+            bool_v["schemaVersion"] = True
+
+            str_v1 = make_record("rec-str")
+            str_v1["schemaVersion"] = "1"
+
+            lines = [
+                json.dumps(future_v2, ensure_ascii=False),
+                json.dumps(zero_v0, ensure_ascii=False),
+                json.dumps(bool_v, ensure_ascii=False),
+                json.dumps(str_v1, ensure_ascii=False),
+                json.dumps(valid_v1, ensure_ascii=False),
+            ]
+            file_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+            records, ingest = analyzer.load_jsonl_records([file_path])
+            self.assertEqual(len(records), 1)
+            self.assertEqual(records[0]["id"], "rec-v1")
+            self.assertEqual(ingest["valid_records"], 1)
+            self.assertEqual(ingest["malformed_lines"], 4)
+
     def test_analyze_records_computes_model_adoption_latency_and_draft_retention(self) -> None:
         records = [
             make_record(
