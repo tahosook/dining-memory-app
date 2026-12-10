@@ -1,7 +1,7 @@
 # Scripts Catalog (scripts/)
 
 ## Meta
-- Purpose: `scripts/` 配下に実在する全スクリプト群（MediaPipe 関連 32 本および共通・ツール 11 本、計 43 本）の役割、入出力、実行例、および対応テストスイートを一覧化するカタログ。
+- Purpose: `scripts/` 配下に実在する全スクリプト群（MediaPipe 関連 32 本および共通・ツール 12 本、計 44 本）の役割、入出力、実行例、および対応テストスイートを一覧化するカタログ。
 - Audience: ML/パイプライン開発者、保守者、AI エージェント。
 - Update trigger: `scripts/` 配下にスクリプトやテストを追加・変更・削除したとき。
 - Related docs: [docs/engineering/mediapipe-overview.md](../docs/engineering/mediapipe-overview.md), [docs/engineering/context-map.md](../docs/engineering/context-map.md), [docs/engineering/golden-test-set-v2-specification.md](../docs/engineering/golden-test-set-v2-specification.md)
@@ -10,7 +10,7 @@
 
 ## 1. 概要
 
-`scripts/` には、MediaPipe 食事分類モデルの学習・評価・配布、疑似ラベルのブラインド監査・採用、データセット検証、ラベル探索、および食事分類刷新（Step 1 & Step 2）を行うためのスクリプト群（計 32 本）と、プロジェクト共通の CI・ガバナンス・ビルド・保守用スクリプト群（計 11 本）の合計 43 本が配置されています。
+`scripts/` には、MediaPipe 食事分類モデルの学習・評価・配布、疑似ラベルのブラインド監査・採用、データセット検証、ラベル探索、および食事分類刷新（Step 1 & Step 2）を行うためのスクリプト群（計 32 本）と、プロジェクト共通の CI・ガバナンス・ビルド・保守・分析用スクリプト群（計 12 本）の合計 44 本が配置されています。
 
 ---
 
@@ -90,9 +90,11 @@
 
 ---
 
-## 3. プロジェクト共通 / ガバナンス / ビルド / ツール関連スクリプト (参考・11 本)
+## 3. プロジェクト共通 / ガバナンス / ビルド / ツール関連スクリプト (参考・12 本)
 
 | スクリプト名 | 役割 / 責務 | 主要な用途 | 実行コマンド例 |
+|---|---|---|---|
+| `analyze_ai_model_comparison_logs.py` | 設定画面から書き出した AI モデル比較ログ（JSONL）を集計し、モデル別採用率・遅延 p50/p95・下書き残存/編集率を Markdown/JSON 出力する。 | PC での3モデル精度比較・語彙ギャップ分析 (`test_analyze_ai_model_comparison_logs.py` 対応) | `python3 scripts/analyze_ai_model_comparison_logs.py dining-memory-ai-comparison-*.jsonl` |
 |---|---|---|---|
 | `verify-pr-gates.sh` | PR 作成時の機械的ガバナンス（差分ゼロ拒否、テスト削除拒否、Evidence Gate 等）を検証する。 | CI / ローカル PR 事前検査 | `bash ./scripts/verify-pr-gates.sh` |
 | `verify-ota-compatibility.sh` | OTA (EAS Update) 配信前にネイティブファイル変更やネイティブ依存を検査し、不適合な更新を遮断する。 | CI / OTA 配信事前検査 (`npm run update:check`) | `bash ./scripts/verify-ota-compatibility.sh` |
@@ -110,10 +112,11 @@
 
 ## 4. テスト対応表 (`scripts/tests/`)
 
-`scripts/tests/` 配下に実在する **全 28 テストスイート（全 332 件のテストケース）** の一覧です。
+`scripts/tests/` 配下に実在する **全 29 テストスイート（全 335 件のテストケース）** の一覧です。
 
 | テストスクリプト名 | テスト件数 | テスト対象スクリプト / モジュール | 主な検証内容 |
 |---|:---:|---|---|
+| `test_analyze_ai_model_comparison_logs.py` | 3 | `analyze_ai_model_comparison_logs.py` | JSONL 読み込み・ID 重複排除・不正行スキップ、モデル別採用率/遅延/下書き残存率の集計、空データ時のゼロ除算安全性 |
 | `test_publish_mediapipe_model.py` | 11 | `publish_mediapipe_model.py` | モデルバイナリ妥当性検査、4ファイル一括 SHA-256 更新ロジック、部分更新安全性 |
 | `test_promotion_gate_v2.py` | 33 | `run-autonomous-model-improvement.sh` | 二段階昇格判定、Golden Set v2 フェイルクローズ検証、メトリクス完全性、鮮度保証、ディレクトリ整合性 |
 | `test_verify_golden_dataset_v2.py` | 22 | `verify-golden-dataset-v2.py` | Golden Set v2 のマニフェスト整合性、画像破損、SHA256、学習漏洩検知 |
@@ -142,13 +145,13 @@
 | `test_mediapipe_labeling_loop.py` | 12 | `mediapipe_labeling_loop.py` | ループ制御、executor 連携、停止条件 |
 | `test_generate_github_status.py` | 14 | `generate_github_status.py` | GitHub ステータス生成ユーティリティ |
 | `test_train_mediapipe_model.py` | 4 | `train-mediapipe-model.py` | MobileNet V2 仕様生成、KerasLayer ハンドリング、パラメータ検証 |
-| **合計** | **332** | — | — |
+| **合計** | **335** | — | — |
 
 ---
 
 ## 5. テスト実行方法
 
-Python テストスイート（全 332 件）は、標準ライブラリ `unittest` で実行可能です。
+Python テストスイート（全 335 件）は、標準ライブラリ `unittest` で実行可能です。
 ```bash
 python3 -m unittest discover -s scripts/tests -p 'test_*.py'
 # または npm スクリプト
@@ -156,5 +159,5 @@ npm run test:python:fast
 ```
 
 > **Note**:
-> - `npm run test:python:fast` は標準ライブラリのみで動作する軽量テスト群（全 332 件）を実行し、CI（GitHub Actions）および `npm run verify` で自動実行されます。`npm run test:python` は将来の重い ML 統合テストの拡張用に準備されています。
+> - `npm run test:python:fast` は標準ライブラリのみで動作する軽量テスト群（全 335 件）を実行し、CI（GitHub Actions）および `npm run verify` で自動実行されます。`npm run test:python` は将来の重い ML 統合テストの拡張用に準備されています。
 > - `run-autonomous-model-improvement.sh` 内の評価コマンドは `EVALUATE_MODEL_CMD`（デフォルト: `uv run --python .venv_mediapipe python scripts/evaluate-mediapipe-model.py`）で制御されます。テスト時は環境変数でモック評価スクリプトを注入できるため、CI 上で `.venv_mediapipe` や重い ML 依存関係がなくても独立してゲート検証が可能です。

@@ -80,8 +80,14 @@ const CameraScreenContainer: React.FC = () => {
   ]);
 
   const handleCaptureReviewSave = React.useCallback(
-    () => onCaptureReviewSave({ aiMetadata: multiModelAssist.appliedMetadata }),
-    [multiModelAssist.appliedMetadata, onCaptureReviewSave]
+    () =>
+      onCaptureReviewSave({
+        aiMetadata: multiModelAssist.appliedMetadata,
+        ...(multiModelAssist.comparisonSnapshot
+          ? { comparisonSnapshot: multiModelAssist.comparisonSnapshot }
+          : {}),
+      }),
+    [multiModelAssist.appliedMetadata, multiModelAssist.comparisonSnapshot, onCaptureReviewSave]
   );
 
   const aiAssist = React.useMemo(

@@ -4,6 +4,9 @@ import type { PermissionResponse } from 'expo-camera';
 
 type HardwareBackPressEvent = Parameters<Parameters<typeof BackHandler.addEventListener>[1]>[0];
 import { useCameraCapture } from '../src/hooks/cameraCapture/useCameraCapture';
+import type { MultiModelComparisonSnapshot } from '../src/hooks/cameraCapture/useMultiModelCaptureAssist';
+import { createEmptyMultiModelPredictions } from '../src/ai/mealInputAssist/multiModelMealAssistRunner';
+import { aiComparisonLogRepository } from '../src/database/services/aiComparisonLogRepository';
 import { MealService } from '../src/database/services/MealService';
 import * as MediaLibrary from 'expo-media-library';
 import * as Location from 'expo-location';
@@ -30,6 +33,12 @@ jest.mock('../src/database/services/MealService', () => ({
   MealService: {
     createMeal: jest.fn(),
     getRecentNearbyHomemadeDefault: jest.fn(),
+  },
+}));
+
+jest.mock('../src/database/services/aiComparisonLogRepository', () => ({
+  aiComparisonLogRepository: {
+    recordBestEffort: jest.fn().mockResolvedValue(null),
   },
 }));
 
@@ -107,6 +116,7 @@ describe('useCameraCapture', () => {
     });
     (MealService.createMeal as jest.Mock).mockResolvedValue({ id: 'meal-1' });
     (MealService.getRecentNearbyHomemadeDefault as jest.Mock).mockResolvedValue(null);
+    (aiComparisonLogRepository.recordBestEffort as jest.Mock).mockResolvedValue(null);
     (persistPhotoToStablePath as jest.Mock).mockResolvedValue({
       stablePhotoUri: 'file:///mock-documents/meal-123.jpg',
       savedToMediaLibrary: false,
@@ -881,5 +891,75 @@ describe('useCameraCapture', () => {
 
     expect(handledBack).toBe(true);
     expect(result.current.captureReview).toBeNull();
+  });
+
+  test('records comparison log on save when comparisonSnapshot is enabled, and still succeeds if logging fails', async () => {
+    const snapshot: MultiModelComparisonSnapshot = {
+      captureSource: 'camera',
+      photoTimestampMs: 1733800000000,
+      availability: { kind: 'enabled' },
+      predictions: createEmptyMultiModelPredictions('idle'),
+      selection: { kind: 'explicit_none' },
+      selectionChangesCount: 1,
+      visitedModels: ['cooking_method_9class'],
+      draftTracking: {
+        mealNameAutoFilledValue: null,
+        mealNameSkippedManual: false,
+        selectedMealNameRank: null,
+        cuisineAutoFilledValue: null,
+        cuisineSkippedManual: false,
+        noteDraftAutoFilledValue: null,
+        noteDraftSkippedManual: false,
+        noteDraftManualAppended: false,
+        noteDraftRolledBackOnSwitch: false,
+      },
+    };
+
+    const { result } = renderHook(() => useCameraCapture(cameraPermission));
+    result.current.cameraRef.current = {
+      takePictureAsync: jest.fn().mockResolvedValue({
+        uri: 'file:///tmp/photo.jpg',
+        width: 100,
+        height: 100,
+      }),
+    } as never;
+
+    await act(async () => {
+      await result.current.takePicture();
+    });
+
+    await act(async () => {
+      await result.current.onCaptureReviewSave({ comparisonSnapshot: snapshot });
+    });
+
+    expect(aiComparisonLogRepository.recordBestEffort).toHaveBeenCalledWith({
+      mealId: 'meal-1',
+      finalReview: expect.objectContaining({
+        source: 'camera',
+      }),
+      snapshot,
+    });
+    expect(result.current.captureReview).toBeNull();
+    expect(mockNavigate).toHaveBeenCalledWith('Records');
+
+    // Second save: even if recordBestEffort rejects, meal save + navigation still succeed.
+    (aiComparisonLogRepository.recordBestEffort as jest.Mock).mockRejectedValueOnce(
+      new Error('comparison db unavailable')
+    );
+
+    await act(async () => {
+      await result.current.takePicture();
+    });
+
+    await act(async () => {
+      await result.current.onCaptureReviewSave({ comparisonSnapshot: snapshot });
+    });
+
+    expect(consoleWarnSpy).toHaveBeenCalledWith(
+      'Best-effort AI comparison log recording failed:',
+      expect.anything()
+    );
+    expect(result.current.captureReview).toBeNull();
+    expect(mockNavigate).toHaveBeenCalledTimes(2);
   });
 });
