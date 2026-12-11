@@ -2,7 +2,7 @@ import {
   MEDIAPIPE_CLASSIFIER_MODEL_IDS,
   type MediaPipeClassifierModelId,
 } from './mediapipeModelIds';
-import type { ComparisonModelId } from './comparisonModelIds';
+import { GEMINI_COMPARISON_MODEL_ID, type ComparisonModelId } from './comparisonModelIds';
 import type { MultiModelTopRawLabels } from '../../ai/mealInputAssist/mediapipeStaticImageNormalizer';
 import type {
   MultiModelPredictionEntry,
@@ -502,9 +502,11 @@ function serializePredictionEntry(entry: ComparisonPredictionEntryLike): Seriali
   if (entry.errorCode) {
     base.errorCode = entry.errorCode;
   }
-  const sanitizedErrorMessage = sanitizeComparisonErrorMessage(entry.errorMessage);
-  if (sanitizedErrorMessage) {
-    base.errorMessage = sanitizedErrorMessage;
+  if (entry.modelId === GEMINI_COMPARISON_MODEL_ID) {
+    const sanitizedErrorMessage = sanitizeComparisonErrorMessage(entry.errorMessage);
+    if (sanitizedErrorMessage) {
+      base.errorMessage = sanitizedErrorMessage;
+    }
   }
   if (entry.modelId === 'personal_dual_dish') {
     base.derivedScene = entry.derivedScene;

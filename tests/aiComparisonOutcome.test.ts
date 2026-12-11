@@ -851,5 +851,32 @@ describe('aiComparisonOutcome', () => {
       'HTTP 400: INVALID_ARGUMENT: Bad schema for url?key=[MASKED_SECRET]'
     );
     expect(JSON.stringify(httpErrorRecord)).not.toContain('secret123');
+
+    const localPredictions = createPredictions();
+    localPredictions.cooking_method_9class = {
+      ...localPredictions.cooking_method_9class,
+      status: 'error',
+      errorCode: 'E_RUN_FAILED',
+      errorMessage: 'Native exception with file:///data/user/0/meal.jpg',
+    };
+    const localErrorRecord = buildAiComparisonLogRecord({
+      id: 'log-local-error-no-message',
+      recordedAt: 1733900002000,
+      mealId: 'meal-local-error-no-message',
+      finalReview: {
+        source: 'camera',
+        mealName: '',
+        cuisineType: 'その他',
+        notes: '',
+        isHomemade: false,
+      },
+      snapshot: {
+        ...createSnapshot(),
+        predictions: localPredictions,
+      },
+    });
+    expect(localErrorRecord.predictions.cooking_method_9class.errorCode).toBe('E_RUN_FAILED');
+    expect(localErrorRecord.predictions.cooking_method_9class.errorMessage).toBeUndefined();
+    expect(JSON.stringify(localErrorRecord)).not.toContain('Native exception');
   });
 });
