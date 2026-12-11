@@ -16,6 +16,7 @@ import type {
   MultiModelAssistAvailability,
   MultiModelSelectionState,
 } from '../../../hooks/cameraCapture/useMultiModelCaptureAssist';
+import { sanitizeTextForLog } from '../../../utils/logSanitizer';
 
 const MODEL_BADGES: Record<ComparisonModelId, string> = {
   cooking_method_9class: '調理法 (9)',
@@ -93,18 +94,23 @@ function isModelAdoptable(entry: MultiModelPredictionEntry): boolean {
   );
 }
 
-function formatGeminiErrorSummary(errorCode: string | null): string {
+function formatGeminiErrorSummary(errorCode: string | null, errorMessage: string | null): string {
+  const sanitizedDetail =
+    typeof errorMessage === 'string'
+      ? sanitizeTextForLog(errorMessage).replace(/\s+/g, ' ').trim()
+      : '';
+
   switch (errorCode) {
     case 'E_GEMINI_OFFLINE':
       return 'オフラインのためスキップ';
     case 'E_GEMINI_TIMEOUT':
       return 'タイムアウトのためスキップ';
     case 'E_GEMINI_AUTH':
-      return 'APIキーを確認してください';
+      return sanitizedDetail || 'APIキーを確認してください';
     case 'E_GEMINI_RATE_LIMIT':
-      return '利用上限のためスキップ';
+      return sanitizedDetail || '利用上限のためスキップ';
     default:
-      return '取得できませんでした';
+      return sanitizedDetail || '取得できませんでした';
   }
 }
 
@@ -118,7 +124,7 @@ function formatPredictionSummary(entry: MultiModelPredictionEntry): string {
       return '未導入（設定画面で取得）';
     case 'error':
       return entry.modelId === 'gemini_flash_lite'
-        ? formatGeminiErrorSummary(entry.errorCode)
+        ? formatGeminiErrorSummary(entry.errorCode, entry.errorMessage)
         : '解析に失敗しました';
     case 'success': {
       const mealName = entry.suggestions.mealNames[0]?.value;
@@ -318,7 +324,9 @@ export const MultiModelAssistSection: React.FC<MultiModelAssistUiProps> = ({
                           isLight && lightStyles.summaryMuted,
                         ],
                       ]}
-                      numberOfLines={2}
+                      numberOfLines={
+                        entry.modelId === 'gemini_flash_lite' && entry.status === 'error' ? 3 : 2
+                      }
                       testID={`${testIDPrefix}-summary-${modelId}`}
                     >
                       {summary}

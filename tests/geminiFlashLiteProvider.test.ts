@@ -9,6 +9,7 @@ import {
   GEMINI_FLASH_LITE_SOURCE_ID,
   GEMINI_IMAGE_MAX_DIMENSION,
   GEMINI_IMAGE_QUALITY_PERCENT,
+  GEMINI_MAX_OUTPUT_TOKENS,
 } from '../src/ai/mealInputAssist/geminiConfig';
 
 jest.mock('@bam.tech/react-native-image-resizer', () => ({
@@ -122,8 +123,31 @@ describe('geminiFlashLiteProvider', () => {
 
       const body = JSON.parse(String(requestInit.body)) as {
         contents: Array<{ parts: Array<{ text?: string; inlineData?: { data: string } }> }>;
+        generationConfig: {
+          temperature?: unknown;
+          maxOutputTokens?: number;
+          responseMimeType?: string;
+          responseSchema?: unknown;
+          responseJsonSchema?: {
+            type?: string;
+            properties?: Record<string, unknown>;
+          };
+        };
       };
       expect(body.contents[0]?.parts[1]?.inlineData?.data).toBe('base64-jpeg-payload');
+      expect(body.generationConfig.temperature).toBeUndefined();
+      expect(body.generationConfig.maxOutputTokens).toBe(GEMINI_MAX_OUTPUT_TOKENS);
+      expect(GEMINI_MAX_OUTPUT_TOKENS).toBeGreaterThanOrEqual(1024);
+      expect(body.generationConfig.responseMimeType).toBe('application/json');
+      expect(body.generationConfig.responseSchema).toBeUndefined();
+      expect(body.generationConfig.responseJsonSchema).toMatchObject({
+        type: 'object',
+        properties: {
+          mealNames: { type: 'array', items: { type: 'string' } },
+          noteDraft: { type: ['string', 'null'] },
+          confidence: { type: 'number' },
+        },
+      });
 
       expect(outcome.status).toBe('success');
       if (outcome.status === 'success') {
@@ -188,17 +212,75 @@ describe('geminiFlashLiteProvider', () => {
           photoUri: 'file:///photos/meal.jpg',
           apiKey: 'AIzaSyBadKey123456789012345',
           preparePhotoBase64: async () => 'base64',
-          fetchFn: (async () => ({ ok: false, status: 403 })) as unknown as typeof fetch,
+          fetchFn: (async () => ({
+            ok: false,
+            status: 403,
+            text: async () =>
+              JSON.stringify({
+                error: {
+                  code: 403,
+                  status: 'PERMISSION_DENIED',
+                  message: 'API key AIzaSyBadKey123456789012345 is invalid.',
+                },
+              }),
+          })) as unknown as typeof fetch,
         });
         expect(authOutcome).toMatchObject({ status: 'error', errorCode: 'E_GEMINI_AUTH' });
+        if (authOutcome.status === 'error') {
+          expect(authOutcome.errorMessage).toContain('HTTP 403');
+          expect(authOutcome.errorMessage).toContain('PERMISSION_DENIED');
+          expect(authOutcome.errorMessage).toContain('[MASKED_SECRET]');
+          expect(authOutcome.errorMessage).not.toContain('AIzaSyBadKey123456789012345');
+        }
+
+        const badRequestOutcome = await classifyWithGeminiFlashLite({
+          photoUri: 'file:///photos/meal.jpg',
+          apiKey: 'custom-secret-token-xyz123',
+          preparePhotoBase64: async () => 'base64',
+          fetchFn: (async () => ({
+            ok: false,
+            status: 400,
+            text: async () =>
+              JSON.stringify({
+                error: {
+                  code: 400,
+                  status: 'INVALID_ARGUMENT',
+                  message:
+                    'Unknown name "responseSchema" for token custom-secret-token-xyz123?key=abc',
+                },
+              }),
+          })) as unknown as typeof fetch,
+        });
+        expect(badRequestOutcome).toMatchObject({ status: 'error', errorCode: 'E_GEMINI_HTTP' });
+        if (badRequestOutcome.status === 'error') {
+          expect(badRequestOutcome.errorMessage).toContain('HTTP 400');
+          expect(badRequestOutcome.errorMessage).toContain('INVALID_ARGUMENT');
+          expect(badRequestOutcome.errorMessage).not.toContain('custom-secret-token-xyz123');
+          expect(badRequestOutcome.errorMessage).not.toContain('key=abc');
+        }
 
         const rateOutcome = await classifyWithGeminiFlashLite({
           photoUri: 'file:///photos/meal.jpg',
           apiKey: 'AIzaSyKey123456789012345678',
           preparePhotoBase64: async () => 'base64',
-          fetchFn: (async () => ({ ok: false, status: 429 })) as unknown as typeof fetch,
+          fetchFn: (async () => ({
+            ok: false,
+            status: 429,
+            text: async () =>
+              JSON.stringify({
+                error: {
+                  code: 429,
+                  status: 'RESOURCE_EXHAUSTED',
+                  message: 'Quota exceeded.',
+                },
+              }),
+          })) as unknown as typeof fetch,
         });
         expect(rateOutcome).toMatchObject({ status: 'error', errorCode: 'E_GEMINI_RATE_LIMIT' });
+        if (rateOutcome.status === 'error') {
+          expect(rateOutcome.errorMessage).toContain('HTTP 429');
+          expect(rateOutcome.errorMessage).toContain('RESOURCE_EXHAUSTED: Quota exceeded.');
+        }
 
         const serverOutcome = await classifyWithGeminiFlashLite({
           photoUri: 'file:///photos/meal.jpg',
@@ -207,6 +289,9 @@ describe('geminiFlashLiteProvider', () => {
           fetchFn: (async () => ({ ok: false, status: 502 })) as unknown as typeof fetch,
         });
         expect(serverOutcome).toMatchObject({ status: 'error', errorCode: 'E_GEMINI_HTTP' });
+        if (serverOutcome.status === 'error') {
+          expect(serverOutcome.errorMessage).toContain('HTTP 502');
+        }
 
         const offlineOutcome = await classifyWithGeminiFlashLite({
           photoUri: 'file:///photos/meal.jpg',

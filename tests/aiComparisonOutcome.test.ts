@@ -804,11 +804,52 @@ describe('aiComparisonOutcome', () => {
       status: 'error',
       latencyMs: 500,
       errorCode: 'E_GEMINI_AUTH',
+      errorMessage: 'API key [MASKED_SECRET] rejected',
       topRawLabels: null,
       suggestedMealNames: [],
       suggestedCuisineType: null,
       suggestedNoteDraft: null,
     });
     expect(JSON.stringify(errorGeminiRecord)).not.toContain('AIzaSySecretShouldNeverBeLogged');
+
+    const httpErrorRecord = buildAiComparisonLogRecord({
+      id: 'log-gemini-http-error',
+      recordedAt: 1733900001000,
+      mealId: 'meal-gemini-http-error',
+      finalReview: {
+        source: 'camera',
+        mealName: '',
+        cuisineType: 'その他',
+        notes: '',
+        isHomemade: false,
+      },
+      snapshot: {
+        ...createSnapshot(),
+        predictions: {
+          ...createPredictions(),
+          gemini_flash_lite: {
+            modelId: 'gemini_flash_lite',
+            modelVersion: 'gemini-3.5-flash-lite',
+            status: 'error',
+            latencyMs: 539,
+            errorCode: 'E_GEMINI_HTTP',
+            errorMessage: 'HTTP 400: INVALID_ARGUMENT: Bad schema for url?key=secret123',
+            topRawLabels: null,
+            derivedScene: null,
+            suggestions: {
+              source: 'gemini-flash-lite',
+              mealNames: [],
+              cuisineTypes: [],
+              noteDraft: null,
+            },
+          },
+        },
+      },
+    });
+    expect(httpErrorRecord.predictions.gemini_flash_lite?.errorCode).toBe('E_GEMINI_HTTP');
+    expect(httpErrorRecord.predictions.gemini_flash_lite?.errorMessage).toBe(
+      'HTTP 400: INVALID_ARGUMENT: Bad schema for url?key=[MASKED_SECRET]'
+    );
+    expect(JSON.stringify(httpErrorRecord)).not.toContain('secret123');
   });
 });

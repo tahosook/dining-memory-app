@@ -18,6 +18,7 @@ import type {
   MultiModelAssistAvailability,
   MultiModelDraftTracking,
 } from '../../hooks/cameraCapture/useMultiModelCaptureAssist';
+import { sanitizeTextForLog } from '../../utils/logSanitizer';
 
 export const AI_COMPARISON_LOG_SCHEMA_VERSION = 1;
 
@@ -103,6 +104,7 @@ export interface SerializedModelPrediction {
   status: MultiModelSlotStatus;
   latencyMs: number | null;
   errorCode?: string | null;
+  errorMessage?: string | null;
   topRawLabels: MultiModelTopRawLabels | null;
   derivedScene?: string | null;
   suggestedMealNames: string[];
@@ -471,6 +473,22 @@ export function evaluateNoteDraftOutcome(
   };
 }
 
+const MAX_LOG_ERROR_MESSAGE_LENGTH = 240;
+
+function sanitizeComparisonErrorMessage(rawMessage: string | null | undefined): string | null {
+  if (typeof rawMessage !== 'string') {
+    return null;
+  }
+  const sanitized = sanitizeTextForLog(rawMessage).replace(/\s+/g, ' ').trim();
+  if (!sanitized) {
+    return null;
+  }
+  if (sanitized.length <= MAX_LOG_ERROR_MESSAGE_LENGTH) {
+    return sanitized;
+  }
+  return `${sanitized.slice(0, MAX_LOG_ERROR_MESSAGE_LENGTH - 1)}…`;
+}
+
 function serializePredictionEntry(entry: ComparisonPredictionEntryLike): SerializedModelPrediction {
   const base: SerializedModelPrediction = {
     modelVersion: entry.modelVersion,
@@ -483,6 +501,10 @@ function serializePredictionEntry(entry: ComparisonPredictionEntryLike): Seriali
   };
   if (entry.errorCode) {
     base.errorCode = entry.errorCode;
+  }
+  const sanitizedErrorMessage = sanitizeComparisonErrorMessage(entry.errorMessage);
+  if (sanitizedErrorMessage) {
+    base.errorMessage = sanitizedErrorMessage;
   }
   if (entry.modelId === 'personal_dual_dish') {
     base.derivedScene = entry.derivedScene;
