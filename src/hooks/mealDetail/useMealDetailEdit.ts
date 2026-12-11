@@ -2,13 +2,14 @@ import type React from 'react';
 import { useCallback, useMemo, useState } from 'react';
 import { Alert } from 'react-native';
 import type { MealEditDraft } from '../../components/common/MealEditModal';
-import { buildMealInputAssistUiProps } from '../../components/common/MealInputAssistSection';
+import { buildMultiModelAssistUiProps } from '../../components/screens/camera/MultiModelAssistSection';
+import { aiComparisonLogRepository } from '../../database/services/aiComparisonLogRepository';
 import { MealService } from '../../database/services/MealService';
 import type {
   CaptureReviewEditableField,
   CaptureReviewState,
 } from '../cameraCapture/useCameraCapture';
-import { useMealInputAssist } from '../cameraCapture/useMealInputAssist';
+import { useMultiModelCaptureAssist } from '../cameraCapture/useMultiModelCaptureAssist';
 import { requestMealThumbnail } from '../../media/mealThumbnail';
 import type { Meal } from '../../types/MealTypes';
 import { sanitizeLogObject } from '../../utils/logSanitizer';
@@ -95,34 +96,47 @@ export function useMealDetailEdit({
     []
   );
 
-  const editMealInputAssist = useMealInputAssist({
+  const editMultiModelAssist = useMultiModelCaptureAssist({
     captureReview: editCaptureReview,
     onCaptureReviewChange: handleEditCaptureReviewChange,
+    autoRun: false,
   });
 
   const editAiAssist = useMemo(
     () =>
-      buildMealInputAssistUiProps({
-        status: editMealInputAssist.status,
-        suggestions: editMealInputAssist.suggestions,
-        errorMessage: editMealInputAssist.errorMessage,
-        progress: editMealInputAssist.progress,
-        disabledReason: editMealInputAssist.disabledReason,
-        requestSuggestions: editMealInputAssist.requestSuggestions,
-        applyNoteDraftSuggestion: editMealInputAssist.applyNoteDraftSuggestion,
-        applyMealNameSuggestion: editMealInputAssist.applyMealNameSuggestion,
-        applyCuisineSuggestion: editMealInputAssist.applyCuisineSuggestion,
+      buildMultiModelAssistUiProps({
+        availability: editMultiModelAssist.availability,
+        hasRun: editMultiModelAssist.hasRun,
+        isRunning: editMultiModelAssist.isRunning,
+        predictions: editMultiModelAssist.predictions,
+        selection: editMultiModelAssist.selection,
+        noteDraftSkippedManual: editMultiModelAssist.noteDraftSkippedManual,
+        noteDraftManualAppended: editMultiModelAssist.noteDraftManualAppended,
+        variant: 'light',
+        mode: 'manual',
+        onRun: editMultiModelAssist.run,
+        onRetry: editMultiModelAssist.retry,
+        onAdoptModel: editMultiModelAssist.adoptModel,
+        onSelectNone: editMultiModelAssist.selectNone,
+        onSelectMealNameChip: editMultiModelAssist.selectMealNameChip,
+        onSelectCuisineChip: editMultiModelAssist.selectCuisineChip,
+        onAppendSkippedNoteDraft: editMultiModelAssist.appendSkippedNoteDraft,
       }),
     [
-      editMealInputAssist.status,
-      editMealInputAssist.suggestions,
-      editMealInputAssist.errorMessage,
-      editMealInputAssist.progress,
-      editMealInputAssist.disabledReason,
-      editMealInputAssist.requestSuggestions,
-      editMealInputAssist.applyNoteDraftSuggestion,
-      editMealInputAssist.applyMealNameSuggestion,
-      editMealInputAssist.applyCuisineSuggestion,
+      editMultiModelAssist.availability,
+      editMultiModelAssist.hasRun,
+      editMultiModelAssist.isRunning,
+      editMultiModelAssist.predictions,
+      editMultiModelAssist.selection,
+      editMultiModelAssist.noteDraftSkippedManual,
+      editMultiModelAssist.noteDraftManualAppended,
+      editMultiModelAssist.run,
+      editMultiModelAssist.retry,
+      editMultiModelAssist.adoptModel,
+      editMultiModelAssist.selectNone,
+      editMultiModelAssist.selectMealNameChip,
+      editMultiModelAssist.selectCuisineChip,
+      editMultiModelAssist.appendSkippedNoteDraft,
     ]
   );
 
@@ -150,10 +164,10 @@ export function useMealDetailEdit({
         notes: editDraft.notes.trim() || null,
         is_homemade: editDraft.isHomemade,
         cooking_level: editDraft.isHomemade ? editDraft.cookingLevel || null : null,
-        ...(editMealInputAssist.appliedMetadata
+        ...(editMultiModelAssist.appliedMetadata
           ? {
-              ai_confidence: editMealInputAssist.appliedMetadata.aiConfidence,
-              ai_source: editMealInputAssist.appliedMetadata.aiSource,
+              ai_confidence: editMultiModelAssist.appliedMetadata.aiConfidence,
+              ai_source: editMultiModelAssist.appliedMetadata.aiSource,
             }
           : {}),
       });
@@ -164,6 +178,32 @@ export function useMealDetailEdit({
         );
         if (!shareComposerVisible) {
           setShareText(buildInitialShareText(updatedMeal));
+        }
+
+        const selectionKind = editMultiModelAssist.selection.kind;
+        const shouldUpsertComparisonLog =
+          editMultiModelAssist.hasRun &&
+          (selectionKind === 'adopted' || selectionKind === 'explicit_none') &&
+          editMultiModelAssist.comparisonSnapshot?.availability.kind === 'enabled';
+
+        if (shouldUpsertComparisonLog && editMultiModelAssist.comparisonSnapshot) {
+          try {
+            await aiComparisonLogRepository.upsertEditComparisonLogBestEffort({
+              mealId: editingMeal.id,
+              finalReview: {
+                mealName: editDraft.mealName,
+                cuisineType: editDraft.cuisineType as CaptureReviewState['cuisineType'],
+                notes: editDraft.notes,
+                isHomemade: editDraft.isHomemade,
+              },
+              snapshot: editMultiModelAssist.comparisonSnapshot,
+            });
+          } catch (comparisonLogError) {
+            console.warn(
+              'Best-effort edit AI comparison log upsert failed:',
+              sanitizeLogObject(comparisonLogError)
+            );
+          }
         }
       }
 
@@ -177,7 +217,10 @@ export function useMealDetailEdit({
   }, [
     currentIndex,
     editDraft,
-    editMealInputAssist.appliedMetadata,
+    editMultiModelAssist.appliedMetadata,
+    editMultiModelAssist.comparisonSnapshot,
+    editMultiModelAssist.hasRun,
+    editMultiModelAssist.selection.kind,
     editingMeal,
     setDetailMeals,
     setShareText,
