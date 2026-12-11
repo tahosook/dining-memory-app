@@ -101,6 +101,9 @@ const CameraScreenContainer: React.FC = () => {
         ...(multiModelAssist.geminiEnabled !== undefined
           ? { geminiEnabled: multiModelAssist.geminiEnabled }
           : {}),
+        ...(multiModelAssist.geminiModelId !== undefined
+          ? { geminiModelId: multiModelAssist.geminiModelId }
+          : {}),
         isRunning: multiModelAssist.isRunning,
         predictions: multiModelAssist.predictions,
         selection: multiModelAssist.selection,
@@ -116,6 +119,7 @@ const CameraScreenContainer: React.FC = () => {
     [
       multiModelAssist.availability,
       multiModelAssist.geminiEnabled,
+      multiModelAssist.geminiModelId,
       multiModelAssist.isRunning,
       multiModelAssist.predictions,
       multiModelAssist.selection,

@@ -361,26 +361,35 @@ describe('multiModelMealAssistRunner', () => {
     expect(successEntry.suggestions.mealNames[0]?.value).toBe('カツカレー');
     expect(successEntry.suggestions.noteDraft?.value).toBe('サクサクのトンカツが乗ったカレー');
 
+    const classifyMock = jest.fn(async () => ({
+      status: 'error' as const,
+      modelVersion: 'gemini-4-hydrogen',
+      latencyMs: 14.2,
+      errorCode: 'E_GEMINI_OFFLINE' as const,
+      errorMessage: 'オフラインです',
+    }));
     const errorEntry = await runGeminiComparisonCandidate({
       photoUri: 'file:///tmp/photo.jpg',
       apiKey: 'AIzaSyFakeTestKey',
-      classifyFn: async () => ({
-        status: 'error',
-        modelVersion: 'gemini-3.5-flash-lite',
-        latencyMs: 14.2,
-        errorCode: 'E_GEMINI_OFFLINE',
-        errorMessage: 'オフラインです',
-      }),
+      modelId: 'gemini-4-hydrogen',
+      classifyFn: classifyMock,
     });
+    expect(classifyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        modelId: 'gemini-4-hydrogen',
+      })
+    );
     expect(errorEntry).toMatchObject({
       modelId: 'gemini_flash_lite',
+      modelVersion: 'gemini-4-hydrogen',
       status: 'error',
       errorCode: 'E_GEMINI_OFFLINE',
     });
 
-    const idleEntry = createEmptyGeminiPredictionEntry('running');
+    const idleEntry = createEmptyGeminiPredictionEntry('running', 'gemma-4-31b-it');
     expect(idleEntry).toMatchObject({
       modelId: 'gemini_flash_lite',
+      modelVersion: 'gemma-4-31b-it',
       status: 'running',
     });
   });

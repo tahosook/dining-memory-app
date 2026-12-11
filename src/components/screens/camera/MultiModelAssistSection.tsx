@@ -1,10 +1,15 @@
 import React from 'react';
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import {
-  type MealInputAssistCuisineSuggestion,
-  type MealInputAssistTextSuggestion,
-  type MultiModelPredictionEntry,
-  type MultiModelPredictionsMap,
+  formatGeminiModelComparisonTitle,
+  formatGeminiModelShortName,
+  normalizeGeminiModelId,
+} from '../../../ai/mealInputAssist/geminiConfig';
+import type {
+  MealInputAssistCuisineSuggestion,
+  MealInputAssistTextSuggestion,
+  MultiModelPredictionEntry,
+  MultiModelPredictionsMap,
 } from '../../../ai/mealInputAssist';
 import { Colors } from '../../../constants/Colors';
 import {
@@ -25,12 +30,18 @@ const MODEL_BADGES: Record<ComparisonModelId, string> = {
   gemini_flash_lite: 'Gemini',
 };
 
-const MODEL_TITLES: Record<ComparisonModelId, string> = {
+const LOCAL_MODEL_TITLES: Record<Exclude<ComparisonModelId, 'gemini_flash_lite'>, string> = {
   cooking_method_9class: '標準（調理法・9クラス）',
   universal_dining_23class: '汎用（定番料理・23クラス）',
   personal_dual_dish: 'わたし専用（主菜＋副菜）',
-  gemini_flash_lite: 'Gemini（Flash-Lite・クラウド）',
 };
+
+function getComparisonModelTitle(modelId: ComparisonModelId, geminiModelId: string): string {
+  if (modelId === 'gemini_flash_lite') {
+    return formatGeminiModelComparisonTitle(geminiModelId);
+  }
+  return LOCAL_MODEL_TITLES[modelId];
+}
 
 export type MultiModelAssistVariant = 'dark' | 'light';
 export type MultiModelAssistMode = 'auto' | 'manual';
@@ -38,6 +49,7 @@ export type MultiModelAssistMode = 'auto' | 'manual';
 export interface MultiModelAssistUiProps {
   availability: MultiModelAssistAvailability;
   geminiEnabled?: boolean;
+  geminiModelId?: string;
   isRunning: boolean;
   hasRun?: boolean;
   predictions: MultiModelPredictionsMap;
@@ -64,6 +76,7 @@ export function buildMultiModelAssistUiProps(
   return {
     availability: assist.availability,
     ...(assist.geminiEnabled !== undefined ? { geminiEnabled: assist.geminiEnabled } : {}),
+    ...(assist.geminiModelId !== undefined ? { geminiModelId: assist.geminiModelId } : {}),
     isRunning: assist.isRunning,
     ...(assist.hasRun !== undefined ? { hasRun: assist.hasRun } : {}),
     predictions: assist.predictions,
@@ -145,6 +158,7 @@ function formatPredictionSummary(entry: MultiModelPredictionEntry): string {
 export const MultiModelAssistSection: React.FC<MultiModelAssistUiProps> = ({
   availability,
   geminiEnabled = false,
+  geminiModelId,
   isRunning,
   hasRun = false,
   predictions,
@@ -165,6 +179,10 @@ export const MultiModelAssistSection: React.FC<MultiModelAssistUiProps> = ({
   const isLight = variant === 'light';
   const hasGeminiEntry = Boolean(predictions.gemini_flash_lite);
   const showGeminiCopy = geminiEnabled || hasGeminiEntry;
+  const activeGeminiModelId = normalizeGeminiModelId(
+    predictions.gemini_flash_lite?.modelVersion ?? geminiModelId
+  );
+  const geminiShortName = formatGeminiModelShortName(activeGeminiModelId);
 
   if (availability.kind === 'disabled') {
     return (
@@ -291,7 +309,7 @@ export const MultiModelAssistSection: React.FC<MultiModelAssistUiProps> = ({
               disabled={!adoptable}
               testID={`${testIDPrefix}-row-${modelId}`}
               accessibilityRole="button"
-              accessibilityLabel={`${MODEL_TITLES[modelId]}: ${summary}`}
+              accessibilityLabel={`${getComparisonModelTitle(modelId, activeGeminiModelId)}: ${summary}`}
               accessibilityState={{ selected: isAdopted, disabled: !adoptable }}
             >
               <View style={styles.modelRowContent}>
@@ -304,6 +322,15 @@ export const MultiModelAssistSection: React.FC<MultiModelAssistUiProps> = ({
                   </Text>
                 </View>
                 <View style={styles.summaryContainer}>
+                  {modelId === 'gemini_flash_lite' ? (
+                    <Text
+                      style={[styles.geminiModelTag, isLight && lightStyles.geminiModelTag]}
+                      numberOfLines={1}
+                      testID={`${testIDPrefix}-gemini-model-name`}
+                    >
+                      {geminiShortName}
+                    </Text>
+                  ) : null}
                   {entry.status === 'running' ? (
                     <View style={styles.runningInline}>
                       <ActivityIndicator
@@ -404,7 +431,7 @@ export const MultiModelAssistSection: React.FC<MultiModelAssistUiProps> = ({
             style={[styles.adoptedLabel, isLight && lightStyles.adoptedLabel]}
             testID={`${testIDPrefix}-adopted-label`}
           >
-            採用中: {MODEL_TITLES[selection.modelId]}
+            採用中: {getComparisonModelTitle(selection.modelId, activeGeminiModelId)}
           </Text>
 
           {adoptedEntry.suggestions.mealNames.length > 0 ? (
@@ -767,6 +794,12 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
   },
+  geminiModelTag: {
+    color: '#9fb3c8',
+    fontSize: 11,
+    fontWeight: '600',
+    marginBottom: 2,
+  },
 });
 
 const lightStyles = StyleSheet.create({
@@ -872,5 +905,8 @@ const lightStyles = StyleSheet.create({
   },
   noteDraftAppendButtonText: {
     color: Colors.white,
+  },
+  geminiModelTag: {
+    color: Colors.gray,
   },
 });

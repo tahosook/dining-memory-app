@@ -1150,4 +1150,62 @@ describe('useMultiModelCaptureAssist', () => {
     expect(result.current.isRunning).toBe(false);
     expect(result.current.geminiEnabled).toBe(false);
   });
+
+  test('passes configured Gemini modelId from store to geminiRunner and comparisonSnapshot modelVersion', async () => {
+    const geminiRunner = jest.fn(async ({ modelId }: { modelId?: string }) => ({
+      ...createEmptyGeminiPredictionEntry('success', modelId),
+      latencyMs: 320,
+      suggestions: {
+        source: 'gemini-flash-lite' as const,
+        mealNames: [
+          {
+            value: '麻婆豆腐定食',
+            label: '麻婆豆腐定食',
+            confidence: 0.91,
+            source: 'gemini-flash-lite' as const,
+          },
+        ],
+        cuisineTypes: [
+          {
+            value: '中華' as const,
+            label: '中華',
+            confidence: 0.91,
+            source: 'gemini-flash-lite' as const,
+          },
+        ],
+        noteDraft: null,
+      },
+    }));
+
+    const { result } = renderHook(() =>
+      useMultiModelCaptureAssist({
+        captureReview: createCaptureReview(),
+        onCaptureReviewChange: jest.fn(),
+        loadGeminiConfig: async () => ({
+          enabled: true,
+          apiKey: 'AIzaSyCustomModelKey',
+          modelId: 'gemini-4-hydrogen',
+        }),
+        runner: jest.fn().mockResolvedValue(createReadyRunResult()),
+        geminiRunner,
+      })
+    );
+
+    act(() => {
+      jest.runOnlyPendingTimers();
+    });
+
+    await waitFor(() => {
+      expect(geminiRunner).toHaveBeenCalledWith(
+        expect.objectContaining({
+          modelId: 'gemini-4-hydrogen',
+        })
+      );
+      expect(result.current.predictions.gemini_flash_lite?.status).toBe('success');
+    });
+    expect(result.current.geminiModelId).toBe('gemini-4-hydrogen');
+    expect(result.current.comparisonSnapshot?.predictions.gemini_flash_lite?.modelVersion).toBe(
+      'gemini-4-hydrogen'
+    );
+  });
 });

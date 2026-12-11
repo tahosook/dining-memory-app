@@ -109,6 +109,9 @@ export function useMealDetailEdit({
         ...(editMultiModelAssist.geminiEnabled !== undefined
           ? { geminiEnabled: editMultiModelAssist.geminiEnabled }
           : {}),
+        ...(editMultiModelAssist.geminiModelId !== undefined
+          ? { geminiModelId: editMultiModelAssist.geminiModelId }
+          : {}),
         hasRun: editMultiModelAssist.hasRun,
         isRunning: editMultiModelAssist.isRunning,
         predictions: editMultiModelAssist.predictions,
@@ -128,6 +131,7 @@ export function useMealDetailEdit({
     [
       editMultiModelAssist.availability,
       editMultiModelAssist.geminiEnabled,
+      editMultiModelAssist.geminiModelId,
       editMultiModelAssist.hasRun,
       editMultiModelAssist.isRunning,
       editMultiModelAssist.predictions,

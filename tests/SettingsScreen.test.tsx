@@ -86,6 +86,7 @@ jest.mock('../src/database/services/geminiAssistConfigStore', () => ({
     getStatus: jest.fn(),
     setEnabled: jest.fn(),
     setApiKey: jest.fn(),
+    setModelId: jest.fn(),
     clearApiKey: jest.fn(),
   },
 }));
@@ -288,23 +289,35 @@ describe('SettingsScreen', () => {
       enabled: false,
       hasApiKey: false,
       maskedApiKey: null,
+      modelId: 'gemini-flash-lite-latest',
     });
     (geminiAssistConfigStore.setEnabled as jest.Mock).mockImplementation(
       async (enabled: boolean) => ({
         enabled,
         hasApiKey: true,
         maskedApiKey: '••••••••1234',
+        modelId: 'gemini-flash-lite-latest',
       })
     );
     (geminiAssistConfigStore.setApiKey as jest.Mock).mockResolvedValue({
       enabled: false,
       hasApiKey: true,
       maskedApiKey: '••••••••1234',
+      modelId: 'gemini-flash-lite-latest',
     });
+    (geminiAssistConfigStore.setModelId as jest.Mock).mockImplementation(
+      async (modelId: string) => ({
+        enabled: false,
+        hasApiKey: false,
+        maskedApiKey: null,
+        modelId: modelId.trim(),
+      })
+    );
     (geminiAssistConfigStore.clearApiKey as jest.Mock).mockResolvedValue({
       enabled: false,
       hasApiKey: false,
       maskedApiKey: null,
+      modelId: 'gemini-flash-lite-latest',
     });
   });
 
@@ -1437,6 +1450,53 @@ describe('SettingsScreen', () => {
       });
       expect(getByTestId('gemini-api-key-status').props.children).toBe('API キー: 未登録');
       expect(getByTestId('gemini-assist-toggle').props.disabled).toBe(true);
+    });
+
+    test('renders all Gemini model presets and saves preset or custom direct model ID', async () => {
+      const { findByTestId, getByTestId, queryByTestId } = render(<SettingsScreen />);
+      await triggerLatestFocus();
+
+      const summary = await findByTestId('gemini-selected-model-summary');
+      expect(summary.props.children).toEqual([
+        '選択中: ',
+        'Flash-Lite 最新 (gemini-flash-lite-latest)',
+      ]);
+      expect(getByTestId('gemini-model-option-gemini-flash-lite-latest')).toBeTruthy();
+      expect(getByTestId('gemini-model-option-gemini-flash-latest')).toBeTruthy();
+      expect(getByTestId('gemini-model-option-gemini-4-hydrogen')).toBeTruthy();
+      expect(getByTestId('gemini-model-option-gemma-4-31b-it')).toBeTruthy();
+      expect(getByTestId('gemini-model-option-custom')).toBeTruthy();
+      expect(queryByTestId('gemini-custom-model-input')).toBeNull();
+
+      fireEvent.press(getByTestId('gemini-model-option-gemini-4-hydrogen'));
+      await waitFor(() => {
+        expect(geminiAssistConfigStore.setModelId).toHaveBeenCalledWith('gemini-4-hydrogen');
+      });
+      expect(getByTestId('gemini-selected-model-summary').props.children).toEqual([
+        '選択中: ',
+        'Gemini 4 Hydrogen (gemini-4-hydrogen)',
+      ]);
+
+      fireEvent.press(getByTestId('gemini-model-option-gemma-4-31b-it'));
+      await waitFor(() => {
+        expect(geminiAssistConfigStore.setModelId).toHaveBeenCalledWith('gemma-4-31b-it');
+      });
+
+      fireEvent.press(getByTestId('gemini-model-option-custom'));
+      fireEvent.changeText(getByTestId('gemini-custom-model-input'), 'gemini-2.5-flash');
+      fireEvent.press(getByTestId('save-gemini-custom-model-button'));
+
+      await waitFor(() => {
+        expect(geminiAssistConfigStore.setModelId).toHaveBeenCalledWith('gemini-2.5-flash');
+        expect(Alert.alert).toHaveBeenCalledWith(
+          '保存完了',
+          'Gemini モデル設定を端末内に保存しました。'
+        );
+      });
+      expect(getByTestId('gemini-selected-model-summary').props.children).toEqual([
+        '選択中: ',
+        'gemini-2.5-flash (gemini-2.5-flash)',
+      ]);
     });
   });
 });

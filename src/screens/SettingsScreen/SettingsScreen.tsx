@@ -91,12 +91,19 @@ export default function SettingsScreen() {
         geminiEnabled={geminiAssist.geminiEnabled}
         geminiHasApiKey={geminiAssist.geminiHasApiKey}
         geminiMaskedApiKey={geminiAssist.geminiMaskedApiKey}
+        geminiModelId={geminiAssist.geminiModelId}
         geminiConfigLoading={geminiAssist.geminiConfigLoading}
         geminiActionState={geminiAssist.geminiActionState}
         geminiApiKeyInput={geminiAssist.geminiApiKeyInput}
+        geminiCustomModelInput={geminiAssist.geminiCustomModelInput}
+        geminiCustomModelSelected={geminiAssist.geminiCustomModelSelected}
         onChangeGeminiApiKeyInput={geminiAssist.setGeminiApiKeyInput}
         onToggleGeminiAssist={geminiAssist.handleToggleGeminiAssist}
         onSaveGeminiApiKey={geminiAssist.handleSaveGeminiApiKey}
+        onSelectGeminiModelPreset={geminiAssist.handleSelectGeminiModelPreset}
+        onSelectGeminiCustomModel={geminiAssist.handleSelectGeminiCustomModel}
+        onChangeGeminiCustomModelInput={geminiAssist.setGeminiCustomModelInput}
+        onSaveGeminiCustomModel={geminiAssist.handleSaveGeminiCustomModel}
         onClearGeminiApiKey={geminiAssist.handleClearGeminiApiKey}
       />
 
