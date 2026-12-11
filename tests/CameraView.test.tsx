@@ -475,6 +475,34 @@ describe('CameraView boundaries', () => {
       'オフラインのためスキップ'
     );
 
+    const httpErrorView = render(
+      <CaptureReview
+        captureReview={createCaptureReview()}
+        savingCapture={false}
+        aiAssist={createMultiModelAssistUiProps({
+          geminiEnabled: true,
+          predictions: {
+            ...createEmptyMultiModelPredictions('success'),
+            gemini_flash_lite: {
+              ...createEmptyGeminiPredictionEntry('error'),
+              errorCode: 'E_GEMINI_HTTP',
+              errorMessage:
+                'HTTP 400: INVALID_ARGUMENT: Invalid payload (AIzaSySecretUiShouldMask12345)',
+            },
+          },
+          onAdoptModel,
+        })}
+        onChange={jest.fn()}
+        onCancel={jest.fn()}
+        onSave={jest.fn().mockResolvedValue(undefined)}
+      />
+    );
+    const httpSummary = httpErrorView.getByTestId('multi-model-summary-gemini_flash_lite').props
+      .children as string;
+    expect(httpSummary).toContain('HTTP 400');
+    expect(httpSummary).toContain('INVALID_ARGUMENT');
+    expect(httpSummary).not.toContain('AIzaSySecretUiShouldMask12345');
+
     const successPredictions = {
       ...createEmptyMultiModelPredictions('success'),
       gemini_flash_lite: {

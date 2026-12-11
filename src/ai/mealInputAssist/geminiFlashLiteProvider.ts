@@ -1,7 +1,7 @@
 import ImageResizer from '@bam.tech/react-native-image-resizer';
 import { EncodingType, deleteAsync, readAsStringAsync } from 'expo-file-system/legacy';
 import { CUISINE_TYPE_OPTIONS } from '../../constants/MealOptions';
-import { sanitizeLogObject } from '../../utils/logSanitizer';
+import { sanitizeLogObject, sanitizeTextForLog } from '../../utils/logSanitizer';
 import {
   buildGeminiGenerateContentUrl,
   GEMINI_API_TIMEOUT_MS,
@@ -11,7 +11,6 @@ import {
   GEMINI_IMAGE_QUALITY_PERCENT,
   GEMINI_MAX_OUTPUT_TOKENS,
   GEMINI_NOTE_DRAFT_MAX_LENGTH,
-  GEMINI_TEMPERATURE,
 } from './geminiConfig';
 import { normalizeMealInputAssistResult } from './normalizer';
 import type { MealInputAssistSuggestions } from './types';
@@ -144,27 +143,25 @@ function buildGeminiRequestBody(base64Jpeg: string) {
       },
     ],
     generationConfig: {
-      temperature: GEMINI_TEMPERATURE,
       maxOutputTokens: GEMINI_MAX_OUTPUT_TOKENS,
       responseMimeType: 'application/json',
-      responseSchema: {
-        type: 'OBJECT',
+      responseJsonSchema: {
+        type: 'object',
         required: ['mealNames', 'cuisineType', 'confidence'],
         properties: {
           mealNames: {
-            type: 'ARRAY',
-            items: { type: 'STRING' },
+            type: 'array',
+            items: { type: 'string' },
           },
           cuisineType: {
-            type: 'STRING',
+            type: 'string',
             enum: [...CUISINE_TYPE_OPTIONS],
           },
           noteDraft: {
-            type: 'STRING',
-            nullable: true,
+            type: ['string', 'null'],
           },
           confidence: {
-            type: 'NUMBER',
+            type: 'number',
           },
         },
       },
@@ -253,25 +250,113 @@ function parseGeminiStructuredOutput(responseJson: unknown): MealInputAssistSugg
   });
 }
 
-function mapHttpError(status: number): {
+const MAX_HTTP_ERROR_DETAIL_LENGTH = 200;
+
+function sanitizeGeminiErrorText(rawText: string, apiKey: string): string {
+  if (!rawText || typeof rawText !== 'string') {
+    return '';
+  }
+
+  let sanitized = rawText;
+  const trimmedKey = apiKey.trim();
+  if (trimmedKey.length >= 4) {
+    sanitized = sanitized.split(trimmedKey).join('[MASKED_SECRET]');
+  }
+  sanitized = sanitizeTextForLog(sanitized).replace(/\s+/g, ' ').trim();
+  if (sanitized.length <= MAX_HTTP_ERROR_DETAIL_LENGTH) {
+    return sanitized;
+  }
+  return `${sanitized.slice(0, MAX_HTTP_ERROR_DETAIL_LENGTH - 1)}…`;
+}
+
+function extractApiErrorDetailFromPayload(payload: unknown): string {
+  if (!payload || typeof payload !== 'object') {
+    return '';
+  }
+  const errorCandidate = Array.isArray(payload)
+    ? (payload[0] as { error?: unknown } | undefined)?.error
+    : ((payload as { error?: unknown }).error ?? payload);
+  if (!errorCandidate || typeof errorCandidate !== 'object') {
+    return '';
+  }
+
+  const typed = errorCandidate as { status?: unknown; message?: unknown };
+  const apiStatus = typeof typed.status === 'string' ? typed.status.trim() : '';
+  const apiMessage = typeof typed.message === 'string' ? typed.message.trim() : '';
+
+  if (apiStatus && apiMessage) {
+    return apiMessage.startsWith(apiStatus) ? apiMessage : `${apiStatus}: ${apiMessage}`;
+  }
+  return apiMessage || apiStatus;
+}
+
+async function extractSanitizedHttpErrorDetail(
+  response: Pick<Response, 'statusText'> & {
+    text?: () => Promise<string>;
+    json?: () => Promise<unknown>;
+  },
+  apiKey: string
+): Promise<string> {
+  let rawDetail = '';
+
+  if (typeof response.text === 'function') {
+    try {
+      const bodyText = await response.text();
+      if (typeof bodyText === 'string' && bodyText.trim()) {
+        try {
+          const parsed = JSON.parse(bodyText) as unknown;
+          rawDetail = extractApiErrorDetailFromPayload(parsed) || bodyText;
+        } catch {
+          rawDetail = bodyText;
+        }
+      }
+    } catch {
+      rawDetail = '';
+    }
+  } else if (typeof response.json === 'function') {
+    try {
+      const parsed = await response.json();
+      rawDetail = extractApiErrorDetailFromPayload(parsed);
+    } catch {
+      rawDetail = '';
+    }
+  }
+
+  if (!rawDetail && typeof response.statusText === 'string' && response.statusText.trim()) {
+    rawDetail = response.statusText;
+  }
+
+  return sanitizeGeminiErrorText(rawDetail, apiKey);
+}
+
+function mapHttpError(
+  status: number,
+  apiDetail: string
+): {
   errorCode: GeminiFlashLiteErrorCode;
   errorMessage: string;
 } {
   if (status === 401 || status === 403) {
     return {
       errorCode: 'E_GEMINI_AUTH',
-      errorMessage: 'API キーが無効、または権限がありません。',
+      errorMessage: apiDetail
+        ? `API キーエラー (HTTP ${status}): ${apiDetail}`
+        : `API キーが無効、または権限がありません (HTTP ${status})。`,
     };
   }
   if (status === 429) {
     return {
       errorCode: 'E_GEMINI_RATE_LIMIT',
-      errorMessage: 'API の利用上限に達しました。時間をおいて再試行してください。',
+      errorMessage: apiDetail
+        ? `API 利用上限エラー (HTTP ${status}): ${apiDetail}`
+        : `API の利用上限に達しました (HTTP ${status})。時間をおいて再試行してください。`,
     };
   }
   return {
     errorCode: 'E_GEMINI_HTTP',
-    errorMessage: `Gemini API からエラーが返されました (HTTP ${status})。`,
+    errorMessage: apiDetail
+      ? `HTTP ${status}: ${apiDetail}`
+      : `Gemini API からエラーが返されました (HTTP ${status})。`,
   };
 }
 
@@ -386,7 +471,8 @@ export async function classifyWithGeminiFlashLite({
     });
 
     if (!response.ok) {
-      const httpError = mapHttpError(response.status);
+      const apiDetail = await extractSanitizedHttpErrorDetail(response, trimmedApiKey);
+      const httpError = mapHttpError(response.status, apiDetail);
       return createErrorOutcome(
         modelVersion,
         startedAt,
