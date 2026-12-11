@@ -325,30 +325,15 @@ export function useMultiModelCaptureAssist({
         return;
       }
 
-      const geminiConfig = await loadGeminiConfigSafe();
-      if (requestIdRef.current !== generationId) {
-        return;
-      }
-
-      const trimmedGeminiKey =
-        geminiConfig.enabled && typeof geminiConfig.apiKey === 'string'
-          ? geminiConfig.apiKey.trim()
-          : '';
-      const isGeminiActive = trimmedGeminiKey.length > 0;
-
-      setGeminiEnabled(isGeminiActive);
       setAvailability({ kind: 'enabled' });
       setHasRun(true);
 
       const runningPredictions = createEmptyMultiModelPredictions('running');
-      if (isGeminiActive) {
-        runningPredictions.gemini_flash_lite = createEmptyGeminiPredictionEntry('running');
-      }
       predictionsRef.current = runningPredictions;
       setPredictions(runningPredictions);
 
       localRunningRef.current = true;
-      geminiRunningRef.current = isGeminiActive;
+      geminiRunningRef.current = true;
       isRunningRef.current = true;
       setIsRunning(true);
 
@@ -406,55 +391,84 @@ export function useMultiModelCaptureAssist({
         }
       })();
 
-      let geminiPromise: Promise<void> = Promise.resolve();
-      if (isGeminiActive) {
-        const controller = new AbortController();
-        geminiAbortControllerRef.current = controller;
+      const controller = new AbortController();
+      geminiAbortControllerRef.current = controller;
 
-        geminiPromise = (async () => {
-          try {
-            const geminiEntry = await executeGeminiRef.current({
-              photoUri: targetReview.photoUri,
-              apiKey: trimmedGeminiKey,
-              signal: controller.signal,
-            });
-            if (requestIdRef.current !== generationId) {
-              return;
+      const geminiPromise = (async () => {
+        try {
+          const geminiConfig = await loadGeminiConfigSafe();
+          if (requestIdRef.current !== generationId || controller.signal.aborted) {
+            return;
+          }
+
+          const trimmedGeminiKey =
+            geminiConfig.enabled && typeof geminiConfig.apiKey === 'string'
+              ? geminiConfig.apiKey.trim()
+              : '';
+          const isGeminiActive = trimmedGeminiKey.length > 0;
+          setGeminiEnabled(isGeminiActive);
+
+          if (!isGeminiActive) {
+            if (predictionsRef.current.gemini_flash_lite) {
+              const restPredictions: MultiModelPredictionsMap = {
+                cooking_method_9class: predictionsRef.current.cooking_method_9class,
+                universal_dining_23class: predictionsRef.current.universal_dining_23class,
+                personal_dual_dish: predictionsRef.current.personal_dual_dish,
+              };
+              predictionsRef.current = restPredictions;
+              setPredictions(restPredictions);
             }
-            const mergedPredictions: MultiModelPredictionsMap = {
-              ...predictionsRef.current,
-              gemini_flash_lite: geminiEntry,
-            };
-            predictionsRef.current = mergedPredictions;
-            setPredictions(mergedPredictions);
-          } catch (error) {
-            if (requestIdRef.current !== generationId) {
-              return;
-            }
-            console.warn('Gemini Flash-Lite assist failed:', sanitizeLogObject(error));
-            const fallbackEntry = createEmptyGeminiPredictionEntry('error');
-            fallbackEntry.errorCode = 'E_GEMINI_OFFLINE';
-            fallbackEntry.errorMessage = 'Gemini 候補を取得できませんでした。';
-            const mergedPredictions: MultiModelPredictionsMap = {
-              ...predictionsRef.current,
-              gemini_flash_lite: fallbackEntry,
-            };
-            predictionsRef.current = mergedPredictions;
-            setPredictions(mergedPredictions);
-          } finally {
-            if (geminiAbortControllerRef.current === controller) {
-              geminiAbortControllerRef.current = null;
-            }
-            if (requestIdRef.current === generationId) {
-              geminiRunningRef.current = false;
-              if (!localRunningRef.current) {
-                isRunningRef.current = false;
-                setIsRunning(false);
-              }
+            return;
+          }
+
+          const geminiRunningPredictions: MultiModelPredictionsMap = {
+            ...predictionsRef.current,
+            gemini_flash_lite: createEmptyGeminiPredictionEntry('running'),
+          };
+          predictionsRef.current = geminiRunningPredictions;
+          setPredictions(geminiRunningPredictions);
+
+          const geminiEntry = await executeGeminiRef.current({
+            photoUri: targetReview.photoUri,
+            apiKey: trimmedGeminiKey,
+            signal: controller.signal,
+          });
+          if (requestIdRef.current !== generationId || controller.signal.aborted) {
+            return;
+          }
+          const mergedPredictions: MultiModelPredictionsMap = {
+            ...predictionsRef.current,
+            gemini_flash_lite: geminiEntry,
+          };
+          predictionsRef.current = mergedPredictions;
+          setPredictions(mergedPredictions);
+        } catch (error) {
+          if (requestIdRef.current !== generationId || controller.signal.aborted) {
+            return;
+          }
+          console.warn('Gemini Flash-Lite assist failed:', sanitizeLogObject(error));
+          const fallbackEntry = createEmptyGeminiPredictionEntry('error');
+          fallbackEntry.errorCode = 'E_GEMINI_OFFLINE';
+          fallbackEntry.errorMessage = 'Gemini 候補を取得できませんでした。';
+          const mergedPredictions: MultiModelPredictionsMap = {
+            ...predictionsRef.current,
+            gemini_flash_lite: fallbackEntry,
+          };
+          predictionsRef.current = mergedPredictions;
+          setPredictions(mergedPredictions);
+        } finally {
+          if (geminiAbortControllerRef.current === controller) {
+            geminiAbortControllerRef.current = null;
+          }
+          if (requestIdRef.current === generationId) {
+            geminiRunningRef.current = false;
+            if (!localRunningRef.current) {
+              isRunningRef.current = false;
+              setIsRunning(false);
             }
           }
-        })();
-      }
+        }
+      })();
 
       await Promise.all([localPromise, geminiPromise]);
     },

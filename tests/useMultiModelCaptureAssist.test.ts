@@ -1004,4 +1004,114 @@ describe('useMultiModelCaptureAssist', () => {
     expect(latestReview.notes).toBe('既存の手書きメモ\n\nジューシーな唐揚げと千切りキャベツ');
     expect(result.current.noteDraftManualAppended).toBe(true);
   });
+
+  test('starts and finishes local 3 models immediately without awaiting slow loadGeminiConfig, then starts Gemini afterward', async () => {
+    const configDeferred = createDeferred<{ enabled: boolean; apiKey: string | null }>();
+    const localDeferred = createDeferred<MultiModelRunResult>();
+    const geminiDeferred = createDeferred<MultiModelPredictionEntry>();
+
+    const runner = jest.fn().mockReturnValue(localDeferred.promise);
+    const geminiRunner = jest.fn().mockReturnValue(geminiDeferred.promise);
+    let latestReview = createCaptureReview();
+    const onCaptureReviewChange = jest.fn(
+      (field: CaptureReviewEditableField, value: string | boolean) => {
+        latestReview = { ...latestReview, [field]: value };
+      }
+    );
+
+    const { result, rerender } = renderHook(
+      ({ review }: { review: CaptureReviewState | null }) =>
+        useMultiModelCaptureAssist({
+          captureReview: review,
+          onCaptureReviewChange,
+          loadGeminiConfig: () => configDeferred.promise,
+          runner,
+          geminiRunner,
+        }),
+      { initialProps: { review: latestReview as CaptureReviewState | null } }
+    );
+
+    act(() => {
+      jest.runOnlyPendingTimers();
+    });
+
+    // Local 3 models start immediately even though loadGeminiConfig has not resolved yet
+    await waitFor(() => {
+      expect(runner).toHaveBeenCalledTimes(1);
+    });
+    expect(geminiRunner).not.toHaveBeenCalled();
+
+    // Local 3 models resolve and become adoptable while loadGeminiConfig is still pending
+    await act(async () => {
+      localDeferred.resolve(createReadyRunResult());
+      await Promise.resolve();
+    });
+    expect(result.current.predictions.cooking_method_9class.status).toBe('success');
+    expect(result.current.predictions.gemini_flash_lite).toBeUndefined();
+
+    act(() => {
+      result.current.adoptModel('cooking_method_9class');
+    });
+    rerender({ review: latestReview });
+    expect(latestReview.mealName).toBe('魚料理');
+    expect(latestReview.cuisineType).toBe('和食');
+
+    // Now loadGeminiConfig resolves -> Gemini starts without clobbering completed local results
+    await act(async () => {
+      configDeferred.resolve({ enabled: true, apiKey: 'AIzaSySlowConfigTest' });
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(geminiRunner).toHaveBeenCalledTimes(1);
+    });
+    expect(result.current.predictions.cooking_method_9class.status).toBe('success');
+    expect(result.current.predictions.gemini_flash_lite?.status).toBe('running');
+
+    // Aborting before Gemini finishes keeps local adoption intact and suppresses late Gemini result
+    act(() => {
+      result.current.abortGemini();
+    });
+    await act(async () => {
+      geminiDeferred.resolve(createEmptyGeminiPredictionEntry('success'));
+      await Promise.resolve();
+    });
+    expect(result.current.isRunning).toBe(false);
+    expect(result.current.predictions.gemini_flash_lite?.status).toBe('running');
+    expect(latestReview.mealName).toBe('魚料理');
+  });
+
+  test('does not invoke geminiRunner if aborted while loadGeminiConfig is still pending', async () => {
+    const configDeferred = createDeferred<{ enabled: boolean; apiKey: string | null }>();
+    const runner = jest.fn().mockResolvedValue(createReadyRunResult());
+    const geminiRunner = jest.fn();
+
+    const { result } = renderHook(() =>
+      useMultiModelCaptureAssist({
+        captureReview: createCaptureReview(),
+        onCaptureReviewChange: jest.fn(),
+        loadGeminiConfig: () => configDeferred.promise,
+        runner,
+        geminiRunner,
+      })
+    );
+
+    act(() => {
+      jest.runOnlyPendingTimers();
+    });
+    await waitFor(() => {
+      expect(result.current.predictions.cooking_method_9class.status).toBe('success');
+    });
+
+    act(() => {
+      result.current.abortGemini();
+    });
+    await act(async () => {
+      configDeferred.resolve({ enabled: true, apiKey: 'AIzaSyAbortedDuringConfig' });
+      await Promise.resolve();
+    });
+
+    expect(geminiRunner).not.toHaveBeenCalled();
+    expect(result.current.isRunning).toBe(false);
+    expect(result.current.predictions.gemini_flash_lite).toBeUndefined();
+  });
 });
