@@ -2,18 +2,22 @@ import {
   MEDIAPIPE_CLASSIFIER_MODEL_IDS,
   type MediaPipeClassifierModelId,
 } from './mediapipeModelIds';
+import type { ComparisonModelId } from './comparisonModelIds';
 import type { MultiModelTopRawLabels } from '../../ai/mealInputAssist/mediapipeStaticImageNormalizer';
 import type {
   MultiModelPredictionEntry,
-  MultiModelPredictionsMap,
   MultiModelSlotStatus,
 } from '../../ai/mealInputAssist/multiModelMealAssistRunner';
+import type { MealInputAssistSuggestions } from '../../ai/mealInputAssist/types';
 import type { CuisineTypeOption } from '../../constants/MealOptions';
 import type {
   CaptureReviewSource,
   CaptureReviewState,
 } from '../../hooks/cameraCapture/captureReviewState';
-import type { MultiModelComparisonSnapshot } from '../../hooks/cameraCapture/useMultiModelCaptureAssist';
+import type {
+  MultiModelAssistAvailability,
+  MultiModelDraftTracking,
+} from '../../hooks/cameraCapture/useMultiModelCaptureAssist';
 
 export const AI_COMPARISON_LOG_SCHEMA_VERSION = 1;
 
@@ -26,8 +30,51 @@ export type AiComparisonSelectionOutcome =
   | 'adopted_cooking_method_9class'
   | 'adopted_universal_dining_23class'
   | 'adopted_personal_dual_dish'
+  | 'adopted_gemini_flash_lite'
   | 'explicit_none'
   | 'implicit_none';
+
+export interface ComparisonPredictionEntryLike {
+  modelId: ComparisonModelId;
+  modelVersion: string;
+  status: MultiModelSlotStatus;
+  latencyMs: number | null;
+  errorCode: string | null;
+  errorMessage: string | null;
+  suggestions: MealInputAssistSuggestions;
+  topRawLabels: MultiModelTopRawLabels | null;
+  derivedScene: string | null;
+}
+
+export type ComparisonPredictionsMapInput = Record<
+  MediaPipeClassifierModelId,
+  MultiModelPredictionEntry
+> & {
+  gemini_flash_lite?: ComparisonPredictionEntryLike | null;
+};
+
+export type ComparisonSelectionStateInput =
+  | { kind: 'unselected' }
+  | { kind: 'adopted'; modelId: ComparisonModelId; selectedMealNameRank: number | null }
+  | { kind: 'explicit_none' };
+
+export interface ComparisonSnapshotInput {
+  captureSource: CaptureReviewSource;
+  photoTimestampMs: number | null;
+  availability: MultiModelAssistAvailability;
+  predictions: ComparisonPredictionsMapInput;
+  selection: ComparisonSelectionStateInput;
+  selectionChangesCount: number;
+  visitedModels: readonly ComparisonModelId[];
+  draftTracking: MultiModelDraftTracking;
+}
+
+export type SerializedPredictionsMap = Record<
+  MediaPipeClassifierModelId,
+  SerializedModelPrediction
+> & {
+  gemini_flash_lite?: SerializedModelPrediction;
+};
 
 export type MealNameDraftOutcomeStatus =
   | 'kept_top1'
@@ -97,13 +144,13 @@ export interface AiComparisonLogRecord {
   editedAt: number | null;
   editCount: number;
   initialSelectionOutcome: AiComparisonSelectionOutcome | null;
-  predictions: Record<MediaPipeClassifierModelId, SerializedModelPrediction>;
+  predictions: SerializedPredictionsMap;
   selection: {
     outcome: AiComparisonSelectionOutcome;
-    adoptedModelId: MediaPipeClassifierModelId | null;
+    adoptedModelId: ComparisonModelId | null;
     selectedMealNameRank: number | null;
     selectionChangesCount: number;
-    visitedModels: MediaPipeClassifierModelId[];
+    visitedModels: ComparisonModelId[];
   };
   draftOutcomes: {
     mealName: MealNameDraftOutcome;
@@ -127,7 +174,7 @@ export interface BuildAiComparisonLogInput {
     notes: string;
     isHomemade: boolean;
   };
-  snapshot: MultiModelComparisonSnapshot;
+  snapshot: ComparisonSnapshotInput;
   recordOrigin?: AiComparisonRecordOrigin;
   editedAfterCapture?: boolean;
   editedAt?: number | null;
@@ -177,7 +224,7 @@ export function computeNormalizedSimilarity(left: string, right: string): number
 }
 
 export function resolveSelectionOutcome(
-  selection: MultiModelComparisonSnapshot['selection']
+  selection: ComparisonSnapshotInput['selection']
 ): AiComparisonSelectionOutcome {
   if (selection.kind === 'adopted') {
     switch (selection.modelId) {
@@ -187,6 +234,8 @@ export function resolveSelectionOutcome(
         return 'adopted_universal_dining_23class';
       case 'personal_dual_dish':
         return 'adopted_personal_dual_dish';
+      case 'gemini_flash_lite':
+        return 'adopted_gemini_flash_lite';
     }
   }
   if (selection.kind === 'explicit_none') {
@@ -196,7 +245,7 @@ export function resolveSelectionOutcome(
 }
 
 export function evaluateMealNameOutcome(
-  snapshot: MultiModelComparisonSnapshot,
+  snapshot: ComparisonSnapshotInput,
   finalMealName: string
 ): MealNameDraftOutcome {
   const finalTrim = finalMealName.trim();
@@ -262,7 +311,7 @@ export function evaluateMealNameOutcome(
 }
 
 export function evaluateCuisineOutcome(
-  snapshot: MultiModelComparisonSnapshot,
+  snapshot: ComparisonSnapshotInput,
   finalCuisineType: CuisineTypeOption | ''
 ): CuisineDraftOutcome {
   const finalValue = finalCuisineType ? (finalCuisineType as CuisineTypeOption) : null;
@@ -302,17 +351,31 @@ export function evaluateCuisineOutcome(
 }
 
 export function evaluateNoteDraftOutcome(
-  snapshot: MultiModelComparisonSnapshot,
+  snapshot: ComparisonSnapshotInput,
   finalNotes: string
 ): NoteDraftOutcome {
   const finalTrim = finalNotes.trim();
   const finalNotesLength = finalTrim.length;
   const autoFilledDraft = snapshot.draftTracking.noteDraftAutoFilledValue?.trim() || null;
-  const dualSuggestedDraft =
-    snapshot.predictions.personal_dual_dish.suggestions.noteDraft?.value.trim() || null;
+  const adoptedModelId = snapshot.selection.kind === 'adopted' ? snapshot.selection.modelId : null;
+  const adoptedSuggestedDraft = adoptedModelId
+    ? snapshot.predictions[adoptedModelId]?.suggestions.noteDraft?.value.trim() || null
+    : null;
+  const fallbackSuggestedDraft =
+    snapshot.predictions.personal_dual_dish.suggestions.noteDraft?.value.trim() ||
+    snapshot.predictions.gemini_flash_lite?.suggestions.noteDraft?.value.trim() ||
+    null;
   const wasRolledBack = snapshot.draftTracking.noteDraftRolledBackOnSwitch;
-  const isPersonalAdopted =
-    snapshot.selection.kind === 'adopted' && snapshot.selection.modelId === 'personal_dual_dish';
+  const supportsNoteDraft =
+    adoptedModelId === 'personal_dual_dish' || adoptedModelId === 'gemini_flash_lite';
+  const hasAdoptedNoteDraftContext =
+    supportsNoteDraft &&
+    Boolean(
+      adoptedSuggestedDraft ||
+      (autoFilledDraft && !wasRolledBack) ||
+      snapshot.draftTracking.noteDraftSkippedManual ||
+      snapshot.draftTracking.noteDraftManualAppended
+    );
 
   if (snapshot.draftTracking.noteDraftManualAppended && autoFilledDraft) {
     if (finalTrim.length === 0) {
@@ -338,18 +401,18 @@ export function evaluateNoteDraftOutcome(
     };
   }
 
-  if (isPersonalAdopted && snapshot.draftTracking.noteDraftSkippedManual) {
+  if (hasAdoptedNoteDraftContext && snapshot.draftTracking.noteDraftSkippedManual) {
     return {
       status: 'skipped_manual_exists',
       wasAutoFilled: false,
       wasRolledBackOnSwitch: false,
-      draftLength: dualSuggestedDraft?.length ?? null,
+      draftLength: adoptedSuggestedDraft?.length ?? fallbackSuggestedDraft?.length ?? null,
       finalNotesLength,
       similarity: null,
     };
   }
 
-  if (isPersonalAdopted && autoFilledDraft) {
+  if (hasAdoptedNoteDraftContext && autoFilledDraft) {
     if (finalTrim === autoFilledDraft) {
       return {
         status: 'kept_as_is',
@@ -388,7 +451,11 @@ export function evaluateNoteDraftOutcome(
       status: 'rolled_back_on_switch',
       wasAutoFilled: true,
       wasRolledBackOnSwitch: true,
-      draftLength: autoFilledDraft?.length ?? dualSuggestedDraft?.length ?? null,
+      draftLength:
+        autoFilledDraft?.length ??
+        adoptedSuggestedDraft?.length ??
+        fallbackSuggestedDraft?.length ??
+        null,
       finalNotesLength,
       similarity: null,
     };
@@ -398,18 +465,18 @@ export function evaluateNoteDraftOutcome(
     status: 'not_applicable',
     wasAutoFilled: false,
     wasRolledBackOnSwitch: false,
-    draftLength: dualSuggestedDraft?.length ?? null,
+    draftLength: adoptedSuggestedDraft?.length ?? fallbackSuggestedDraft?.length ?? null,
     finalNotesLength,
     similarity: null,
   };
 }
 
-function serializePredictionEntry(entry: MultiModelPredictionEntry): SerializedModelPrediction {
+function serializePredictionEntry(entry: ComparisonPredictionEntryLike): SerializedModelPrediction {
   const base: SerializedModelPrediction = {
     modelVersion: entry.modelVersion,
     status: entry.status,
     latencyMs: entry.latencyMs,
-    topRawLabels: entry.topRawLabels,
+    topRawLabels: entry.topRawLabels ?? null,
     suggestedMealNames: entry.suggestions.mealNames.map(item => item.value),
     suggestedCuisineType: entry.suggestions.cuisineTypes[0]?.value ?? null,
     suggestedNoteDraft: entry.suggestions.noteDraft?.value ?? null,
@@ -424,11 +491,16 @@ function serializePredictionEntry(entry: MultiModelPredictionEntry): SerializedM
 }
 
 function serializePredictions(
-  predictions: MultiModelPredictionsMap
-): Record<MediaPipeClassifierModelId, SerializedModelPrediction> {
-  const serialized = {} as Record<MediaPipeClassifierModelId, SerializedModelPrediction>;
+  predictions: ComparisonPredictionsMapInput
+): SerializedPredictionsMap {
+  const serialized = {} as Record<MediaPipeClassifierModelId, SerializedModelPrediction> & {
+    gemini_flash_lite?: SerializedModelPrediction;
+  };
   for (const modelId of MEDIAPIPE_CLASSIFIER_MODEL_IDS) {
     serialized[modelId] = serializePredictionEntry(predictions[modelId]);
+  }
+  if (predictions.gemini_flash_lite) {
+    serialized.gemini_flash_lite = serializePredictionEntry(predictions.gemini_flash_lite);
   }
   return serialized;
 }

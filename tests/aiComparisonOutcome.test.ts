@@ -2,6 +2,8 @@ import {
   AI_COMPARISON_LOG_SCHEMA_VERSION,
   buildAiComparisonLogRecord,
   computeNormalizedSimilarity,
+  type ComparisonPredictionsMapInput,
+  type ComparisonSnapshotInput,
 } from '../src/domain/ai/aiComparisonOutcome';
 import type { MultiModelPredictionsMap } from '../src/ai/mealInputAssist/multiModelMealAssistRunner';
 import type { MultiModelComparisonSnapshot } from '../src/hooks/cameraCapture/useMultiModelCaptureAssist';
@@ -514,5 +516,299 @@ describe('aiComparisonOutcome', () => {
     expect(serialized).not.toContain('非公開メモ');
     expect(serialized).not.toContain('/private/var/test.jpg');
     expect(Buffer.byteLength(serialized, 'utf8')).toBeLessThan(2500);
+  });
+
+  test('keeps predictions backward-compatible without gemini_flash_lite when Gemini is disabled', () => {
+    const record = buildAiComparisonLogRecord({
+      id: 'legacy-3model-1',
+      recordedAt: 1733800700000,
+      mealId: 'meal-3model-1',
+      finalReview: {
+        source: 'camera',
+        mealName: '焼き魚',
+        cuisineType: '和食',
+        notes: '',
+        isHomemade: true,
+      },
+      snapshot: createSnapshot(),
+    });
+
+    expect(Object.keys(record.predictions)).toEqual([
+      'cooking_method_9class',
+      'universal_dining_23class',
+      'personal_dual_dish',
+    ]);
+    expect('gemini_flash_lite' in record.predictions).toBe(false);
+  });
+
+  test('records optional gemini_flash_lite predictions, errors, and noteDraft outcomes without leaking secrets or notes', () => {
+    const predictionsWithGemini: ComparisonPredictionsMapInput = {
+      ...createPredictions(),
+      gemini_flash_lite: {
+        modelId: 'gemini_flash_lite',
+        modelVersion: 'gemini-3.5-flash-lite',
+        status: 'success',
+        latencyMs: 620,
+        errorCode: null,
+        errorMessage: null,
+        topRawLabels: null,
+        derivedScene: null,
+        suggestions: {
+          source: 'gemini-flash-lite',
+          mealNames: [
+            {
+              value: 'サバの味噌煮定食',
+              label: 'サバの味噌煮定食',
+              confidence: 0.94,
+              source: 'gemini-flash-lite',
+            },
+          ],
+          cuisineTypes: [
+            {
+              value: '和食',
+              label: '和食',
+              confidence: 0.94,
+              source: 'gemini-flash-lite',
+            },
+          ],
+          noteDraft: {
+            value: '主菜はサバの味噌煮、副菜にほうれん草のおひたし',
+            label: '主菜はサバの味噌煮、副菜にほうれん草のおひたし',
+            confidence: 0.94,
+            source: 'gemini-flash-lite',
+          },
+        },
+      },
+    };
+
+    const makeGeminiSnapshot = (
+      overrides: Partial<ComparisonSnapshotInput> = {}
+    ): ComparisonSnapshotInput => ({
+      ...createSnapshot(),
+      predictions: predictionsWithGemini,
+      selection: {
+        kind: 'adopted',
+        modelId: 'gemini_flash_lite',
+        selectedMealNameRank: 1,
+      },
+      visitedModels: ['gemini_flash_lite'],
+      draftTracking: {
+        mealNameAutoFilledValue: 'サバの味噌煮定食',
+        mealNameSkippedManual: false,
+        selectedMealNameRank: 1,
+        cuisineAutoFilledValue: '和食',
+        cuisineSkippedManual: false,
+        noteDraftAutoFilledValue: '主菜はサバの味噌煮、副菜にほうれん草のおひたし',
+        noteDraftSkippedManual: false,
+        noteDraftManualAppended: false,
+        noteDraftRolledBackOnSwitch: false,
+      },
+      ...overrides,
+    });
+
+    const keptRecord = buildAiComparisonLogRecord({
+      id: 'g-kept',
+      recordedAt: 1,
+      mealId: 'gm-1',
+      finalReview: {
+        source: 'camera',
+        mealName: 'サバの味噌煮定食',
+        cuisineType: '和食',
+        notes: '主菜はサバの味噌煮、副菜にほうれん草のおひたし',
+        isHomemade: false,
+      },
+      snapshot: makeGeminiSnapshot(),
+    });
+    expect(keptRecord.schemaVersion).toBe(1);
+    expect(keptRecord.selection.outcome).toBe('adopted_gemini_flash_lite');
+    expect(keptRecord.selection.adoptedModelId).toBe('gemini_flash_lite');
+    expect(keptRecord.predictions.gemini_flash_lite).toEqual({
+      modelVersion: 'gemini-3.5-flash-lite',
+      status: 'success',
+      latencyMs: 620,
+      topRawLabels: null,
+      suggestedMealNames: ['サバの味噌煮定食'],
+      suggestedCuisineType: '和食',
+      suggestedNoteDraft: '主菜はサバの味噌煮、副菜にほうれん草のおひたし',
+    });
+    expect(keptRecord.draftOutcomes.noteDraft.status).toBe('kept_as_is');
+
+    const appendedRecord = buildAiComparisonLogRecord({
+      id: 'g-app',
+      recordedAt: 2,
+      mealId: 'gm-2',
+      finalReview: {
+        source: 'camera',
+        mealName: 'サバの味噌煮定食',
+        cuisineType: '和食',
+        notes: '主菜はサバの味噌煮、副菜にほうれん草のおひたし（秘密メモ）',
+        isHomemade: false,
+      },
+      snapshot: makeGeminiSnapshot(),
+    });
+    expect(appendedRecord.draftOutcomes.noteDraft.status).toBe('edited_appended');
+    expect(JSON.stringify(appendedRecord)).not.toContain('秘密メモ');
+
+    const modifiedRecord = buildAiComparisonLogRecord({
+      id: 'g-mod',
+      recordedAt: 3,
+      mealId: 'gm-3',
+      finalReview: {
+        source: 'camera',
+        mealName: 'サバの味噌煮',
+        cuisineType: '和食',
+        notes: '完全に書き換えたメモ',
+        isHomemade: false,
+      },
+      snapshot: makeGeminiSnapshot(),
+    });
+    expect(modifiedRecord.draftOutcomes.noteDraft.status).toBe('edited_modified');
+
+    const deletedRecord = buildAiComparisonLogRecord({
+      id: 'g-del',
+      recordedAt: 4,
+      mealId: 'gm-4',
+      finalReview: {
+        source: 'camera',
+        mealName: '',
+        cuisineType: '',
+        notes: '',
+        isHomemade: false,
+      },
+      snapshot: makeGeminiSnapshot(),
+    });
+    expect(deletedRecord.draftOutcomes.noteDraft.status).toBe('deleted');
+
+    const skippedRecord = buildAiComparisonLogRecord({
+      id: 'g-skip',
+      recordedAt: 5,
+      mealId: 'gm-5',
+      finalReview: {
+        source: 'camera',
+        mealName: '手入力料理',
+        cuisineType: '洋食',
+        notes: '手入力メモ',
+        isHomemade: true,
+      },
+      snapshot: makeGeminiSnapshot({
+        draftTracking: {
+          mealNameAutoFilledValue: null,
+          mealNameSkippedManual: true,
+          selectedMealNameRank: null,
+          cuisineAutoFilledValue: null,
+          cuisineSkippedManual: true,
+          noteDraftAutoFilledValue: null,
+          noteDraftSkippedManual: true,
+          noteDraftManualAppended: false,
+          noteDraftRolledBackOnSwitch: false,
+        },
+      }),
+    });
+    expect(skippedRecord.draftOutcomes.noteDraft.status).toBe('skipped_manual_exists');
+
+    const manualAppendedRecord = buildAiComparisonLogRecord({
+      id: 'g-mapp',
+      recordedAt: 6,
+      mealId: 'gm-6',
+      finalReview: {
+        source: 'camera',
+        mealName: '手入力料理',
+        cuisineType: '和食',
+        notes: '既存メモ\n\n主菜はサバの味噌煮、副菜にほうれん草のおひたし',
+        isHomemade: true,
+      },
+      snapshot: makeGeminiSnapshot({
+        draftTracking: {
+          mealNameAutoFilledValue: null,
+          mealNameSkippedManual: true,
+          selectedMealNameRank: null,
+          cuisineAutoFilledValue: '和食',
+          cuisineSkippedManual: false,
+          noteDraftAutoFilledValue: '主菜はサバの味噌煮、副菜にほうれん草のおひたし',
+          noteDraftSkippedManual: false,
+          noteDraftManualAppended: true,
+          noteDraftRolledBackOnSwitch: false,
+        },
+      }),
+    });
+    expect(manualAppendedRecord.draftOutcomes.noteDraft.status).toBe('manual_appended_after_skip');
+
+    const rolledBackRecord = buildAiComparisonLogRecord({
+      id: 'g-rb',
+      recordedAt: 7,
+      mealId: 'gm-7',
+      finalReview: {
+        source: 'camera',
+        mealName: '焼き魚',
+        cuisineType: '和食',
+        notes: '',
+        isHomemade: true,
+      },
+      snapshot: makeGeminiSnapshot({
+        selection: {
+          kind: 'adopted',
+          modelId: 'cooking_method_9class',
+          selectedMealNameRank: 1,
+        },
+        draftTracking: {
+          mealNameAutoFilledValue: '焼き魚',
+          mealNameSkippedManual: false,
+          selectedMealNameRank: 1,
+          cuisineAutoFilledValue: '和食',
+          cuisineSkippedManual: false,
+          noteDraftAutoFilledValue: '主菜はサバの味噌煮、副菜にほうれん草のおひたし',
+          noteDraftSkippedManual: false,
+          noteDraftManualAppended: false,
+          noteDraftRolledBackOnSwitch: true,
+        },
+      }),
+    });
+    expect(rolledBackRecord.draftOutcomes.noteDraft.status).toBe('rolled_back_on_switch');
+
+    const errorGeminiRecord = buildAiComparisonLogRecord({
+      id: 'g-err',
+      recordedAt: 8,
+      mealId: 'gm-8',
+      finalReview: {
+        source: 'camera',
+        mealName: '焼き魚',
+        cuisineType: '和食',
+        notes: '',
+        isHomemade: true,
+      },
+      snapshot: {
+        ...createSnapshot(),
+        predictions: {
+          ...createPredictions(),
+          gemini_flash_lite: {
+            modelId: 'gemini_flash_lite',
+            modelVersion: 'gemini-3.5-flash-lite',
+            status: 'error',
+            latencyMs: 500,
+            errorCode: 'E_GEMINI_AUTH',
+            errorMessage: 'API key AIzaSySecretShouldNeverBeLogged rejected',
+            topRawLabels: null,
+            derivedScene: null,
+            suggestions: {
+              source: 'gemini-flash-lite',
+              mealNames: [],
+              cuisineTypes: [],
+              noteDraft: null,
+            },
+          },
+        },
+      },
+    });
+    expect(errorGeminiRecord.predictions.gemini_flash_lite).toEqual({
+      modelVersion: 'gemini-3.5-flash-lite',
+      status: 'error',
+      latencyMs: 500,
+      errorCode: 'E_GEMINI_AUTH',
+      topRawLabels: null,
+      suggestedMealNames: [],
+      suggestedCuisineType: null,
+      suggestedNoteDraft: null,
+    });
+    expect(JSON.stringify(errorGeminiRecord)).not.toContain('AIzaSySecretShouldNeverBeLogged');
   });
 });

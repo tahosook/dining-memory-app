@@ -10,10 +10,10 @@ import {
   type AiComparisonLogRecord,
   type AiComparisonRecordOrigin,
   type AiComparisonSelectionOutcome,
+  type ComparisonSnapshotInput,
 } from '../../domain/ai/aiComparisonOutcome';
 import { ensureTrailingSlash } from '../../domain/backup';
 import type { CaptureReviewState } from '../../hooks/cameraCapture/captureReviewState';
-import type { MultiModelComparisonSnapshot } from '../../hooks/cameraCapture/useMultiModelCaptureAssist';
 import { sanitizeLogObject } from '../../utils/logSanitizer';
 
 const AI_COMPARISON_DB_NAME = 'DiningMemoryAiComparison.db';
@@ -66,14 +66,14 @@ export interface RecordBestEffortComparisonLogParams {
     CaptureReviewState,
     'source' | 'mealName' | 'cuisineType' | 'notes' | 'isHomemade'
   >;
-  snapshot: MultiModelComparisonSnapshot;
+  snapshot: ComparisonSnapshotInput;
   recordedAt?: number;
 }
 
 export interface UpsertEditComparisonLogParams {
   mealId: string;
   finalReview: Pick<CaptureReviewState, 'mealName' | 'cuisineType' | 'notes' | 'isHomemade'>;
-  snapshot: MultiModelComparisonSnapshot;
+  snapshot: ComparisonSnapshotInput;
   editedAt?: number;
 }
 

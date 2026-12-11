@@ -19,13 +19,21 @@ def make_record(
     adopted_model_id: str | None = "cooking_method_9class",
     meal_name_status: str = "kept_top1",
     meal_name_final: str = "焼き魚",
+    meal_name_autofilled: str | None = None,
     meal_name_similarity: float | None = 1.0,
     cuisine_status: str = "kept_as_is",
+    cuisine_final: str | None = "和食",
     note_draft_status: str = "not_applicable",
     note_draft_similarity: float | None = None,
     selection_changes: int = 1,
     latencies: dict[str, int | None] | None = None,
     statuses: dict[str, str] | None = None,
+    include_gemini: bool = False,
+    gemini_suggestions: list[str] | None = None,
+    gemini_cuisine: str | None = "和食",
+    gemini_latency: int | None = 520,
+    gemini_status: str = "success",
+    local_suggestions: dict[str, list[str]] | None = None,
 ) -> dict:
     model_latencies = latencies or {
         "cooking_method_9class": 42,
@@ -37,28 +45,43 @@ def make_record(
         "universal_dining_23class": "success",
         "personal_dual_dish": "success",
     }
+    predictions: dict[str, dict] = {
+        model_id: {
+            "modelVersion": "v2.0.0",
+            "status": model_statuses[model_id],
+            "latencyMs": model_latencies[model_id],
+            "topRawLabels": None,
+            "suggestedMealNames": (
+                local_suggestions[model_id]
+                if local_suggestions and model_id in local_suggestions
+                else ([meal_name_final] if model_statuses[model_id] == "success" else [])
+            ),
+            "suggestedCuisineType": "和食" if model_statuses[model_id] == "success" else None,
+            "suggestedNoteDraft": None,
+        }
+        for model_id in analyzer.LOCAL_MODEL_IDS
+    }
+    if include_gemini:
+        predictions[analyzer.GEMINI_MODEL_ID] = {
+            "modelVersion": "gemini-3.5-flash-lite",
+            "status": gemini_status,
+            "latencyMs": gemini_latency,
+            "topRawLabels": None,
+            "suggestedMealNames": (
+                gemini_suggestions
+                if gemini_suggestions is not None
+                else ([meal_name_final] if gemini_status == "success" else [])
+            ),
+            "suggestedCuisineType": gemini_cuisine if gemini_status == "success" else None,
+            "suggestedNoteDraft": "主菜メモ" if gemini_status == "success" else None,
+        }
     return {
         "schemaVersion": 1,
         "id": record_id,
         "recordedAt": 1733800000000,
         "mealId": f"meal-{record_id}",
         "captureSource": capture_source,
-        "predictions": {
-            model_id: {
-                "modelVersion": "v2.0.0",
-                "status": model_statuses[model_id],
-                "latencyMs": model_latencies[model_id],
-                "topRawLabels": None,
-                "suggestedMealNames": (
-                    [meal_name_final]
-                    if model_statuses[model_id] == "success"
-                    else []
-                ),
-                "suggestedCuisineType": "和食" if model_statuses[model_id] == "success" else None,
-                "suggestedNoteDraft": None,
-            }
-            for model_id in analyzer.MODEL_IDS
-        },
+        "predictions": predictions,
         "selection": {
             "outcome": outcome,
             "adoptedModelId": adopted_model_id,
@@ -69,7 +92,11 @@ def make_record(
         "draftOutcomes": {
             "mealName": {
                 "status": meal_name_status,
-                "autoFilledValue": "焼き魚" if adopted_model_id else None,
+                "autoFilledValue": (
+                    meal_name_autofilled
+                    if meal_name_autofilled is not None
+                    else ("焼き魚" if adopted_model_id else None)
+                ),
                 "finalValue": meal_name_final,
                 "finalWasBlank": len(meal_name_final.strip()) == 0,
                 "similarity": meal_name_similarity,
@@ -77,7 +104,7 @@ def make_record(
             "cuisine": {
                 "status": cuisine_status,
                 "autoFilledValue": "和食" if adopted_model_id else None,
-                "finalValue": "和食",
+                "finalValue": cuisine_final,
             },
             "noteDraft": {
                 "status": note_draft_status,
@@ -88,7 +115,7 @@ def make_record(
                     "deleted",
                 ),
                 "wasRolledBackOnSwitch": note_draft_status == "rolled_back_on_switch",
-                "draftLength": 14 if adopted_model_id == "personal_dual_dish" else None,
+                "draftLength": 14 if adopted_model_id in ("personal_dual_dish", analyzer.GEMINI_MODEL_ID) else None,
                 "finalNotesLength": 14 if note_draft_status != "not_applicable" else 0,
                 "similarity": note_draft_similarity,
             },
@@ -464,6 +491,192 @@ class AnalyzeAiModelComparisonLogsTests(unittest.TestCase):
                 markdown = analyzer.format_markdown_report(report_all)
                 self.assertIn("mealId上書き統合数: 1", markdown)
                 self.assertIn("記録由来区分サマリー", markdown)
+
+    def test_mixed_3model_and_gemini_jsonl_validation_rates_ground_truth_and_gaps(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            mixed_path = Path(tmpdir) / "mixed.jsonl"
+
+            # 1. Legacy 3-model record without gemini_flash_lite
+            legacy_rec = make_record("rec-legacy", meal_name_final="焼き魚")
+
+            # 2. Gemini-enabled record where Gemini won and local missed
+            gemini_win = make_record(
+                "rec-gem-win",
+                outcome="adopted_gemini_flash_lite",
+                adopted_model_id="gemini_flash_lite",
+                meal_name_status="kept_top1",
+                meal_name_final="サバの味噌煮定食",
+                meal_name_autofilled="サバの味噌煮定食",
+                note_draft_status="kept_as_is",
+                note_draft_similarity=1.0,
+                include_gemini=True,
+                gemini_suggestions=["サバの味噌煮定食", "鯖味噌"],
+                gemini_cuisine="和食",
+                local_suggestions={
+                    "cooking_method_9class": ["煮物"],
+                    "universal_dining_23class": ["定食"],
+                    "personal_dual_dish": ["焼き鮭"],
+                },
+            )
+
+            # 3. Gemini-enabled record where Gemini was adopted but user edited final dish name
+            gemini_edited = make_record(
+                "rec-gem-edit",
+                outcome="adopted_gemini_flash_lite",
+                adopted_model_id="gemini_flash_lite",
+                meal_name_status="edited",
+                meal_name_final="特製担々麺",
+                meal_name_autofilled="ラーメン",
+                meal_name_similarity=0.2,
+                cuisine_status="edited",
+                cuisine_final="中華",
+                note_draft_status="edited_modified",
+                note_draft_similarity=0.3,
+                include_gemini=True,
+                gemini_suggestions=["ラーメン", "担々麺"],
+                gemini_cuisine="中華",
+                local_suggestions={
+                    "cooking_method_9class": ["麺類"],
+                    "universal_dining_23class": ["麺類"],
+                    "personal_dual_dish": ["ラーメン"],
+                },
+            )
+
+            # 4. Gemini-enabled record where Gemini failed (offline) and local won
+            gemini_offline = make_record(
+                "rec-gem-off",
+                outcome="adopted_cooking_method_9class",
+                adopted_model_id="cooking_method_9class",
+                meal_name_status="kept_top1",
+                meal_name_final="唐揚げ",
+                include_gemini=True,
+                gemini_status="error",
+                gemini_suggestions=[],
+                gemini_latency=15,
+            )
+
+            # 5. Malformed: outcome is adopted_gemini_flash_lite but predictions.gemini_flash_lite is missing
+            bad_missing_gemini = make_record(
+                "rec-bad-missing-gem",
+                outcome="adopted_gemini_flash_lite",
+                adopted_model_id="gemini_flash_lite",
+                include_gemini=False,
+            )
+
+            # 6. Malformed: predictions.gemini_flash_lite is invalid (not a dict)
+            bad_gemini_entry = make_record("rec-bad-gem-entry", include_gemini=True)
+            bad_gemini_entry["predictions"]["gemini_flash_lite"] = "corrupted"
+
+            mixed_path.write_text(
+                "\n".join(
+                    [
+                        json.dumps(legacy_rec, ensure_ascii=False),
+                        json.dumps(gemini_win, ensure_ascii=False),
+                        json.dumps(gemini_edited, ensure_ascii=False),
+                        json.dumps(gemini_offline, ensure_ascii=False),
+                        json.dumps(bad_missing_gemini, ensure_ascii=False),
+                        json.dumps(bad_gemini_entry, ensure_ascii=False),
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+
+            records, ingest = analyzer.load_jsonl_records([mixed_path])
+            self.assertEqual(len(records), 4)
+            self.assertEqual(ingest["malformed_lines"], 2)
+
+            report = analyzer.analyze_records(records, ingest)
+            self.assertEqual(report["total_records"], 4)
+
+            gem = report["per_model"]["gemini_flash_lite"]
+            self.assertEqual(gem["present_count"], 3)
+            self.assertAlmostEqual(gem["present_rate"], 0.75)
+            self.assertEqual(gem["adopted_count"], 2)
+            # 2 / 4 total records = 0.50; 2 / 3 Gemini-present sessions = 0.6667
+            self.assertAlmostEqual(gem["adopted_rate"], 0.5)
+            self.assertAlmostEqual(gem["adopted_rate_among_present"], 0.6667, places=4)
+            self.assertAlmostEqual(gem["success_rate"], 0.6667, places=4)
+            self.assertEqual(gem["status_counts"]["error"], 1)
+
+            gt = gem["final_ground_truth_agreement"]
+            self.assertEqual(gt["meal_name_evaluated_count"], 2)
+            self.assertEqual(gt["meal_name_top1_match_count"], 1)
+            self.assertAlmostEqual(gt["meal_name_top1_match_rate"], 0.5, places=4)
+            self.assertEqual(gt["cuisine_evaluated_count"], 2)
+            self.assertEqual(gt["cuisine_match_count"], 2)
+            self.assertAlmostEqual(gt["cuisine_match_rate"], 1.0, places=4)
+
+            self.assertEqual(
+                report["gemini_preferred_over_local_meal_names"],
+                [{"value": "サバの味噌煮定食", "count": 1}],
+            )
+            self.assertEqual(
+                report["gemini_adopted_but_user_edited_meal_names"],
+                [{"geminiSuggested": "ラーメン", "finalValue": "特製担々麺", "count": 1}],
+            )
+
+            markdown = analyzer.format_markdown_report(report)
+            self.assertIn("`gemini_flash_lite`", markdown)
+            self.assertIn("## 7. ローカルモデル改善向けギャップ（Gemini比較）", markdown)
+            self.assertIn("サバの味噌煮定食", markdown)
+            self.assertIn("`ラーメン` → `特製担々麺`", markdown)
+
+    def test_ground_truth_agreement_excludes_empty_and_non_success_predictions(self) -> None:
+        rec_success_both = make_record(
+            "rec-gt-1",
+            meal_name_final="焼き鮭",
+            cuisine_final="和食",
+            include_gemini=True,
+            gemini_status="success",
+            gemini_suggestions=["焼き鮭"],
+            gemini_cuisine="和食",
+        )
+        rec_success_empty_suggestions = make_record(
+            "rec-gt-2",
+            meal_name_final="唐揚げ",
+            cuisine_final="和食",
+            include_gemini=True,
+            gemini_status="success",
+            gemini_suggestions=[],
+            gemini_cuisine=None,
+        )
+        rec_status_empty = make_record(
+            "rec-gt-3",
+            meal_name_final="オムライス",
+            cuisine_final="洋食",
+            include_gemini=True,
+            gemini_status="empty",
+            gemini_suggestions=[],
+            gemini_cuisine=None,
+        )
+        rec_status_error = make_record(
+            "rec-gt-4",
+            meal_name_final="カレー",
+            cuisine_final="洋食",
+            include_gemini=True,
+            gemini_status="error",
+            gemini_suggestions=["カレー"],
+            gemini_cuisine="洋食",
+        )
+
+        report = analyzer.analyze_records(
+            [rec_success_both, rec_success_empty_suggestions, rec_status_empty, rec_status_error],
+            {
+                "files_read": 1,
+                "non_empty_lines": 4,
+                "valid_records": 4,
+                "duplicate_ids_skipped": 0,
+                "malformed_lines": 0,
+            },
+        )
+        gt = report["per_model"]["gemini_flash_lite"]["final_ground_truth_agreement"]
+        self.assertEqual(gt["meal_name_evaluated_count"], 1)
+        self.assertEqual(gt["meal_name_top1_match_count"], 1)
+        self.assertAlmostEqual(gt["meal_name_top1_match_rate"], 1.0)
+        self.assertEqual(gt["cuisine_evaluated_count"], 1)
+        self.assertEqual(gt["cuisine_match_count"], 1)
+        self.assertAlmostEqual(gt["cuisine_match_rate"], 1.0)
 
 
 if __name__ == "__main__":
