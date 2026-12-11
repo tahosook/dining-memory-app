@@ -20,6 +20,7 @@ import {
   type MultiModelSelectionState,
 } from '../src/hooks/cameraCapture/useMultiModelCaptureAssist';
 import {
+  createEmptyGeminiPredictionEntry,
   createEmptyMultiModelPredictions,
   type MultiModelPredictionsMap,
 } from '../src/ai/mealInputAssist/multiModelMealAssistRunner';
@@ -913,6 +914,58 @@ describe('MealDetailScreen', () => {
     );
     expect(queryByTestId).toBeTruthy();
     warnSpy.mockRestore();
+  });
+
+  test('displays 4th Gemini row in edit modal and allows saving while Gemini is running with abortGemini called', async () => {
+    const abortGemini = jest.fn();
+    const predictions: MultiModelPredictionsMap = {
+      ...createEmptyMultiModelPredictions('success'),
+      gemini_flash_lite: createEmptyGeminiPredictionEntry('running'),
+    };
+    const snapshot = createMultiModelSnapshot({
+      predictions,
+      selection: {
+        kind: 'adopted',
+        modelId: 'cooking_method_9class',
+        selectedMealNameRank: 1,
+      },
+    });
+    (MealService.updateMeal as jest.Mock).mockResolvedValue(baseMeal);
+    (useMultiModelCaptureAssist as jest.Mock).mockReturnValue({
+      ...createAiAssistState({
+        hasRun: true,
+        isRunning: true,
+        predictions,
+        selection: {
+          kind: 'adopted',
+          modelId: 'cooking_method_9class',
+          selectedMealNameRank: 1,
+        },
+        comparisonSnapshot: snapshot,
+      }),
+      geminiEnabled: true,
+      abortGemini,
+    });
+
+    const { getByTestId, getByText } = render(<MealDetailScreen {...createProps()} />);
+    fireEvent.press(getByTestId('meal-detail-edit-button'));
+
+    expect(getByText('3モデル＋Geminiを比較・1つ選んで反映')).toBeTruthy();
+    expect(getByTestId('detail-edit-ai-badge-gemini_flash_lite').props.children).toBe('Gemini');
+    expect(getByTestId('detail-edit-save-button').props.accessibilityState).toEqual({
+      disabled: false,
+    });
+
+    fireEvent.press(getByTestId('detail-edit-save-button'));
+    await waitFor(() => {
+      expect(abortGemini).toHaveBeenCalledTimes(1);
+      expect(aiComparisonLogRepository.upsertEditComparisonLogBestEffort).toHaveBeenCalledWith(
+        expect.objectContaining({
+          mealId: 'meal-1',
+          snapshot,
+        })
+      );
+    });
   });
 
   test('hides AI input assist in the edit modal when the meal has no photo', () => {

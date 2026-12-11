@@ -2,8 +2,10 @@ import ImageResizer from '@bam.tech/react-native-image-resizer';
 import { deleteAsync } from 'expo-file-system/legacy';
 import { NativeModules, Platform } from 'react-native';
 import {
+  createEmptyGeminiPredictionEntry,
   getMultiModelBridgeAvailability,
   prewarmMultiModelMealInputAssist,
+  runGeminiComparisonCandidate,
   runMultiModelMealInputAssist,
 } from '../src/ai/mealInputAssist';
 
@@ -315,5 +317,71 @@ describe('multiModelMealAssistRunner', () => {
 
     await prewarmMultiModelMealInputAssist();
     expect(prewarmModels).toHaveBeenCalledWith(null);
+  });
+
+  test('runGeminiComparisonCandidate maps success and error outcomes into MultiModelPredictionEntry', async () => {
+    const successEntry = await runGeminiComparisonCandidate({
+      photoUri: 'file:///tmp/photo.jpg',
+      apiKey: 'AIzaSyFakeTestKey',
+      classifyFn: async () => ({
+        status: 'success',
+        modelVersion: 'gemini-3.5-flash-lite',
+        latencyMs: 312.44,
+        suggestions: {
+          source: 'gemini-flash-lite',
+          mealNames: [
+            {
+              value: 'カツカレー',
+              label: 'カツカレー',
+              confidence: 0.92,
+              source: 'gemini-flash-lite',
+            },
+          ],
+          cuisineTypes: [
+            {
+              value: '洋食',
+              label: '洋食',
+              confidence: 0.92,
+              source: 'gemini-flash-lite',
+            },
+          ],
+          noteDraft: {
+            value: 'サクサクのトンカツが乗ったカレー',
+            label: 'サクサクのトンカツが乗ったカレー',
+            confidence: 0.92,
+            source: 'gemini-flash-lite',
+          },
+        },
+      }),
+    });
+
+    expect(successEntry.modelId).toBe('gemini_flash_lite');
+    expect(successEntry.status).toBe('success');
+    expect(successEntry.latencyMs).toBe(312.4);
+    expect(successEntry.suggestions.mealNames[0]?.value).toBe('カツカレー');
+    expect(successEntry.suggestions.noteDraft?.value).toBe('サクサクのトンカツが乗ったカレー');
+
+    const errorEntry = await runGeminiComparisonCandidate({
+      photoUri: 'file:///tmp/photo.jpg',
+      apiKey: 'AIzaSyFakeTestKey',
+      classifyFn: async () => ({
+        status: 'error',
+        modelVersion: 'gemini-3.5-flash-lite',
+        latencyMs: 14.2,
+        errorCode: 'E_GEMINI_OFFLINE',
+        errorMessage: 'オフラインです',
+      }),
+    });
+    expect(errorEntry).toMatchObject({
+      modelId: 'gemini_flash_lite',
+      status: 'error',
+      errorCode: 'E_GEMINI_OFFLINE',
+    });
+
+    const idleEntry = createEmptyGeminiPredictionEntry('running');
+    expect(idleEntry).toMatchObject({
+      modelId: 'gemini_flash_lite',
+      status: 'running',
+    });
   });
 });

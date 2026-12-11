@@ -14,7 +14,10 @@ import {
   type MultiModelAssistUiProps,
   type MultiModelCaptureAssistHookLike,
 } from '../src/components/screens/camera/MultiModelAssistSection';
-import { createEmptyMultiModelPredictions } from '../src/ai/mealInputAssist';
+import {
+  createEmptyGeminiPredictionEntry,
+  createEmptyMultiModelPredictions,
+} from '../src/ai/mealInputAssist';
 import type { CaptureReviewState } from '../src/hooks/cameraCapture/useCameraCapture';
 
 jest.mock('react-native-safe-area-context', () => ({
@@ -437,5 +440,99 @@ describe('CameraView boundaries', () => {
     );
     fireEvent.press(deniedView.getByTestId('open-camera-settings-button'));
     expect(onOpenSettings).toHaveBeenCalledTimes(1);
+  });
+
+  test('renders optional 4th Gemini row with offline skip message and noteDraft support when Gemini prediction is present', () => {
+    const onAdoptModel = jest.fn();
+    const predictions = {
+      ...createEmptyMultiModelPredictions('success'),
+      gemini_flash_lite: {
+        ...createEmptyGeminiPredictionEntry('error'),
+        errorCode: 'E_GEMINI_OFFLINE',
+      },
+    };
+
+    const offlineView = render(
+      <CaptureReview
+        captureReview={createCaptureReview()}
+        savingCapture={false}
+        aiAssist={createMultiModelAssistUiProps({
+          geminiEnabled: true,
+          predictions,
+          onAdoptModel,
+        })}
+        onChange={jest.fn()}
+        onCancel={jest.fn()}
+        onSave={jest.fn().mockResolvedValue(undefined)}
+      />
+    );
+
+    expect(offlineView.getByText('3モデル＋Gemini並行解析・1つ選んで反映')).toBeTruthy();
+    expect(offlineView.getByTestId('multi-model-badge-gemini_flash_lite').props.children).toBe(
+      'Gemini'
+    );
+    expect(offlineView.getByTestId('multi-model-summary-gemini_flash_lite').props.children).toBe(
+      'オフラインのためスキップ'
+    );
+
+    const successPredictions = {
+      ...createEmptyMultiModelPredictions('success'),
+      gemini_flash_lite: {
+        ...createEmptyGeminiPredictionEntry('success'),
+        suggestions: {
+          source: 'gemini-flash-lite',
+          mealNames: [
+            {
+              value: 'カツカレー',
+              label: 'カツカレー',
+              confidence: 0.92,
+              source: 'gemini-flash-lite',
+            },
+          ],
+          cuisineTypes: [
+            {
+              value: '洋食' as const,
+              label: '洋食',
+              confidence: 0.92,
+              source: 'gemini-flash-lite',
+            },
+          ],
+          noteDraft: {
+            value: 'とんかつが乗ったカレーライス',
+            label: 'とんかつが乗ったカレーライス',
+            confidence: 0.92,
+            source: 'gemini-flash-lite',
+          },
+        },
+      },
+    };
+
+    const successView = render(
+      <MultiModelAssistSection
+        {...createMultiModelAssistUiProps({
+          geminiEnabled: true,
+          variant: 'light',
+          mode: 'manual',
+          hasRun: true,
+          testIDPrefix: 'detail-edit-ai',
+          predictions: successPredictions,
+          selection: {
+            kind: 'adopted',
+            modelId: 'gemini_flash_lite',
+            selectedMealNameRank: 1,
+          },
+          onAdoptModel,
+        })}
+      />
+    );
+
+    expect(successView.getByText('3モデル＋Geminiを比較・1つ選んで反映')).toBeTruthy();
+    expect(successView.getByTestId('detail-edit-ai-adopted-label').props.children).toEqual([
+      '採用中: ',
+      'Gemini（Flash-Lite・クラウド）',
+    ]);
+    expect(successView.getByTestId('detail-edit-ai-notedraft-autofilled-hint')).toBeTruthy();
+    fireEvent.press(successView.getByTestId('detail-edit-ai-row-gemini_flash_lite'));
+    expect(onAdoptModel).toHaveBeenCalledWith('gemini_flash_lite');
   });
 });

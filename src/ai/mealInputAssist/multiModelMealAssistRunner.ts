@@ -1,10 +1,20 @@
 import { Platform } from 'react-native';
 import {
+  GEMINI_COMPARISON_MODEL_ID,
+  type ComparisonModelId,
+} from '../../domain/ai/comparisonModelIds';
+import {
   MEDIAPIPE_CLASSIFIER_MODEL_IDS,
   PERSONAL_DUAL_DISH_SUBMODEL_IDS,
   type MediaPipeClassifierModelId,
 } from '../../domain/ai/mediapipeModelIds';
 import { sanitizeLogObject } from '../../utils/logSanitizer';
+import { GEMINI_FLASH_LITE_MODEL_ID } from './geminiConfig';
+import {
+  classifyWithGeminiFlashLite,
+  type GeminiFlashLiteClassifyInput,
+  type GeminiFlashLiteOutcome,
+} from './geminiFlashLiteProvider';
 import {
   extractMultiModelPredictionInsights,
   normalizeMediaPipeStaticImageResult,
@@ -28,7 +38,7 @@ import {
 export type MultiModelSlotStatus = 'idle' | 'running' | 'success' | 'not_installed' | 'error';
 
 export interface MultiModelPredictionEntry {
-  modelId: MediaPipeClassifierModelId;
+  modelId: ComparisonModelId;
   modelVersion: string;
   status: MultiModelSlotStatus;
   latencyMs: number | null;
@@ -42,7 +52,21 @@ export interface MultiModelPredictionEntry {
 export type MultiModelPredictionsMap = Record<
   MediaPipeClassifierModelId,
   MultiModelPredictionEntry
->;
+> & {
+  gemini_flash_lite?: MultiModelPredictionEntry;
+};
+
+export interface GeminiComparisonRunnerInput {
+  photoUri: string;
+  apiKey: string;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  classifyFn?: (input: GeminiFlashLiteClassifyInput) => Promise<GeminiFlashLiteOutcome>;
+}
+
+export type GeminiComparisonRunner = (
+  input: GeminiComparisonRunnerInput
+) => Promise<MultiModelPredictionEntry>;
 
 export interface MultiModelRunOptions {
   capturedAtMs?: number | null;
@@ -92,13 +116,17 @@ function roundLatencyMs(value: number): number {
 }
 
 function createPredictionEntry(
-  modelId: MediaPipeClassifierModelId,
+  modelId: ComparisonModelId,
   status: MultiModelSlotStatus = 'idle',
-  overrides: Partial<Omit<MultiModelPredictionEntry, 'modelId' | 'modelVersion' | 'status'>> = {}
+  overrides: Partial<Omit<MultiModelPredictionEntry, 'modelId' | 'status'>> = {}
 ): MultiModelPredictionEntry {
+  const modelVersion =
+    modelId === GEMINI_COMPARISON_MODEL_ID
+      ? GEMINI_FLASH_LITE_MODEL_ID
+      : MEDIAPIPE_CLASSIFIER_MODELS[modelId].version;
   return {
     modelId,
-    modelVersion: MEDIAPIPE_CLASSIFIER_MODELS[modelId].version,
+    modelVersion,
     status,
     latencyMs: null,
     errorCode: null,
@@ -108,6 +136,44 @@ function createPredictionEntry(
     derivedScene: null,
     ...overrides,
   };
+}
+
+/** Creates an initial Gemini Flash-Lite slot entry for 4-candidate comparison sessions. */
+export function createEmptyGeminiPredictionEntry(
+  status: MultiModelSlotStatus = 'idle'
+): MultiModelPredictionEntry {
+  return createPredictionEntry(GEMINI_COMPARISON_MODEL_ID, status);
+}
+
+/** Executes Gemini Flash-Lite independently and normalizes the outcome into a comparison entry. */
+export async function runGeminiComparisonCandidate({
+  photoUri,
+  apiKey,
+  signal,
+  timeoutMs,
+  classifyFn = classifyWithGeminiFlashLite,
+}: GeminiComparisonRunnerInput): Promise<MultiModelPredictionEntry> {
+  const outcome = await classifyFn({
+    photoUri,
+    apiKey,
+    signal,
+    ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+  });
+
+  if (outcome.status === 'success') {
+    return createPredictionEntry(GEMINI_COMPARISON_MODEL_ID, 'success', {
+      modelVersion: outcome.modelVersion,
+      latencyMs: roundLatencyMs(outcome.latencyMs),
+      suggestions: outcome.suggestions,
+    });
+  }
+
+  return createPredictionEntry(GEMINI_COMPARISON_MODEL_ID, 'error', {
+    modelVersion: outcome.modelVersion,
+    latencyMs: roundLatencyMs(outcome.latencyMs),
+    errorCode: outcome.errorCode,
+    errorMessage: outcome.errorMessage,
+  });
 }
 
 export function createEmptyMultiModelPredictions(
