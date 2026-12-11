@@ -112,11 +112,11 @@
 
 ## 4. テスト対応表 (`scripts/tests/`)
 
-`scripts/tests/` 配下に実在する **全 29 テストスイート（全 339 件のテストケース）** の一覧です。
+`scripts/tests/` 配下に実在する **全 29 テストスイート（全 340 件のテストケース）** の一覧です。
 
 | テストスクリプト名 | テスト件数 | テスト対象スクリプト / モジュール | 主な検証内容 |
 |---|:---:|---|---|
-| `test_analyze_ai_model_comparison_logs.py` | 7 | `analyze_ai_model_comparison_logs.py` | JSONL 読み込み・`schemaVersion == 1` 必須検証・3モデル/Gemini混在・`mealId` 上書き統合・由来区分 (`--origin`) 集計・不正行スキップ、モデル別採用率（全件比/実行内比）/最終確定値一致率/改善ギャップ/遅延/下書き残存率、空データ安全性 |
+| `test_analyze_ai_model_comparison_logs.py` | 8 | `analyze_ai_model_comparison_logs.py` | JSONL 読み込み・`schemaVersion == 1` 必須検証・3モデル/Gemini混在・`mealId` 上書き統合・由来区分 (`--origin`) 集計・不正行スキップ、モデル別採用率（全件比/実行内比）/最終確定値一致率/改善ギャップ/遅延/下書き残存率、空データ安全性 |
 | `test_publish_mediapipe_model.py` | 11 | `publish_mediapipe_model.py` | モデルバイナリ妥当性検査、4ファイル一括 SHA-256 更新ロジック、部分更新安全性 |
 | `test_promotion_gate_v2.py` | 33 | `run-autonomous-model-improvement.sh` | 二段階昇格判定、Golden Set v2 フェイルクローズ検証、メトリクス完全性、鮮度保証、ディレクトリ整合性 |
 | `test_verify_golden_dataset_v2.py` | 22 | `verify-golden-dataset-v2.py` | Golden Set v2 のマニフェスト整合性、画像破損、SHA256、学習漏洩検知 |

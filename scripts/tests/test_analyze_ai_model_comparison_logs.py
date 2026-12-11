@@ -600,11 +600,12 @@ class AnalyzeAiModelComparisonLogsTests(unittest.TestCase):
             self.assertEqual(gem["status_counts"]["error"], 1)
 
             gt = gem["final_ground_truth_agreement"]
-            self.assertEqual(gt["meal_name_evaluated_count"], 3)
+            self.assertEqual(gt["meal_name_evaluated_count"], 2)
             self.assertEqual(gt["meal_name_top1_match_count"], 1)
-            self.assertAlmostEqual(gt["meal_name_top1_match_rate"], 0.3333, places=4)
-            self.assertEqual(gt["cuisine_evaluated_count"], 3)
+            self.assertAlmostEqual(gt["meal_name_top1_match_rate"], 0.5, places=4)
+            self.assertEqual(gt["cuisine_evaluated_count"], 2)
             self.assertEqual(gt["cuisine_match_count"], 2)
+            self.assertAlmostEqual(gt["cuisine_match_rate"], 1.0, places=4)
 
             self.assertEqual(
                 report["gemini_preferred_over_local_meal_names"],
@@ -620,6 +621,62 @@ class AnalyzeAiModelComparisonLogsTests(unittest.TestCase):
             self.assertIn("## 7. ローカルモデル改善向けギャップ（Gemini比較）", markdown)
             self.assertIn("サバの味噌煮定食", markdown)
             self.assertIn("`ラーメン` → `特製担々麺`", markdown)
+
+    def test_ground_truth_agreement_excludes_empty_and_non_success_predictions(self) -> None:
+        rec_success_both = make_record(
+            "rec-gt-1",
+            meal_name_final="焼き鮭",
+            cuisine_final="和食",
+            include_gemini=True,
+            gemini_status="success",
+            gemini_suggestions=["焼き鮭"],
+            gemini_cuisine="和食",
+        )
+        rec_success_empty_suggestions = make_record(
+            "rec-gt-2",
+            meal_name_final="唐揚げ",
+            cuisine_final="和食",
+            include_gemini=True,
+            gemini_status="success",
+            gemini_suggestions=[],
+            gemini_cuisine=None,
+        )
+        rec_status_empty = make_record(
+            "rec-gt-3",
+            meal_name_final="オムライス",
+            cuisine_final="洋食",
+            include_gemini=True,
+            gemini_status="empty",
+            gemini_suggestions=[],
+            gemini_cuisine=None,
+        )
+        rec_status_error = make_record(
+            "rec-gt-4",
+            meal_name_final="カレー",
+            cuisine_final="洋食",
+            include_gemini=True,
+            gemini_status="error",
+            gemini_suggestions=["カレー"],
+            gemini_cuisine="洋食",
+        )
+
+        report = analyzer.analyze_records(
+            [rec_success_both, rec_success_empty_suggestions, rec_status_empty, rec_status_error],
+            {
+                "files_read": 1,
+                "non_empty_lines": 4,
+                "valid_records": 4,
+                "duplicate_ids_skipped": 0,
+                "malformed_lines": 0,
+            },
+        )
+        gt = report["per_model"]["gemini_flash_lite"]["final_ground_truth_agreement"]
+        self.assertEqual(gt["meal_name_evaluated_count"], 1)
+        self.assertEqual(gt["meal_name_top1_match_count"], 1)
+        self.assertAlmostEqual(gt["meal_name_top1_match_rate"], 1.0)
+        self.assertEqual(gt["cuisine_evaluated_count"], 1)
+        self.assertEqual(gt["cuisine_match_count"], 1)
+        self.assertAlmostEqual(gt["cuisine_match_rate"], 1.0)
 
 
 if __name__ == "__main__":

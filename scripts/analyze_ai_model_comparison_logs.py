@@ -456,11 +456,12 @@ def analyze_records(
             )
             normalized_cf = [name.casefold() for name in normalized_names]
 
-            if model_id in LOCAL_MODEL_IDS:
-                local_suggested_cf.update(normalized_cf)
-            elif model_id == GEMINI_MODEL_ID:
-                gemini_suggested_cf.update(normalized_cf)
-                gemini_top1 = normalized_names[0] if normalized_names else ""
+            if status_key == "success":
+                if model_id in LOCAL_MODEL_IDS:
+                    local_suggested_cf.update(normalized_cf)
+                elif model_id == GEMINI_MODEL_ID:
+                    gemini_suggested_cf.update(normalized_cf)
+                    gemini_top1 = normalized_names[0] if normalized_names else ""
 
             has_any_suggestion = bool(
                 len(normalized_names) > 0
@@ -473,20 +474,22 @@ def analyze_records(
             if isinstance(latency, (int, float)) and not math.isnan(float(latency)):
                 model_latencies[model_id].append(float(latency))
 
-            if final_meal_cf:
+            if final_meal_cf and status_key == "success" and normalized_cf:
                 model_final_name_eval_counts[model_id] += 1
-                if normalized_cf and normalized_cf[0] == final_meal_cf:
+                if normalized_cf[0] == final_meal_cf:
                     model_final_name_top1_matches[model_id] += 1
                 if final_meal_cf in normalized_cf:
                     model_final_name_top3_matches[model_id] += 1
 
-            if trimmed_final_cuisine:
+            suggested_cuisine = entry.get("suggestedCuisineType")
+            suggested_cuisine_str = (
+                suggested_cuisine.strip()
+                if isinstance(suggested_cuisine, str) and suggested_cuisine.strip()
+                else ""
+            )
+            if trimmed_final_cuisine and status_key == "success" and suggested_cuisine_str:
                 model_final_cuisine_eval_counts[model_id] += 1
-                suggested_cuisine = entry.get("suggestedCuisineType")
-                if (
-                    isinstance(suggested_cuisine, str)
-                    and suggested_cuisine.strip() == trimmed_final_cuisine
-                ):
+                if suggested_cuisine_str == trimmed_final_cuisine:
                     model_final_cuisine_matches[model_id] += 1
 
         mn_status = meal_name.get("status")
