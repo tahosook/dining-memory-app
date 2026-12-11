@@ -454,5 +454,65 @@ describe('aiComparisonOutcome', () => {
     expect(implicitNone.selection.outcome).toBe('implicit_none');
     expect(implicitNone.draftOutcomes.mealName.status).toBe('manual_only');
     expect(implicitNone.draftOutcomes.cuisine.status).toBe('manual_only');
+    expect(implicitNone.recordOrigin).toBe('capture_only');
+    expect(implicitNone.editedAfterCapture).toBe(false);
+    expect(implicitNone.editedAt).toBeNull();
+    expect(implicitNone.editCount).toBe(0);
+    expect(implicitNone.initialSelectionOutcome).toBeNull();
+  });
+
+  test('supports edit overwrite provenance and edit-only provenance without leaking raw text', () => {
+    const overwritten = buildAiComparisonLogRecord({
+      id: 'edit-log-1',
+      recordedAt: 1733800000000,
+      mealId: 'meal-200',
+      finalReview: {
+        source: 'camera',
+        mealName: '焼き鮭',
+        cuisineType: '和食',
+        notes: '非公開メモ /private/var/test.jpg',
+        isHomemade: true,
+      },
+      snapshot: createSnapshot(),
+      recordOrigin: 'capture_overwritten_by_edit',
+      editedAfterCapture: true,
+      editedAt: 1733800500000,
+      editCount: 2,
+      initialSelectionOutcome: 'explicit_none',
+    });
+
+    expect(overwritten.recordOrigin).toBe('capture_overwritten_by_edit');
+    expect(overwritten.editedAfterCapture).toBe(true);
+    expect(overwritten.editedAt).toBe(1733800500000);
+    expect(overwritten.editCount).toBe(2);
+    expect(overwritten.initialSelectionOutcome).toBe('explicit_none');
+    expect(overwritten.captureSource).toBe('camera');
+
+    const editOnly = buildAiComparisonLogRecord({
+      id: 'edit-log-2',
+      recordedAt: 1733800600000,
+      mealId: 'meal-legacy-1',
+      finalReview: {
+        source: 'edit',
+        mealName: '焼き魚',
+        cuisineType: '和食',
+        notes: '',
+        isHomemade: false,
+      },
+      snapshot: createSnapshot(),
+      recordOrigin: 'edit_only_no_capture_log',
+      editedAfterCapture: true,
+      editedAt: 1733800600000,
+      editCount: 1,
+      initialSelectionOutcome: null,
+    });
+
+    expect(editOnly.captureSource).toBe('edit');
+    expect(editOnly.recordOrigin).toBe('edit_only_no_capture_log');
+    expect(editOnly.initialSelectionOutcome).toBeNull();
+    const serialized = JSON.stringify(overwritten);
+    expect(serialized).not.toContain('非公開メモ');
+    expect(serialized).not.toContain('/private/var/test.jpg');
+    expect(Buffer.byteLength(serialized, 'utf8')).toBeLessThan(2500);
   });
 });

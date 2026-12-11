@@ -17,6 +17,11 @@ import type { MultiModelComparisonSnapshot } from '../../hooks/cameraCapture/use
 
 export const AI_COMPARISON_LOG_SCHEMA_VERSION = 1;
 
+export type AiComparisonCaptureSource = CaptureReviewSource | 'edit';
+
+export type AiComparisonRecordOrigin =
+  'capture_only' | 'capture_overwritten_by_edit' | 'edit_only_no_capture_log';
+
 export type AiComparisonSelectionOutcome =
   | 'adopted_cooking_method_9class'
   | 'adopted_universal_dining_23class'
@@ -86,7 +91,12 @@ export interface AiComparisonLogRecord {
   id: string;
   recordedAt: number;
   mealId: string;
-  captureSource: CaptureReviewSource;
+  captureSource: AiComparisonCaptureSource;
+  recordOrigin: AiComparisonRecordOrigin;
+  editedAfterCapture: boolean;
+  editedAt: number | null;
+  editCount: number;
+  initialSelectionOutcome: AiComparisonSelectionOutcome | null;
   predictions: Record<MediaPipeClassifierModelId, SerializedModelPrediction>;
   selection: {
     outcome: AiComparisonSelectionOutcome;
@@ -110,11 +120,19 @@ export interface BuildAiComparisonLogInput {
   id: string;
   recordedAt: number;
   mealId: string;
-  finalReview: Pick<
-    CaptureReviewState,
-    'source' | 'mealName' | 'cuisineType' | 'notes' | 'isHomemade'
-  >;
+  finalReview: {
+    source: AiComparisonCaptureSource;
+    mealName: string;
+    cuisineType: CaptureReviewState['cuisineType'];
+    notes: string;
+    isHomemade: boolean;
+  };
   snapshot: MultiModelComparisonSnapshot;
+  recordOrigin?: AiComparisonRecordOrigin;
+  editedAfterCapture?: boolean;
+  editedAt?: number | null;
+  editCount?: number;
+  initialSelectionOutcome?: AiComparisonSelectionOutcome | null;
 }
 
 /**
@@ -434,6 +452,11 @@ export function buildAiComparisonLogRecord(
     recordedAt,
     mealId,
     captureSource: finalReview.source,
+    recordOrigin: input.recordOrigin ?? 'capture_only',
+    editedAfterCapture: input.editedAfterCapture ?? false,
+    editedAt: input.editedAt ?? null,
+    editCount: input.editCount ?? 0,
+    initialSelectionOutcome: input.initialSelectionOutcome ?? null,
     predictions: serializePredictions(snapshot.predictions),
     selection: {
       outcome: selectionOutcome,

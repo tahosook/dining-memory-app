@@ -18,6 +18,16 @@ from typing import Any
 
 SUPPORTED_SCHEMA_VERSION = 1
 
+CAPTURE_SOURCES = ("camera", "library", "edit")
+
+RECORD_ORIGINS = (
+    "capture_only",
+    "capture_overwritten_by_edit",
+    "edit_only_no_capture_log",
+)
+
+ORIGIN_FILTERS = ("all", "capture", "overwritten", "edit_only")
+
 MODEL_IDS = (
     "cooking_method_9class",
     "universal_dining_23class",
@@ -118,8 +128,35 @@ def is_valid_comparison_record(record: Any) -> bool:
         return False
     if not _is_non_empty_str(record.get("mealId")):
         return False
-    if not _is_non_empty_str(record.get("captureSource")):
+    capture_source = record.get("captureSource")
+    if not isinstance(capture_source, str) or capture_source not in CAPTURE_SOURCES:
         return False
+
+    if "recordOrigin" in record:
+        record_origin = record.get("recordOrigin")
+        if not isinstance(record_origin, str) or record_origin not in RECORD_ORIGINS:
+            return False
+    if "editedAfterCapture" in record:
+        if not isinstance(record.get("editedAfterCapture"), bool):
+            return False
+    if "editedAt" in record:
+        edited_at = record.get("editedAt")
+        if edited_at is not None and not _is_valid_number(edited_at):
+            return False
+    if "editCount" in record:
+        edit_count = record.get("editCount")
+        if (
+            not isinstance(edit_count, int)
+            or isinstance(edit_count, bool)
+            or edit_count < 0
+        ):
+            return False
+    if "initialSelectionOutcome" in record:
+        init_outcome = record.get("initialSelectionOutcome")
+        if init_outcome is not None and (
+            not isinstance(init_outcome, str) or init_outcome not in SELECTION_OUTCOMES
+        ):
+            return False
 
     predictions = record.get("predictions")
     if not isinstance(predictions, dict):
@@ -170,15 +207,61 @@ def is_valid_comparison_record(record: Any) -> bool:
     return True
 
 
+def get_record_origin(record: dict[str, Any]) -> str:
+    """Resolve record origin with backward compatibility for legacy v1 logs."""
+    record_origin = record.get("recordOrigin")
+    if isinstance(record_origin, str) and record_origin in RECORD_ORIGINS:
+        return record_origin
+    if record.get("captureSource") == "edit":
+        return "edit_only_no_capture_log"
+    if record.get("editedAfterCapture") is True:
+        return "capture_overwritten_by_edit"
+    return "capture_only"
+
+
+def _record_freshness_key(record: dict[str, Any]) -> tuple[float, int, int]:
+    edited_at = record.get("editedAt")
+    recorded_at = record.get("recordedAt")
+    effective_ts = float(edited_at) if _is_valid_number(edited_at) else float(recorded_at)
+    edit_count = record.get("editCount")
+    edit_count_num = (
+        edit_count
+        if isinstance(edit_count, int) and not isinstance(edit_count, bool)
+        else 0
+    )
+    edited_flag = 1 if record.get("editedAfterCapture") is True else 0
+    return (effective_ts, edit_count_num, edited_flag)
+
+
+def filter_records_by_origin(
+    records: list[dict[str, Any]],
+    origin_filter: str = "all",
+) -> list[dict[str, Any]]:
+    """Filter deduplicated records by origin slice."""
+    if origin_filter == "all":
+        return list(records)
+    if origin_filter == "capture":
+        return [
+            r
+            for r in records
+            if get_record_origin(r) in ("capture_only", "capture_overwritten_by_edit")
+        ]
+    if origin_filter == "overwritten":
+        return [r for r in records if get_record_origin(r) == "capture_overwritten_by_edit"]
+    if origin_filter == "edit_only":
+        return [r for r in records if get_record_origin(r) == "edit_only_no_capture_log"]
+    raise ValueError(f"Unsupported origin_filter: {origin_filter}")
+
+
 def load_jsonl_records(paths: list[Path]) -> tuple[list[dict[str, Any]], dict[str, int]]:
-    """Load JSONL files, validating required schema before deduplicating by record id."""
-    records: list[dict[str, Any]] = []
-    seen_ids: set[str] = set()
+    """Load JSONL files, validating required schema and merging overwrites by mealId."""
+    by_meal_id: dict[str, dict[str, Any]] = {}
     stats = {
         "files_read": 0,
         "non_empty_lines": 0,
         "valid_records": 0,
         "duplicate_ids_skipped": 0,
+        "meal_id_overwrites_merged": 0,
         "malformed_lines": 0,
     }
 
@@ -200,15 +283,24 @@ def load_jsonl_records(paths: list[Path]) -> tuple[list[dict[str, Any]], dict[st
                     stats["malformed_lines"] += 1
                     continue
 
-                record_id = parsed["id"]
-                if record_id in seen_ids:
+                meal_id = parsed["mealId"]
+                existing = by_meal_id.get(meal_id)
+                if existing is None:
+                    by_meal_id[meal_id] = parsed
+                    continue
+
+                incoming_key = _record_freshness_key(parsed)
+                existing_key = _record_freshness_key(existing)
+                if parsed["id"] == existing["id"] and incoming_key == existing_key:
                     stats["duplicate_ids_skipped"] += 1
                     continue
 
-                seen_ids.add(record_id)
-                records.append(parsed)
-                stats["valid_records"] += 1
+                stats["meal_id_overwrites_merged"] += 1
+                if incoming_key > existing_key:
+                    by_meal_id[meal_id] = parsed
 
+    records = list(by_meal_id.values())
+    stats["valid_records"] = len(records)
     return records, stats
 
 
@@ -217,10 +309,16 @@ def analyze_records(
     ingest_stats: dict[str, int],
     *,
     top_n: int = 10,
+    origin_filter: str = "all",
 ) -> dict[str, Any]:
-    """Aggregate adoption, runtime latency, draft retention, and gap metrics."""
-    total = len(records)
+    """Aggregate adoption, runtime latency, draft retention, origin breakdown, and gap metrics."""
+    filtered_records = filter_records_by_origin(records, origin_filter)
+    total = len(filtered_records)
     capture_sources: Counter[str] = Counter()
+    origin_counts: Counter[str] = Counter()
+    origin_adopted_counts: Counter[str] = Counter()
+    transition_counts: Counter[tuple[str, str]] = Counter()
+    changed_selection_count = 0
     selection_counts: Counter[str] = Counter()
     changes_sum = 0
 
@@ -243,14 +341,27 @@ def analyze_records(
 
     unadopted_or_edited_final_meals: Counter[str] = Counter()
 
-    for record in records:
+    for record in filtered_records:
         source = record.get("captureSource")
         capture_sources[source if isinstance(source, str) and source else "unknown"] += 1
+
+        record_origin = get_record_origin(record)
+        origin_counts[record_origin] += 1
 
         selection = record.get("selection") if isinstance(record.get("selection"), dict) else {}
         outcome = selection.get("outcome")
         outcome_key = outcome if isinstance(outcome, str) and outcome else "unknown"
         selection_counts[outcome_key] += 1
+
+        if outcome_key.startswith("adopted_"):
+            origin_adopted_counts[record_origin] += 1
+
+        if record_origin == "capture_overwritten_by_edit":
+            init_outcome = record.get("initialSelectionOutcome")
+            init_key = init_outcome if isinstance(init_outcome, str) and init_outcome else "unknown"
+            transition_counts[(init_key, outcome_key)] += 1
+            if init_key != outcome_key:
+                changed_selection_count += 1
 
         changes_val = selection.get("selectionChangesCount")
         if isinstance(changes_val, (int, float)):
@@ -374,11 +485,35 @@ def analyze_records(
         }
 
     return {
-        "ingest": ingest_stats,
+        "ingest": {
+            "meal_id_overwrites_merged": 0,
+            **ingest_stats,
+        },
+        "origin_filter": origin_filter,
+        "total_records_before_filter": len(records),
         "total_records": total,
         "by_capture_source": {
             key: {"count": count, "rate": safe_rate(count, total)}
             for key, count in sorted(capture_sources.items())
+        },
+        "by_record_origin": {
+            origin: {
+                "count": origin_counts.get(origin, 0),
+                "rate": safe_rate(origin_counts.get(origin, 0), total),
+                "adopted_count": origin_adopted_counts.get(origin, 0),
+                "adopted_rate": safe_rate(
+                    origin_adopted_counts.get(origin, 0), origin_counts.get(origin, 0)
+                ),
+            }
+            for origin in RECORD_ORIGINS
+        },
+        "edit_transitions": {
+            "overwritten_count": origin_counts.get("capture_overwritten_by_edit", 0),
+            "changed_selection_count": changed_selection_count,
+            "pairs": [
+                {"from": src, "to": dst, "count": cnt}
+                for (src, dst), cnt in transition_counts.most_common()
+            ],
         },
         "selection_summary": {
             "adopted_total": {
@@ -489,28 +624,53 @@ def format_markdown_report(report: dict[str, Any]) -> str:
     ingest = report["ingest"]
     total = report["total_records"]
     selection = report["selection_summary"]
+    by_origin = report["by_record_origin"]
+    transitions = report["edit_transitions"]
 
     lines: list[str] = [
         "# AIモデル比較ログ分析レポート",
         "",
         "## 1. 読み込み概要",
         f"- 対象ファイル数: {ingest['files_read']}",
+        f"- 由来フィルタ (`--origin`): `{report['origin_filter']}`",
         f"- 有効レコード数（重複排除後）: {total}",
         f"- 重複IDスキップ数: {ingest['duplicate_ids_skipped']}",
+        f"- mealId上書き統合数: {ingest.get('meal_id_overwrites_merged', 0)}",
         f"- 不正行スキップ数: {ingest['malformed_lines']}",
         f"- 平均選択変更回数: {_fmt_num(selection['mean_selection_changes'])}",
         "",
-        "## 2. 選択結果サマリー",
+        "## 2. 選択結果サマリー（最終採用）",
         "| 区分 | 件数 | 割合 |",
         "|---|---:|---:|",
         f"| いずれかを採用 (合計) | {selection['adopted_total']['count']} | {_fmt_pct(selection['adopted_total']['rate'])} |",
         f"| どれも選ばない (`explicit_none`) | {selection['explicit_none']['count']} | {_fmt_pct(selection['explicit_none']['rate'])} |",
         f"| 未選択のまま保存 (`implicit_none`) | {selection['implicit_none']['count']} | {_fmt_pct(selection['implicit_none']['rate'])} |",
         "",
-        "## 3. モデル別成績",
-        "| モデル | 採用数 (率) | success率 | empty率 | p50 / p95 (ms) | 料理名そのまま維持率 (採用内) | noteDraft維持率 (採用内) |",
-        "|---|---:|---:|---:|---:|---:|---:|",
+        "## 3. 記録由来区分サマリー",
+        "| 由来区分 (`recordOrigin`) | 件数 | 全体割合 | 採用数 (区分内採用率) |",
+        "|---|---:|---:|---:|",
     ]
+
+    for origin in RECORD_ORIGINS:
+        o = by_origin[origin]
+        lines.append(
+            f"| `{origin}` | {o['count']} | {_fmt_pct(o['rate'])} | "
+            f"{o['adopted_count']} ({_fmt_pct(o['adopted_rate'])}) |"
+        )
+
+    if transitions["overwritten_count"] > 0:
+        lines.append(
+            f"- 編集上書きで初回選択から変化した件数: {transitions['changed_selection_count']} / {transitions['overwritten_count']}件"
+        )
+
+    lines.extend(
+        [
+            "",
+            "## 4. モデル別成績",
+            "| モデル | 採用数 (率) | success率 | empty率 | p50 / p95 (ms) | 料理名そのまま維持率 (採用内) | noteDraft維持率 (採用内) |",
+            "|---|---:|---:|---:|---:|---:|---:|",
+        ]
+    )
 
     for model_id in MODEL_IDS:
         m = report["per_model"][model_id]
@@ -534,7 +694,7 @@ def format_markdown_report(report: dict[str, Any]) -> str:
     lines.extend(
         [
             "",
-            "## 4. 下書きの最終記録への残存・編集内訳",
+            "## 5. 下書きの最終記録への残存・編集内訳",
             f"### 料理名 (`mealName`, 平均類似度: {_fmt_num(mn['mean_similarity'])}, 編集時平均: {_fmt_num(mn['edited_mean_similarity'])})",
             "| ステータス | 件数 | 割合 |",
             "|---|---:|---:|",
@@ -569,7 +729,7 @@ def format_markdown_report(report: dict[str, Any]) -> str:
     lines.extend(
         [
             "",
-            "## 5. 未採用・編集で入力された最終料理名（上位）",
+            "## 6. 未採用・編集で入力された最終料理名（上位）",
         ]
     )
     if not top_gaps:
@@ -603,6 +763,12 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         default=10,
         help="Maximum number of unadopted/edited final meal names to list (default: 10).",
     )
+    parser.add_argument(
+        "--origin",
+        choices=ORIGIN_FILTERS,
+        default="all",
+        help="Filter analyzed records by provenance (default: all).",
+    )
     return parser.parse_args(argv)
 
 
@@ -614,7 +780,12 @@ def main(argv: list[str] | None = None) -> int:
             return 1
 
     records, ingest_stats = load_jsonl_records(args.jsonl_files)
-    report = analyze_records(records, ingest_stats, top_n=max(1, args.top_n))
+    report = analyze_records(
+        records,
+        ingest_stats,
+        top_n=max(1, args.top_n),
+        origin_filter=args.origin,
+    )
 
     if args.format == "json":
         print(json.dumps(report, ensure_ascii=False, indent=2))
