@@ -9,7 +9,7 @@ import {
   type MediaPipeClassifierModelId,
 } from '../../domain/ai/mediapipeModelIds';
 import { sanitizeLogObject } from '../../utils/logSanitizer';
-import { GEMINI_FLASH_LITE_MODEL_ID } from './geminiConfig';
+import { DEFAULT_GEMINI_MODEL_ID, normalizeGeminiModelId } from './geminiConfig';
 import {
   classifyWithGeminiFlashLite,
   type GeminiFlashLiteClassifyInput,
@@ -59,6 +59,7 @@ export type MultiModelPredictionsMap = Record<
 export interface GeminiComparisonRunnerInput {
   photoUri: string;
   apiKey: string;
+  modelId?: string;
   signal?: AbortSignal;
   timeoutMs?: number;
   classifyFn?: (input: GeminiFlashLiteClassifyInput) => Promise<GeminiFlashLiteOutcome>;
@@ -122,7 +123,7 @@ function createPredictionEntry(
 ): MultiModelPredictionEntry {
   const modelVersion =
     modelId === GEMINI_COMPARISON_MODEL_ID
-      ? GEMINI_FLASH_LITE_MODEL_ID
+      ? DEFAULT_GEMINI_MODEL_ID
       : MEDIAPIPE_CLASSIFIER_MODELS[modelId].version;
   return {
     modelId,
@@ -138,24 +139,30 @@ function createPredictionEntry(
   };
 }
 
-/** Creates an initial Gemini Flash-Lite slot entry for 4-candidate comparison sessions. */
+/** Creates an initial Gemini candidate slot entry for 4-candidate comparison sessions. */
 export function createEmptyGeminiPredictionEntry(
-  status: MultiModelSlotStatus = 'idle'
+  status: MultiModelSlotStatus = 'idle',
+  modelId?: string | null
 ): MultiModelPredictionEntry {
-  return createPredictionEntry(GEMINI_COMPARISON_MODEL_ID, status);
+  return createPredictionEntry(GEMINI_COMPARISON_MODEL_ID, status, {
+    modelVersion: normalizeGeminiModelId(modelId),
+  });
 }
 
-/** Executes Gemini Flash-Lite independently and normalizes the outcome into a comparison entry. */
+/** Executes the configured Gemini model independently and normalizes the outcome into a comparison entry. */
 export async function runGeminiComparisonCandidate({
   photoUri,
   apiKey,
+  modelId,
   signal,
   timeoutMs,
   classifyFn = classifyWithGeminiFlashLite,
 }: GeminiComparisonRunnerInput): Promise<MultiModelPredictionEntry> {
+  const resolvedModelId = normalizeGeminiModelId(modelId);
   const outcome = await classifyFn({
     photoUri,
     apiKey,
+    modelId: resolvedModelId,
     signal,
     ...(timeoutMs !== undefined ? { timeoutMs } : {}),
   });

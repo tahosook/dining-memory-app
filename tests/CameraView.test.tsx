@@ -555,12 +555,45 @@ describe('CameraView boundaries', () => {
     );
 
     expect(successView.getByText('3モデル＋Geminiを比較・1つ選んで反映')).toBeTruthy();
+    expect(successView.getByTestId('detail-edit-ai-gemini-model-name').props.children).toBe(
+      'Flash-Lite 最新'
+    );
     expect(successView.getByTestId('detail-edit-ai-adopted-label').props.children).toEqual([
       '採用中: ',
-      'Gemini（Flash-Lite・クラウド）',
+      'Gemini（Flash-Lite 最新・クラウド）',
     ]);
     expect(successView.getByTestId('detail-edit-ai-notedraft-autofilled-hint')).toBeTruthy();
     fireEvent.press(successView.getByTestId('detail-edit-ai-row-gemini_flash_lite'));
     expect(onAdoptModel).toHaveBeenCalledWith('gemini_flash_lite');
+
+    // Display name adapts to the selected preset or custom Gemini/Gemma model ID
+    const gemmaView = render(
+      <MultiModelAssistSection
+        {...createMultiModelAssistUiProps({
+          geminiEnabled: true,
+          geminiModelId: 'gemma-4-31b-it',
+          predictions: {
+            ...successPredictions,
+            gemini_flash_lite: {
+              ...successPredictions.gemini_flash_lite,
+              modelVersion: 'gemma-4-31b-it',
+            },
+          },
+          selection: {
+            kind: 'adopted',
+            modelId: 'gemini_flash_lite',
+            selectedMealNameRank: 1,
+          },
+          onAdoptModel,
+        })}
+      />
+    );
+    expect(gemmaView.getByTestId('multi-model-gemini-model-name').props.children).toBe(
+      'Gemma 4 31B'
+    );
+    expect(gemmaView.getByTestId('multi-model-adopted-label').props.children).toEqual([
+      '採用中: ',
+      'Gemma（4 31B・クラウド）',
+    ]);
   });
 });

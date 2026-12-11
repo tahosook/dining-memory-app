@@ -246,13 +246,14 @@ describe('useMealDetailEdit + 3-model integration', () => {
     );
   });
 
-  test('runs Gemini on explicit edit trigger only, adopts Gemini candidate with manual protection, and upserts comparison log on save', async () => {
+  test('runs configured Gemini modelId on explicit edit trigger only, adopts Gemini candidate with manual protection, and upserts comparison log on save', async () => {
     (geminiAssistConfigStore.getConfig as jest.Mock).mockResolvedValue({
       enabled: true,
       apiKey: 'AIzaSyEditModalKey123',
+      modelId: 'gemini-flash-latest',
     });
     (runGeminiComparisonCandidate as jest.Mock).mockResolvedValue({
-      ...createEmptyGeminiPredictionEntry('success'),
+      ...createEmptyGeminiPredictionEntry('success', 'gemini-flash-latest'),
       latencyMs: 380,
       suggestions: {
         source: 'gemini-flash-lite',
@@ -285,6 +286,7 @@ describe('useMealDetailEdit + 3-model integration', () => {
     await waitFor(() => {
       expect(geminiAssistConfigStore.getConfig).toHaveBeenCalledTimes(1);
       expect(result.current.editAiAssist.geminiEnabled).toBe(true);
+      expect(result.current.editAiAssist.geminiModelId).toBe('gemini-flash-latest');
     });
     // Must not execute Gemini or local models merely upon opening modal
     expect(runGeminiComparisonCandidate).not.toHaveBeenCalled();
@@ -298,6 +300,7 @@ describe('useMealDetailEdit + 3-model integration', () => {
       expect.objectContaining({
         photoUri: 'file:///docs/meal-edit-1.jpg',
         apiKey: 'AIzaSyEditModalKey123',
+        modelId: 'gemini-flash-latest',
       })
     );
 

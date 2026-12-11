@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { mergeAppliedMetadata } from '../../ai/mealInputAssist/appliedMetadata';
 import {
+  DEFAULT_GEMINI_MODEL_ID,
+  normalizeGeminiModelId,
+} from '../../ai/mealInputAssist/geminiConfig';
+import {
   createEmptyGeminiPredictionEntry,
   createEmptyMultiModelPredictions,
   getMultiModelBridgeAvailability,
@@ -103,7 +107,9 @@ interface UseMultiModelCaptureAssistParams {
   onCaptureReviewChange: (field: CaptureReviewEditableField, value: string | boolean) => void;
   autoRun?: boolean;
   loadAiInputAssistEnabled?: () => Promise<boolean>;
-  loadGeminiConfig?: () => Promise<GeminiAssistConfig>;
+  loadGeminiConfig?: () => Promise<
+    Pick<GeminiAssistConfig, 'enabled' | 'apiKey'> & { modelId?: string | null }
+  >;
   runner?: MultiModelMealAssistRunner;
   geminiRunner?: GeminiComparisonRunner;
   prewarmRunner?: () => Promise<void>;
@@ -125,6 +131,7 @@ export function useMultiModelCaptureAssist({
     kind: 'enabled',
   });
   const [geminiEnabled, setGeminiEnabled] = useState(false);
+  const [geminiModelId, setGeminiModelId] = useState<string>(DEFAULT_GEMINI_MODEL_ID);
   const [hasRun, setHasRun] = useState(false);
   const [isRunning, setIsRunning] = useState(false);
   const [predictions, setPredictions] = useState<MultiModelPredictionsMap>(() =>
@@ -189,7 +196,7 @@ export function useMultiModelCaptureAssist({
     () =>
       loadGeminiConfig ??
       (runner && !geminiRunner
-        ? async () => ({ enabled: false, apiKey: null })
+        ? async () => ({ enabled: false, apiKey: null, modelId: DEFAULT_GEMINI_MODEL_ID })
         : () => geminiAssistConfigStore.getConfig()),
     [geminiRunner, loadGeminiConfig, runner]
   );
@@ -231,6 +238,7 @@ export function useMultiModelCaptureAssist({
     setIsRunning(false);
     setHasRun(false);
     setGeminiEnabled(false);
+    setGeminiModelId(DEFAULT_GEMINI_MODEL_ID);
     setAvailability({ kind: 'enabled' });
     const emptyPredictions = createEmptyMultiModelPredictions('idle');
     predictionsRef.current = emptyPredictions;
@@ -296,10 +304,15 @@ export function useMultiModelCaptureAssist({
 
   const loadGeminiConfigSafe = useCallback(async (): Promise<GeminiAssistConfig> => {
     try {
-      return await loadGeminiConfigSettingRef.current();
+      const loaded = await loadGeminiConfigSettingRef.current();
+      return {
+        enabled: loaded.enabled,
+        apiKey: loaded.apiKey,
+        modelId: normalizeGeminiModelId(loaded.modelId),
+      };
     } catch (error) {
       console.warn('Failed to load Gemini assist config:', sanitizeLogObject(error));
-      return { enabled: false, apiKey: null };
+      return { enabled: false, apiKey: null, modelId: DEFAULT_GEMINI_MODEL_ID };
     }
   }, []);
 
@@ -395,11 +408,15 @@ export function useMultiModelCaptureAssist({
       geminiAbortControllerRef.current = controller;
 
       const geminiPromise = (async () => {
+        let activeGeminiModelId = DEFAULT_GEMINI_MODEL_ID;
         try {
           const geminiConfig = await loadGeminiConfigSafe();
           if (requestIdRef.current !== generationId || controller.signal.aborted) {
             return;
           }
+
+          activeGeminiModelId = normalizeGeminiModelId(geminiConfig.modelId);
+          setGeminiModelId(activeGeminiModelId);
 
           const trimmedGeminiKey =
             geminiConfig.enabled && typeof geminiConfig.apiKey === 'string'
@@ -427,7 +444,7 @@ export function useMultiModelCaptureAssist({
 
           const geminiRunningPredictions: MultiModelPredictionsMap = {
             ...predictionsRef.current,
-            gemini_flash_lite: createEmptyGeminiPredictionEntry('running'),
+            gemini_flash_lite: createEmptyGeminiPredictionEntry('running', activeGeminiModelId),
           };
           predictionsRef.current = geminiRunningPredictions;
           setPredictions(geminiRunningPredictions);
@@ -435,6 +452,7 @@ export function useMultiModelCaptureAssist({
           const geminiEntry = await executeGeminiRef.current({
             photoUri: targetReview.photoUri,
             apiKey: trimmedGeminiKey,
+            modelId: activeGeminiModelId,
             signal: controller.signal,
           });
           if (requestIdRef.current !== generationId || controller.signal.aborted) {
@@ -450,8 +468,8 @@ export function useMultiModelCaptureAssist({
           if (requestIdRef.current !== generationId || controller.signal.aborted) {
             return;
           }
-          console.warn('Gemini Flash-Lite assist failed:', sanitizeLogObject(error));
-          const fallbackEntry = createEmptyGeminiPredictionEntry('error');
+          console.warn('Gemini assist failed:', sanitizeLogObject(error));
+          const fallbackEntry = createEmptyGeminiPredictionEntry('error', activeGeminiModelId);
           fallbackEntry.errorCode = 'E_GEMINI_OFFLINE';
           fallbackEntry.errorMessage = 'Gemini 候補を取得できませんでした。';
           const mergedPredictions: MultiModelPredictionsMap = {
@@ -502,9 +520,11 @@ export function useMultiModelCaptureAssist({
               setGeminiEnabled(
                 Boolean(geminiConfig.enabled && geminiConfig.apiKey && geminiConfig.apiKey.trim())
               );
+              setGeminiModelId(normalizeGeminiModelId(geminiConfig.modelId));
             }
           } else {
             setGeminiEnabled(false);
+            setGeminiModelId(DEFAULT_GEMINI_MODEL_ID);
           }
         }
       );
@@ -933,6 +953,7 @@ export function useMultiModelCaptureAssist({
   return {
     availability,
     geminiEnabled,
+    geminiModelId,
     hasRun,
     isRunning,
     predictions,

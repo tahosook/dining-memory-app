@@ -1,8 +1,16 @@
 export { normalizeMealInputAssistResult } from './normalizer';
 export {
+  DEFAULT_GEMINI_MODEL_ID,
+  formatGeminiModelComparisonTitle,
+  formatGeminiModelShortName,
   GEMINI_FLASH_LITE_DISPLAY_NAME,
   GEMINI_FLASH_LITE_MODEL_ID,
   GEMINI_FLASH_LITE_SOURCE_ID,
+  GEMINI_MODEL_PRESETS,
+  isPresetGeminiModelId,
+  normalizeGeminiModelId,
+  validateGeminiModelIdInput,
+  type GeminiPresetModelId,
 } from './geminiConfig';
 export {
   classifyWithGeminiFlashLite,

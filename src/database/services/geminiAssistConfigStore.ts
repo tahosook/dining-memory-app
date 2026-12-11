@@ -1,8 +1,13 @@
 import { openDatabaseSync, type SQLiteDatabase } from 'expo-sqlite';
 import { Platform } from 'react-native';
+import {
+  DEFAULT_GEMINI_MODEL_ID,
+  normalizeGeminiModelId,
+  validateGeminiModelIdInput,
+} from '../../ai/mealInputAssist/geminiConfig';
 
 export const GEMINI_CONFIG_DB_NAME = 'DiningMemoryGeminiConfig.db';
-export const GEMINI_CONFIG_DB_SCHEMA_VERSION = 1;
+export const GEMINI_CONFIG_DB_SCHEMA_VERSION = 2;
 
 const GEMINI_CONFIG_ROW_ID = 1;
 
@@ -11,6 +16,7 @@ const GEMINI_CONFIG_TABLE_SQL = `
     id INTEGER PRIMARY KEY CHECK (id = 1),
     enabled INTEGER NOT NULL DEFAULT 0,
     api_key TEXT,
+    model_id TEXT NOT NULL DEFAULT '${DEFAULT_GEMINI_MODEL_ID}',
     updated_at INTEGER NOT NULL
   );
 `;
@@ -18,12 +24,14 @@ const GEMINI_CONFIG_TABLE_SQL = `
 export interface GeminiAssistConfig {
   enabled: boolean;
   apiKey: string | null;
+  modelId: string;
 }
 
 export interface GeminiAssistConfigStatus {
   enabled: boolean;
   hasApiKey: boolean;
   maskedApiKey: string | null;
+  modelId: string;
 }
 
 export interface GeminiAssistConfigStore {
@@ -31,6 +39,7 @@ export interface GeminiAssistConfigStore {
   getStatus: () => Promise<GeminiAssistConfigStatus>;
   setEnabled: (enabled: boolean) => Promise<GeminiAssistConfigStatus>;
   setApiKey: (rawApiKey: string) => Promise<GeminiAssistConfigStatus>;
+  setModelId: (rawModelId: string) => Promise<GeminiAssistConfigStatus>;
   clearApiKey: () => Promise<GeminiAssistConfigStatus>;
   isReadyForInference: () => Promise<boolean>;
 }
@@ -39,6 +48,7 @@ interface PersistedGeminiConfigRow {
   id: number;
   enabled: number;
   api_key: string | null;
+  model_id?: string | null;
   updated_at: number;
 }
 
@@ -49,6 +59,7 @@ let configWriteQueue: Promise<void> = Promise.resolve();
 let memoryConfig: GeminiAssistConfig = {
   enabled: false,
   apiKey: null,
+  modelId: DEFAULT_GEMINI_MODEL_ID,
 };
 
 function isNativeRuntime(): boolean {
@@ -71,6 +82,25 @@ function ensureGeminiConfigDatabaseHandle(): SQLiteDatabase {
   return configDb;
 }
 
+function ensureModelIdColumnExists(db: SQLiteDatabase): void {
+  if (typeof db.getAllSync === 'function') {
+    const columns = db.getAllSync<{ name: string }>('PRAGMA table_info(gemini_assist_config)');
+    if (columns.some(col => col.name === 'model_id')) {
+      return;
+    }
+  }
+  try {
+    db.execSync(
+      `ALTER TABLE gemini_assist_config ADD COLUMN model_id TEXT NOT NULL DEFAULT '${DEFAULT_GEMINI_MODEL_ID}';`
+    );
+  } catch (error) {
+    const message = error instanceof Error ? error.message.toLowerCase() : '';
+    if (!message.includes('duplicate column name')) {
+      throw error;
+    }
+  }
+}
+
 async function initializeGeminiConfigDb(): Promise<void> {
   if (configInitialized) {
     return;
@@ -91,6 +121,9 @@ async function initializeGeminiConfigDb(): Promise<void> {
     const currentVersion = versionRow?.user_version ?? 0;
 
     db.execSync(GEMINI_CONFIG_TABLE_SQL);
+    if (currentVersion > 0 && currentVersion < 2) {
+      ensureModelIdColumnExists(db);
+    }
     if (currentVersion < GEMINI_CONFIG_DB_SCHEMA_VERSION) {
       db.execSync(`PRAGMA user_version = ${GEMINI_CONFIG_DB_SCHEMA_VERSION}`);
     }
@@ -140,6 +173,7 @@ function toConfigStatus(config: GeminiAssistConfig): GeminiAssistConfigStatus {
     enabled: hasApiKey && config.enabled,
     hasApiKey,
     maskedApiKey: maskGeminiApiKey(apiKey),
+    modelId: normalizeGeminiModelId(config.modelId),
   };
 }
 
@@ -151,18 +185,20 @@ async function readConfigRow(): Promise<GeminiAssistConfig> {
     return {
       enabled: Boolean(apiKey) && memoryConfig.enabled,
       apiKey,
+      modelId: normalizeGeminiModelId(memoryConfig.modelId),
     };
   }
 
   const db = ensureGeminiConfigDatabaseHandle();
   const row = await db.getFirstAsync<PersistedGeminiConfigRow>(
-    'SELECT id, enabled, api_key, updated_at FROM gemini_assist_config WHERE id = ?',
+    'SELECT id, enabled, api_key, model_id, updated_at FROM gemini_assist_config WHERE id = ?',
     GEMINI_CONFIG_ROW_ID
   );
   const apiKey = normalizeStoredApiKey(row?.api_key);
   return {
     enabled: Boolean(apiKey) && row?.enabled === 1,
     apiKey,
+    modelId: normalizeGeminiModelId(row?.model_id),
   };
 }
 
@@ -172,6 +208,7 @@ async function writeConfigRow(nextConfig: GeminiAssistConfig): Promise<GeminiAss
   const normalized: GeminiAssistConfig = {
     enabled: Boolean(apiKey) && nextConfig.enabled,
     apiKey,
+    modelId: normalizeGeminiModelId(nextConfig.modelId),
   };
 
   if (!isNativeRuntime()) {
@@ -182,15 +219,17 @@ async function writeConfigRow(nextConfig: GeminiAssistConfig): Promise<GeminiAss
   const db = ensureGeminiConfigDatabaseHandle();
   const updatedAt = Date.now();
   await db.runAsync(
-    `INSERT INTO gemini_assist_config (id, enabled, api_key, updated_at)
-     VALUES (?, ?, ?, ?)
+    `INSERT INTO gemini_assist_config (id, enabled, api_key, model_id, updated_at)
+     VALUES (?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET
        enabled = excluded.enabled,
        api_key = excluded.api_key,
+       model_id = excluded.model_id,
        updated_at = excluded.updated_at`,
     GEMINI_CONFIG_ROW_ID,
     normalized.enabled ? 1 : 0,
     normalized.apiKey,
+    normalized.modelId,
     updatedAt
   );
   return normalized;
@@ -205,11 +244,12 @@ export function resetGeminiAssistConfigForTesting(): void {
   memoryConfig = {
     enabled: false,
     apiKey: null,
+    modelId: DEFAULT_GEMINI_MODEL_ID,
   };
 }
 
 /**
- * Isolated configuration repository for Gemini Flash-Lite opt-in and API key persistence.
+ * Isolated configuration repository for Gemini cloud model opt-in, model selection, and API key persistence.
  * Stored in `DiningMemoryGeminiConfig.db` so `DiningMemory.db` and `BackupService` never export credentials.
  */
 export const geminiAssistConfigStore: GeminiAssistConfigStore = {
@@ -231,6 +271,7 @@ export const geminiAssistConfigStore: GeminiAssistConfigStore = {
       const saved = await writeConfigRow({
         enabled,
         apiKey: current.apiKey,
+        modelId: current.modelId,
       });
       return toConfigStatus(saved);
     });
@@ -243,6 +284,20 @@ export const geminiAssistConfigStore: GeminiAssistConfigStore = {
       const saved = await writeConfigRow({
         enabled: current.enabled,
         apiKey: normalizedKey,
+        modelId: current.modelId,
+      });
+      return toConfigStatus(saved);
+    });
+  },
+
+  async setModelId(rawModelId: string): Promise<GeminiAssistConfigStatus> {
+    const normalizedModelId = validateGeminiModelIdInput(rawModelId);
+    return enqueueConfigWrite(async () => {
+      const current = await readConfigRow();
+      const saved = await writeConfigRow({
+        enabled: current.enabled,
+        apiKey: current.apiKey,
+        modelId: normalizedModelId,
       });
       return toConfigStatus(saved);
     });
@@ -250,9 +305,11 @@ export const geminiAssistConfigStore: GeminiAssistConfigStore = {
 
   async clearApiKey(): Promise<GeminiAssistConfigStatus> {
     return enqueueConfigWrite(async () => {
+      const current = await readConfigRow();
       const saved = await writeConfigRow({
         enabled: false,
         apiKey: null,
+        modelId: current.modelId,
       });
       return toConfigStatus(saved);
     });

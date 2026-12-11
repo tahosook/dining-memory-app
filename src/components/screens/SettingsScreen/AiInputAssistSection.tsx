@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import type {
+  GeminiPresetModelId,
   MealInputAssistModelDownloadProgress,
   MealInputAssistModelStatus,
   MediaPipeClassifierModelId,
@@ -17,6 +18,7 @@ import {
 } from '../../../hooks/settings';
 import { AiDownloadProgressCard } from './AiDownloadProgressCard';
 import { AiModelStatusCard } from './AiModelStatusCard';
+import { GeminiModelSelector } from './GeminiModelSelector';
 import { MediaPipeModelSelector } from './MediaPipeModelSelector';
 import { RuntimeStatusCard } from './RuntimeStatusCard';
 import { SettingsSection } from './SettingsSection';
@@ -54,12 +56,19 @@ export function AiInputAssistSection({
   geminiEnabled,
   geminiHasApiKey,
   geminiMaskedApiKey,
+  geminiModelId,
   geminiConfigLoading,
   geminiActionState,
   geminiApiKeyInput,
+  geminiCustomModelInput,
+  geminiCustomModelSelected,
   onChangeGeminiApiKeyInput,
   onToggleGeminiAssist,
   onSaveGeminiApiKey,
+  onSelectGeminiModelPreset,
+  onSelectGeminiCustomModel,
+  onChangeGeminiCustomModelInput,
+  onSaveGeminiCustomModel,
   onClearGeminiApiKey,
 }: {
   aiAssistState: AiAssistState;
@@ -92,12 +101,19 @@ export function AiInputAssistSection({
   geminiEnabled: boolean;
   geminiHasApiKey: boolean;
   geminiMaskedApiKey: string | null;
+  geminiModelId: string;
   geminiConfigLoading: boolean;
   geminiActionState: GeminiActionState;
   geminiApiKeyInput: string;
+  geminiCustomModelInput: string;
+  geminiCustomModelSelected: boolean;
   onChangeGeminiApiKeyInput: (value: string) => void;
   onToggleGeminiAssist: (nextValue: boolean) => void;
   onSaveGeminiApiKey: () => void;
+  onSelectGeminiModelPreset: (modelId: GeminiPresetModelId) => void;
+  onSelectGeminiCustomModel: () => void;
+  onChangeGeminiCustomModelInput: (value: string) => void;
+  onSaveGeminiCustomModel: () => void;
   onClearGeminiApiKey: () => void;
 }) {
   const [showAiDetails, setShowAiDetails] = useState(false);
@@ -342,6 +358,17 @@ export function AiInputAssistSection({
             </Text>
           </TouchableOpacity>
         ) : null}
+        <GeminiModelSelector
+          selectedModelId={geminiModelId}
+          customModelSelected={geminiCustomModelSelected}
+          customModelInput={geminiCustomModelInput}
+          disabled={geminiConfigLoading || geminiBusy}
+          saving={geminiActionState === 'saving'}
+          onSelectPreset={onSelectGeminiModelPreset}
+          onSelectCustom={onSelectGeminiCustomModel}
+          onChangeCustomInput={onChangeGeminiCustomModelInput}
+          onSaveCustomModel={onSaveGeminiCustomModel}
+        />
       </View>
 
       <View style={localStyles.comparisonLogBlock} testID="ai-comparison-log-section">
