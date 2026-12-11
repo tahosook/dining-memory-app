@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { mergeAppliedMetadata } from '../../ai/mealInputAssist/appliedMetadata';
 import {
+  createEmptyGeminiPredictionEntry,
   createEmptyMultiModelPredictions,
   getMultiModelBridgeAvailability,
   prewarmMultiModelMealInputAssist,
+  runGeminiComparisonCandidate,
   runMultiModelMealInputAssist,
+  type GeminiComparisonRunner,
   type MultiModelMealAssistRunner,
   type MultiModelPredictionEntry,
   type MultiModelPredictionsMap,
@@ -15,10 +18,14 @@ import type {
   MealInputAssistCuisineSuggestion,
   MealInputAssistPrewarmStatus,
   MealInputAssistTextSuggestion,
-  MediaPipeClassifierModelId,
 } from '../../ai/mealInputAssist/types';
+import type { ComparisonModelId } from '../../domain/ai/comparisonModelIds';
 import type { CuisineTypeOption } from '../../constants/MealOptions';
 import { AppSettingsService } from '../../database/services/AppSettingsService';
+import {
+  geminiAssistConfigStore,
+  type GeminiAssistConfig,
+} from '../../database/services/geminiAssistConfigStore';
 import { sanitizeLogObject } from '../../utils/logSanitizer';
 import type {
   CaptureReviewEditableField,
@@ -36,7 +43,7 @@ export type MultiModelAssistAvailability =
 
 export type MultiModelSelectionState =
   | { kind: 'unselected' }
-  | { kind: 'adopted'; modelId: MediaPipeClassifierModelId; selectedMealNameRank: number | null }
+  | { kind: 'adopted'; modelId: ComparisonModelId; selectedMealNameRank: number | null }
   | { kind: 'explicit_none' };
 
 export interface MultiModelDraftTracking {
@@ -58,7 +65,7 @@ export interface MultiModelComparisonSnapshot {
   predictions: MultiModelPredictionsMap;
   selection: MultiModelSelectionState;
   selectionChangesCount: number;
-  visitedModels: MediaPipeClassifierModelId[];
+  visitedModels: ComparisonModelId[];
   draftTracking: MultiModelDraftTracking;
 }
 
@@ -96,7 +103,9 @@ interface UseMultiModelCaptureAssistParams {
   onCaptureReviewChange: (field: CaptureReviewEditableField, value: string | boolean) => void;
   autoRun?: boolean;
   loadAiInputAssistEnabled?: () => Promise<boolean>;
+  loadGeminiConfig?: () => Promise<GeminiAssistConfig>;
   runner?: MultiModelMealAssistRunner;
+  geminiRunner?: GeminiComparisonRunner;
   prewarmRunner?: () => Promise<void>;
   checkBridgeAvailability?: () => { kind: 'ready' } | { kind: 'unavailable'; reason: string };
 }
@@ -106,13 +115,16 @@ export function useMultiModelCaptureAssist({
   onCaptureReviewChange,
   autoRun = true,
   loadAiInputAssistEnabled,
+  loadGeminiConfig,
   runner,
+  geminiRunner,
   prewarmRunner,
   checkBridgeAvailability,
 }: UseMultiModelCaptureAssistParams) {
   const [availability, setAvailability] = useState<MultiModelAssistAvailability>({
     kind: 'enabled',
   });
+  const [geminiEnabled, setGeminiEnabled] = useState(false);
   const [hasRun, setHasRun] = useState(false);
   const [isRunning, setIsRunning] = useState(false);
   const [predictions, setPredictions] = useState<MultiModelPredictionsMap>(() =>
@@ -124,13 +136,16 @@ export function useMultiModelCaptureAssist({
     null
   );
   const [selectionChangesCount, setSelectionChangesCount] = useState(0);
-  const [visitedModels, setVisitedModels] = useState<MediaPipeClassifierModelId[]>([]);
+  const [visitedModels, setVisitedModels] = useState<ComparisonModelId[]>([]);
   const [draftTracking, setDraftTracking] =
     useState<MultiModelDraftTracking>(INITIAL_DRAFT_TRACKING);
 
   const requestIdRef = useRef(0);
   const isRunningRef = useRef(false);
+  const localRunningRef = useRef(false);
+  const geminiRunningRef = useRef(false);
   const isPrewarmingRef = useRef(false);
+  const geminiAbortControllerRef = useRef<AbortController | null>(null);
   const captureReviewRef = useRef<CaptureReviewState | null>(captureReview);
   captureReviewRef.current = captureReview;
 
@@ -170,7 +185,17 @@ export function useMultiModelCaptureAssist({
     [checkBridgeAvailability, runner]
   );
 
+  const loadGeminiConfigSetting = useMemo(
+    () =>
+      loadGeminiConfig ??
+      (runner && !geminiRunner
+        ? async () => ({ enabled: false, apiKey: null })
+        : () => geminiAssistConfigStore.getConfig()),
+    [geminiRunner, loadGeminiConfig, runner]
+  );
+
   const executeRun = useMemo(() => runner ?? runMultiModelMealInputAssist, [runner]);
+  const executeGemini = useMemo(() => geminiRunner ?? runGeminiComparisonCandidate, [geminiRunner]);
 
   const executePrewarm = useMemo(
     () => prewarmRunner ?? (() => prewarmMultiModelMealInputAssist()),
@@ -179,18 +204,33 @@ export function useMultiModelCaptureAssist({
 
   const loadEnabledSettingRef = useRef(loadEnabledSetting);
   loadEnabledSettingRef.current = loadEnabledSetting;
+  const loadGeminiConfigSettingRef = useRef(loadGeminiConfigSetting);
+  loadGeminiConfigSettingRef.current = loadGeminiConfigSetting;
   const resolveBridgeAvailabilityRef = useRef(resolveBridgeAvailability);
   resolveBridgeAvailabilityRef.current = resolveBridgeAvailability;
   const executeRunRef = useRef(executeRun);
   executeRunRef.current = executeRun;
+  const executeGeminiRef = useRef(executeGemini);
+  executeGeminiRef.current = executeGemini;
   const executePrewarmRef = useRef(executePrewarm);
   executePrewarmRef.current = executePrewarm;
 
+  const abortGemini = useCallback(() => {
+    if (geminiAbortControllerRef.current) {
+      geminiAbortControllerRef.current.abort();
+      geminiAbortControllerRef.current = null;
+    }
+  }, []);
+
   const resetSessionState = useCallback(() => {
+    abortGemini();
     requestIdRef.current += 1;
+    localRunningRef.current = false;
+    geminiRunningRef.current = false;
     isRunningRef.current = false;
     setIsRunning(false);
     setHasRun(false);
+    setGeminiEnabled(false);
     setAvailability({ kind: 'enabled' });
     const emptyPredictions = createEmptyMultiModelPredictions('idle');
     predictionsRef.current = emptyPredictions;
@@ -205,7 +245,7 @@ export function useMultiModelCaptureAssist({
     restoreBeforeAiRef.current = { mealName: null, cuisineType: null, noteDraft: null };
     draftTrackingRef.current = INITIAL_DRAFT_TRACKING;
     setDraftTracking(INITIAL_DRAFT_TRACKING);
-  }, []);
+  }, [abortGemini]);
 
   const resolveAssistAvailability = useCallback(
     async (
@@ -254,12 +294,22 @@ export function useMultiModelCaptureAssist({
     []
   );
 
+  const loadGeminiConfigSafe = useCallback(async (): Promise<GeminiAssistConfig> => {
+    try {
+      return await loadGeminiConfigSettingRef.current();
+    } catch (error) {
+      console.warn('Failed to load Gemini assist config:', sanitizeLogObject(error));
+      return { enabled: false, apiKey: null };
+    }
+  }, []);
+
   const runAssistForReview = useCallback(
     async (targetReview: CaptureReviewState) => {
       if (isRunningRef.current) {
         return;
       }
 
+      abortGemini();
       const generationId = requestIdRef.current + 1;
       requestIdRef.current = generationId;
 
@@ -269,65 +319,146 @@ export function useMultiModelCaptureAssist({
       }
 
       if (resolvedAvailability.kind !== 'enabled') {
+        setGeminiEnabled(false);
         setAvailability(resolvedAvailability);
         setIsRunning(false);
         return;
       }
 
+      const geminiConfig = await loadGeminiConfigSafe();
+      if (requestIdRef.current !== generationId) {
+        return;
+      }
+
+      const trimmedGeminiKey =
+        geminiConfig.enabled && typeof geminiConfig.apiKey === 'string'
+          ? geminiConfig.apiKey.trim()
+          : '';
+      const isGeminiActive = trimmedGeminiKey.length > 0;
+
+      setGeminiEnabled(isGeminiActive);
       setAvailability({ kind: 'enabled' });
       setHasRun(true);
+
       const runningPredictions = createEmptyMultiModelPredictions('running');
+      if (isGeminiActive) {
+        runningPredictions.gemini_flash_lite = createEmptyGeminiPredictionEntry('running');
+      }
       predictionsRef.current = runningPredictions;
       setPredictions(runningPredictions);
+
+      localRunningRef.current = true;
+      geminiRunningRef.current = isGeminiActive;
       isRunningRef.current = true;
       setIsRunning(true);
 
-      try {
-        const request = buildMealInputAssistRequest(targetReview);
-        const result = await executeRunRef.current(request, {
-          capturedAtMs: targetReview.capturedAtMs,
-          isStale: () => requestIdRef.current !== generationId,
-        });
+      const localPromise = (async () => {
+        try {
+          const request = buildMealInputAssistRequest(targetReview);
+          const result = await executeRunRef.current(request, {
+            capturedAtMs: targetReview.capturedAtMs,
+            isStale: () => requestIdRef.current !== generationId,
+          });
 
-        if (requestIdRef.current !== generationId) {
-          return;
-        }
+          if (requestIdRef.current !== generationId) {
+            return;
+          }
 
-        predictionsRef.current = result.predictions;
-        setPredictions(result.predictions);
-      } catch (error) {
-        if (requestIdRef.current !== generationId) {
-          return;
+          const mergedPredictions: MultiModelPredictionsMap = {
+            ...result.predictions,
+            ...(predictionsRef.current.gemini_flash_lite
+              ? { gemini_flash_lite: predictionsRef.current.gemini_flash_lite }
+              : {}),
+          };
+          predictionsRef.current = mergedPredictions;
+          setPredictions(mergedPredictions);
+        } catch (error) {
+          if (requestIdRef.current !== generationId) {
+            return;
+          }
+          console.warn('Multi-model meal input assist failed:', sanitizeLogObject(error));
+          const message = error instanceof Error ? error.message : '端末内解析に失敗しました。';
+          const errorPredictions = createEmptyMultiModelPredictions('error');
+          for (const localId of [
+            'cooking_method_9class',
+            'universal_dining_23class',
+            'personal_dual_dish',
+          ] as const) {
+            errorPredictions[localId].errorCode = 'E_RUN_FAILED';
+            errorPredictions[localId].errorMessage = message;
+          }
+          const mergedErrorPredictions: MultiModelPredictionsMap = {
+            ...errorPredictions,
+            ...(predictionsRef.current.gemini_flash_lite
+              ? { gemini_flash_lite: predictionsRef.current.gemini_flash_lite }
+              : {}),
+          };
+          predictionsRef.current = mergedErrorPredictions;
+          setPredictions(mergedErrorPredictions);
+        } finally {
+          if (requestIdRef.current === generationId) {
+            localRunningRef.current = false;
+            if (!geminiRunningRef.current) {
+              isRunningRef.current = false;
+              setIsRunning(false);
+            }
+          }
         }
-        console.warn('Multi-model meal input assist failed:', sanitizeLogObject(error));
-        const message = error instanceof Error ? error.message : '端末内解析に失敗しました。';
-        const errorPredictions: MultiModelPredictionsMap = {
-          cooking_method_9class: {
-            ...createEmptyMultiModelPredictions('error').cooking_method_9class,
-            errorCode: 'E_RUN_FAILED',
-            errorMessage: message,
-          },
-          universal_dining_23class: {
-            ...createEmptyMultiModelPredictions('error').universal_dining_23class,
-            errorCode: 'E_RUN_FAILED',
-            errorMessage: message,
-          },
-          personal_dual_dish: {
-            ...createEmptyMultiModelPredictions('error').personal_dual_dish,
-            errorCode: 'E_RUN_FAILED',
-            errorMessage: message,
-          },
-        };
-        predictionsRef.current = errorPredictions;
-        setPredictions(errorPredictions);
-      } finally {
-        if (requestIdRef.current === generationId) {
-          isRunningRef.current = false;
-          setIsRunning(false);
-        }
+      })();
+
+      let geminiPromise: Promise<void> = Promise.resolve();
+      if (isGeminiActive) {
+        const controller = new AbortController();
+        geminiAbortControllerRef.current = controller;
+
+        geminiPromise = (async () => {
+          try {
+            const geminiEntry = await executeGeminiRef.current({
+              photoUri: targetReview.photoUri,
+              apiKey: trimmedGeminiKey,
+              signal: controller.signal,
+            });
+            if (requestIdRef.current !== generationId) {
+              return;
+            }
+            const mergedPredictions: MultiModelPredictionsMap = {
+              ...predictionsRef.current,
+              gemini_flash_lite: geminiEntry,
+            };
+            predictionsRef.current = mergedPredictions;
+            setPredictions(mergedPredictions);
+          } catch (error) {
+            if (requestIdRef.current !== generationId) {
+              return;
+            }
+            console.warn('Gemini Flash-Lite assist failed:', sanitizeLogObject(error));
+            const fallbackEntry = createEmptyGeminiPredictionEntry('error');
+            fallbackEntry.errorCode = 'E_GEMINI_OFFLINE';
+            fallbackEntry.errorMessage = 'Gemini 候補を取得できませんでした。';
+            const mergedPredictions: MultiModelPredictionsMap = {
+              ...predictionsRef.current,
+              gemini_flash_lite: fallbackEntry,
+            };
+            predictionsRef.current = mergedPredictions;
+            setPredictions(mergedPredictions);
+          } finally {
+            if (geminiAbortControllerRef.current === controller) {
+              geminiAbortControllerRef.current = null;
+            }
+            if (requestIdRef.current === generationId) {
+              geminiRunningRef.current = false;
+              if (!localRunningRef.current) {
+                isRunningRef.current = false;
+                setIsRunning(false);
+              }
+            }
+          }
+        })();
       }
+
+      await Promise.all([localPromise, geminiPromise]);
     },
-    [resolveAssistAvailability]
+    [abortGemini, loadGeminiConfigSafe, resolveAssistAvailability]
   );
 
   useEffect(() => {
@@ -341,15 +472,31 @@ export function useMultiModelCaptureAssist({
     if (!autoRun) {
       let cancelled = false;
       const generationId = requestIdRef.current;
-      void resolveAssistAvailability(activeReview, generationId).then(resolvedAvailability => {
-        if (!cancelled && resolvedAvailability && requestIdRef.current === generationId) {
+      void resolveAssistAvailability(activeReview, generationId).then(
+        async resolvedAvailability => {
+          if (cancelled || !resolvedAvailability || requestIdRef.current !== generationId) {
+            return;
+          }
           setAvailability(resolvedAvailability);
+          if (resolvedAvailability.kind === 'enabled') {
+            const geminiConfig = await loadGeminiConfigSafe();
+            if (!cancelled && requestIdRef.current === generationId) {
+              setGeminiEnabled(
+                Boolean(geminiConfig.enabled && geminiConfig.apiKey && geminiConfig.apiKey.trim())
+              );
+            }
+          } else {
+            setGeminiEnabled(false);
+          }
         }
-      });
+      );
 
       return () => {
         cancelled = true;
+        abortGemini();
         requestIdRef.current += 1;
+        localRunningRef.current = false;
+        geminiRunningRef.current = false;
         isRunningRef.current = false;
       };
     }
@@ -364,10 +511,21 @@ export function useMultiModelCaptureAssist({
     return () => {
       cancelled = true;
       clearTimeout(timer);
+      abortGemini();
       requestIdRef.current += 1;
+      localRunningRef.current = false;
+      geminiRunningRef.current = false;
       isRunningRef.current = false;
     };
-  }, [autoRun, resetSessionState, resolveAssistAvailability, reviewKey, runAssistForReview]);
+  }, [
+    abortGemini,
+    autoRun,
+    loadGeminiConfigSafe,
+    resetSessionState,
+    resolveAssistAvailability,
+    reviewKey,
+    runAssistForReview,
+  ]);
 
   const run = useCallback(async () => {
     const activeReview = captureReviewRef.current;
@@ -416,7 +574,7 @@ export function useMultiModelCaptureAssist({
   }, []);
 
   const adoptModel = useCallback(
-    (modelId: MediaPipeClassifierModelId) => {
+    (modelId: ComparisonModelId) => {
       const currentReview = captureReviewRef.current;
       const entry = predictionsRef.current[modelId];
       if (!currentReview || !entry || !hasAdoptableSuggestions(entry)) {
@@ -517,9 +675,11 @@ export function useMultiModelCaptureAssist({
         }
       }
 
-      // 3. noteDraft (personal_dual_dish only)
+      // 3. noteDraft (personal_dual_dish or gemini_flash_lite)
       const nextNoteDraft =
-        modelId === 'personal_dual_dish' ? (entry.suggestions.noteDraft ?? null) : null;
+        modelId === 'personal_dual_dish' || modelId === 'gemini_flash_lite'
+          ? (entry.suggestions.noteDraft ?? null)
+          : null;
       const isNoteAiOwned =
         aiAppliedRef.current.noteDraft !== null &&
         currentReview.notes === aiAppliedRef.current.noteDraft;
@@ -699,12 +859,13 @@ export function useMultiModelCaptureAssist({
     if (
       !currentReview ||
       currentSelection.kind !== 'adopted' ||
-      currentSelection.modelId !== 'personal_dual_dish'
+      (currentSelection.modelId !== 'personal_dual_dish' &&
+        currentSelection.modelId !== 'gemini_flash_lite')
     ) {
       return;
     }
 
-    const noteDraft = predictionsRef.current.personal_dual_dish.suggestions.noteDraft;
+    const noteDraft = predictionsRef.current[currentSelection.modelId]?.suggestions.noteDraft;
     const draftValue = noteDraft?.value.trim();
     if (!noteDraft || !draftValue) {
       return;
@@ -753,6 +914,7 @@ export function useMultiModelCaptureAssist({
 
   return {
     availability,
+    geminiEnabled,
     hasRun,
     isRunning,
     predictions,
@@ -765,6 +927,7 @@ export function useMultiModelCaptureAssist({
     prewarm,
     run,
     retry,
+    abortGemini,
     adoptModel,
     selectNone,
     selectMealNameChip,

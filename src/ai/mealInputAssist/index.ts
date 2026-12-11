@@ -16,10 +16,14 @@ export {
   normalizeMediaPipeStaticImageResult,
 } from './mediapipeStaticImageNormalizer';
 export {
+  createEmptyGeminiPredictionEntry,
   createEmptyMultiModelPredictions,
   getMultiModelBridgeAvailability,
   prewarmMultiModelMealInputAssist,
+  runGeminiComparisonCandidate,
   runMultiModelMealInputAssist,
+  type GeminiComparisonRunner,
+  type GeminiComparisonRunnerInput,
   type MultiModelBridgeAvailability,
   type MultiModelMealAssistRunner,
   type MultiModelPredictionEntry,

@@ -3,27 +3,32 @@ import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'rea
 import {
   type MealInputAssistCuisineSuggestion,
   type MealInputAssistTextSuggestion,
-  type MediaPipeClassifierModelId,
   type MultiModelPredictionEntry,
   type MultiModelPredictionsMap,
 } from '../../../ai/mealInputAssist';
 import { Colors } from '../../../constants/Colors';
+import {
+  COMPARISON_MODEL_IDS,
+  type ComparisonModelId,
+} from '../../../domain/ai/comparisonModelIds';
 import { MEDIAPIPE_CLASSIFIER_MODEL_IDS } from '../../../domain/ai/mediapipeModelIds';
 import type {
   MultiModelAssistAvailability,
   MultiModelSelectionState,
 } from '../../../hooks/cameraCapture/useMultiModelCaptureAssist';
 
-const MODEL_BADGES: Record<MediaPipeClassifierModelId, string> = {
+const MODEL_BADGES: Record<ComparisonModelId, string> = {
   cooking_method_9class: '調理法 (9)',
   universal_dining_23class: '定番料理 (23)',
   personal_dual_dish: 'わたし専用',
+  gemini_flash_lite: 'Gemini',
 };
 
-const MODEL_TITLES: Record<MediaPipeClassifierModelId, string> = {
+const MODEL_TITLES: Record<ComparisonModelId, string> = {
   cooking_method_9class: '標準（調理法・9クラス）',
   universal_dining_23class: '汎用（定番料理・23クラス）',
   personal_dual_dish: 'わたし専用（主菜＋副菜）',
+  gemini_flash_lite: 'Gemini（Flash-Lite・クラウド）',
 };
 
 export type MultiModelAssistVariant = 'dark' | 'light';
@@ -31,6 +36,7 @@ export type MultiModelAssistMode = 'auto' | 'manual';
 
 export interface MultiModelAssistUiProps {
   availability: MultiModelAssistAvailability;
+  geminiEnabled?: boolean;
   isRunning: boolean;
   hasRun?: boolean;
   predictions: MultiModelPredictionsMap;
@@ -42,7 +48,7 @@ export interface MultiModelAssistUiProps {
   testIDPrefix?: string;
   onRun?: () => Promise<void>;
   onRetry: () => Promise<void>;
-  onAdoptModel: (modelId: MediaPipeClassifierModelId) => void;
+  onAdoptModel: (modelId: ComparisonModelId) => void;
   onSelectNone: () => void;
   onSelectMealNameChip: (suggestion: MealInputAssistTextSuggestion, rank: number) => void;
   onSelectCuisineChip: (suggestion: MealInputAssistCuisineSuggestion) => void;
@@ -56,6 +62,7 @@ export function buildMultiModelAssistUiProps(
 ): MultiModelAssistUiProps {
   return {
     availability: assist.availability,
+    ...(assist.geminiEnabled !== undefined ? { geminiEnabled: assist.geminiEnabled } : {}),
     isRunning: assist.isRunning,
     ...(assist.hasRun !== undefined ? { hasRun: assist.hasRun } : {}),
     predictions: assist.predictions,
@@ -86,6 +93,21 @@ function isModelAdoptable(entry: MultiModelPredictionEntry): boolean {
   );
 }
 
+function formatGeminiErrorSummary(errorCode: string | null): string {
+  switch (errorCode) {
+    case 'E_GEMINI_OFFLINE':
+      return 'オフラインのためスキップ';
+    case 'E_GEMINI_TIMEOUT':
+      return 'タイムアウトのためスキップ';
+    case 'E_GEMINI_AUTH':
+      return 'APIキーを確認してください';
+    case 'E_GEMINI_RATE_LIMIT':
+      return '利用上限のためスキップ';
+    default:
+      return '取得できませんでした';
+  }
+}
+
 function formatPredictionSummary(entry: MultiModelPredictionEntry): string {
   switch (entry.status) {
     case 'idle':
@@ -95,12 +117,15 @@ function formatPredictionSummary(entry: MultiModelPredictionEntry): string {
     case 'not_installed':
       return '未導入（設定画面で取得）';
     case 'error':
-      return '解析に失敗しました';
+      return entry.modelId === 'gemini_flash_lite'
+        ? formatGeminiErrorSummary(entry.errorCode)
+        : '解析に失敗しました';
     case 'success': {
       const mealName = entry.suggestions.mealNames[0]?.value;
       const cuisine = entry.suggestions.cuisineTypes[0]?.value;
       const hasNoteDraft =
-        entry.modelId === 'personal_dual_dish' && Boolean(entry.suggestions.noteDraft);
+        (entry.modelId === 'personal_dual_dish' || entry.modelId === 'gemini_flash_lite') &&
+        Boolean(entry.suggestions.noteDraft);
       const parts = [mealName, cuisine].filter((part): part is string => Boolean(part));
       if (parts.length === 0 && !hasNoteDraft) {
         return '候補なし';
@@ -113,6 +138,7 @@ function formatPredictionSummary(entry: MultiModelPredictionEntry): string {
 
 export const MultiModelAssistSection: React.FC<MultiModelAssistUiProps> = ({
   availability,
+  geminiEnabled = false,
   isRunning,
   hasRun = false,
   predictions,
@@ -131,6 +157,8 @@ export const MultiModelAssistSection: React.FC<MultiModelAssistUiProps> = ({
   onAppendSkippedNoteDraft,
 }) => {
   const isLight = variant === 'light';
+  const hasGeminiEntry = Boolean(predictions.gemini_flash_lite);
+  const showGeminiCopy = geminiEnabled || hasGeminiEntry;
 
   if (availability.kind === 'disabled') {
     return (
@@ -155,6 +183,7 @@ export const MultiModelAssistSection: React.FC<MultiModelAssistUiProps> = ({
   }
 
   if (mode === 'manual' && !hasRun && !isRunning) {
+    const manualCtaText = showGeminiCopy ? '3モデル＋Geminiで候補を作成' : '3モデルで候補を作成';
     return (
       <View
         style={[styles.section, isLight && lightStyles.section]}
@@ -164,7 +193,9 @@ export const MultiModelAssistSection: React.FC<MultiModelAssistUiProps> = ({
           <View style={styles.headerTitles}>
             <Text style={[styles.title, isLight && lightStyles.title]}>AI候補を比較</Text>
             <Text style={[styles.subtitle, isLight && lightStyles.subtitle]}>
-              写真から3モデルで候補を作成（任意）
+              {showGeminiCopy
+                ? '写真から3モデル＋Geminiで候補を作成（任意）'
+                : '写真から3モデルで候補を作成（任意）'}
             </Text>
           </View>
         </View>
@@ -173,9 +204,9 @@ export const MultiModelAssistSection: React.FC<MultiModelAssistUiProps> = ({
           onPress={onRun ?? onRetry}
           testID={`${testIDPrefix}-assist-run-button`}
           accessibilityRole="button"
-          accessibilityLabel="3モデルで候補を作成"
+          accessibilityLabel={manualCtaText}
         >
-          <Text style={styles.runButtonText}>3モデルで候補を作成</Text>
+          <Text style={styles.runButtonText}>{manualCtaText}</Text>
         </TouchableOpacity>
       </View>
     );
@@ -183,9 +214,15 @@ export const MultiModelAssistSection: React.FC<MultiModelAssistUiProps> = ({
 
   const allUninstalled =
     !isRunning &&
-    MEDIAPIPE_CLASSIFIER_MODEL_IDS.every(id => predictions[id].status === 'not_installed');
+    MEDIAPIPE_CLASSIFIER_MODEL_IDS.every(id => predictions[id].status === 'not_installed') &&
+    !hasGeminiEntry;
 
-  const adoptedEntry = selection.kind === 'adopted' ? predictions[selection.modelId] : null;
+  const visibleModelIds: readonly ComparisonModelId[] = hasGeminiEntry
+    ? COMPARISON_MODEL_IDS
+    : MEDIAPIPE_CLASSIFIER_MODEL_IDS;
+
+  const adoptedEntry =
+    selection.kind === 'adopted' ? (predictions[selection.modelId] ?? null) : null;
   const isExplicitNone = selection.kind === 'explicit_none';
 
   return (
@@ -197,7 +234,13 @@ export const MultiModelAssistSection: React.FC<MultiModelAssistUiProps> = ({
         <View style={styles.headerTitles}>
           <Text style={[styles.title, isLight && lightStyles.title]}>AI候補を比較</Text>
           <Text style={[styles.subtitle, isLight && lightStyles.subtitle]}>
-            {mode === 'manual' ? '3モデルを比較・1つ選んで反映' : '3モデル自動解析・1つ選んで反映'}
+            {mode === 'manual'
+              ? showGeminiCopy
+                ? '3モデル＋Geminiを比較・1つ選んで反映'
+                : '3モデルを比較・1つ選んで反映'
+              : showGeminiCopy
+                ? '3モデル＋Gemini並行解析・1つ選んで反映'
+                : '3モデル自動解析・1つ選んで反映'}
           </Text>
         </View>
         <TouchableOpacity
@@ -210,7 +253,7 @@ export const MultiModelAssistSection: React.FC<MultiModelAssistUiProps> = ({
           disabled={isRunning}
           testID={`${testIDPrefix}-assist-retry-button`}
           accessibilityRole="button"
-          accessibilityLabel="3モデルを再実行"
+          accessibilityLabel={showGeminiCopy ? '全候補を再実行' : '3モデルを再実行'}
           accessibilityState={{ disabled: isRunning, busy: isRunning }}
         >
           <Text style={[styles.retryButtonText, isLight && lightStyles.retryButtonText]}>
@@ -220,8 +263,11 @@ export const MultiModelAssistSection: React.FC<MultiModelAssistUiProps> = ({
       </View>
 
       <View style={styles.rowsContainer}>
-        {MEDIAPIPE_CLASSIFIER_MODEL_IDS.map(modelId => {
+        {visibleModelIds.map(modelId => {
           const entry = predictions[modelId];
+          if (!entry) {
+            return null;
+          }
           const adoptable = isModelAdoptable(entry);
           const isAdopted = selection.kind === 'adopted' && selection.modelId === modelId;
           const summary = formatPredictionSummary(entry);
@@ -415,7 +461,9 @@ export const MultiModelAssistSection: React.FC<MultiModelAssistUiProps> = ({
             </View>
           ) : null}
 
-          {selection.modelId === 'personal_dual_dish' && adoptedEntry.suggestions.noteDraft ? (
+          {(selection.modelId === 'personal_dual_dish' ||
+            selection.modelId === 'gemini_flash_lite') &&
+          adoptedEntry.suggestions.noteDraft ? (
             noteDraftSkippedManual ? (
               <View
                 style={[styles.noteDraftSkipBox, isLight && lightStyles.noteDraftSkipBox]}

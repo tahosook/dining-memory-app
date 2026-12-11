@@ -79,21 +79,28 @@ const CameraScreenContainer: React.FC = () => {
     takingPhoto,
   ]);
 
-  const handleCaptureReviewSave = React.useCallback(
-    () =>
-      onCaptureReviewSave({
-        aiMetadata: multiModelAssist.appliedMetadata,
-        ...(multiModelAssist.comparisonSnapshot
-          ? { comparisonSnapshot: multiModelAssist.comparisonSnapshot }
-          : {}),
-      }),
-    [multiModelAssist.appliedMetadata, multiModelAssist.comparisonSnapshot, onCaptureReviewSave]
-  );
+  const { abortGemini, appliedMetadata, comparisonSnapshot } = multiModelAssist;
+
+  const handleCaptureReviewSave = React.useCallback(() => {
+    abortGemini?.();
+    return onCaptureReviewSave({
+      aiMetadata: appliedMetadata,
+      ...(comparisonSnapshot ? { comparisonSnapshot } : {}),
+    });
+  }, [abortGemini, appliedMetadata, comparisonSnapshot, onCaptureReviewSave]);
+
+  const handleCaptureReviewCancel = React.useCallback(() => {
+    abortGemini?.();
+    onCaptureReviewCancel();
+  }, [abortGemini, onCaptureReviewCancel]);
 
   const aiAssist = React.useMemo(
     () =>
       buildMultiModelAssistUiProps({
         availability: multiModelAssist.availability,
+        ...(multiModelAssist.geminiEnabled !== undefined
+          ? { geminiEnabled: multiModelAssist.geminiEnabled }
+          : {}),
         isRunning: multiModelAssist.isRunning,
         predictions: multiModelAssist.predictions,
         selection: multiModelAssist.selection,
@@ -108,6 +115,7 @@ const CameraScreenContainer: React.FC = () => {
       }),
     [
       multiModelAssist.availability,
+      multiModelAssist.geminiEnabled,
       multiModelAssist.isRunning,
       multiModelAssist.predictions,
       multiModelAssist.selection,
@@ -141,7 +149,7 @@ const CameraScreenContainer: React.FC = () => {
       onRequestPermission={cameraPermissionState.requestPermissions}
       onOpenSettings={cameraPermissionState.openAppSettings}
       onCaptureReviewChange={onCaptureReviewChange}
-      onCaptureReviewCancel={onCaptureReviewCancel}
+      onCaptureReviewCancel={handleCaptureReviewCancel}
       onCaptureReviewSave={handleCaptureReviewSave}
     />
   );

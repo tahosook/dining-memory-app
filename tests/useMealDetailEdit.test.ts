@@ -1,12 +1,15 @@
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 import { useState } from 'react';
 import {
+  createEmptyGeminiPredictionEntry,
   createEmptyMultiModelPredictions,
+  runGeminiComparisonCandidate,
   runMultiModelMealInputAssist,
   type MultiModelRunResult,
 } from '../src/ai/mealInputAssist/multiModelMealAssistRunner';
 import { AppSettingsService } from '../src/database/services/AppSettingsService';
 import { aiComparisonLogRepository } from '../src/database/services/aiComparisonLogRepository';
+import { geminiAssistConfigStore } from '../src/database/services/geminiAssistConfigStore';
 import { MealService } from '../src/database/services/MealService';
 import { useMealDetailEdit } from '../src/hooks/mealDetail/useMealDetailEdit';
 import { requestMealThumbnail } from '../src/media/mealThumbnail';
@@ -31,6 +34,12 @@ jest.mock('../src/database/services/aiComparisonLogRepository', () => ({
   },
 }));
 
+jest.mock('../src/database/services/geminiAssistConfigStore', () => ({
+  geminiAssistConfigStore: {
+    getConfig: jest.fn(),
+  },
+}));
+
 jest.mock('../src/utils/mealPhotoRotation', () => ({
   deleteMealPhotoFileIfSafe: jest.fn().mockResolvedValue(undefined),
   rotateMealPhotoClockwise: jest.fn(),
@@ -46,6 +55,7 @@ jest.mock('../src/ai/mealInputAssist/multiModelMealAssistRunner', () => {
     ...actual,
     getMultiModelBridgeAvailability: jest.fn(() => ({ kind: 'ready' })),
     runMultiModelMealInputAssist: jest.fn(),
+    runGeminiComparisonCandidate: jest.fn(),
   };
 });
 
@@ -118,6 +128,10 @@ describe('useMealDetailEdit + 3-model integration', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     (AppSettingsService.getAiInputAssistEnabled as jest.Mock).mockResolvedValue(true);
+    (geminiAssistConfigStore.getConfig as jest.Mock).mockResolvedValue({
+      enabled: false,
+      apiKey: null,
+    });
     (runMultiModelMealInputAssist as jest.Mock).mockResolvedValue(createReadyRunResult());
     (rotateMealPhotoClockwise as jest.Mock).mockResolvedValue(
       'file:///docs/meal-edit-1-rotated.jpg'
@@ -230,5 +244,138 @@ describe('useMealDetailEdit + 3-model integration', () => {
         }),
       })
     );
+  });
+
+  test('runs Gemini on explicit edit trigger only, adopts Gemini candidate with manual protection, and upserts comparison log on save', async () => {
+    (geminiAssistConfigStore.getConfig as jest.Mock).mockResolvedValue({
+      enabled: true,
+      apiKey: 'AIzaSyEditModalKey123',
+    });
+    (runGeminiComparisonCandidate as jest.Mock).mockResolvedValue({
+      ...createEmptyGeminiPredictionEntry('success'),
+      latencyMs: 380,
+      suggestions: {
+        source: 'gemini-flash-lite',
+        mealNames: [
+          {
+            value: '特製ポークカレー',
+            label: '特製ポークカレー',
+            confidence: 0.96,
+            source: 'gemini-flash-lite',
+          },
+        ],
+        cuisineTypes: [
+          { value: '洋食', label: '洋食', confidence: 0.96, source: 'gemini-flash-lite' },
+        ],
+        noteDraft: {
+          value: 'スパイスが効いたポークカレー',
+          label: 'スパイスが効いたポークカレー',
+          confidence: 0.96,
+          source: 'gemini-flash-lite',
+        },
+      },
+    });
+
+    const { result } = renderUseMealDetailEdit();
+
+    act(() => {
+      result.current.openEditModal();
+    });
+
+    await waitFor(() => {
+      expect(geminiAssistConfigStore.getConfig).toHaveBeenCalledTimes(1);
+      expect(result.current.editAiAssist.geminiEnabled).toBe(true);
+    });
+    // Must not execute Gemini or local models merely upon opening modal
+    expect(runGeminiComparisonCandidate).not.toHaveBeenCalled();
+    expect(runMultiModelMealInputAssist).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await result.current.editAiAssist.onRun?.();
+    });
+
+    expect(runGeminiComparisonCandidate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        photoUri: 'file:///docs/meal-edit-1.jpg',
+        apiKey: 'AIzaSyEditModalKey123',
+      })
+    );
+
+    act(() => {
+      result.current.editAiAssist.onAdoptModel('gemini_flash_lite');
+    });
+    // Existing manual values are protected
+    expect(result.current.editDraft.mealName).toBe('手入力カレー');
+    expect(result.current.editDraft.notes).toBe('既存の手入力メモ');
+    expect(result.current.editAiAssist.noteDraftSkippedManual).toBe(true);
+
+    // Explicit chip selection replaces mealName, then Save persists and upserts comparison log
+    const geminiChip =
+      result.current.editAiAssist.predictions.gemini_flash_lite?.suggestions.mealNames[0];
+    expect(geminiChip).toBeDefined();
+    act(() => {
+      result.current.editAiAssist.onSelectMealNameChip(geminiChip!, 1);
+    });
+
+    await act(async () => {
+      await result.current.saveEdit();
+    });
+
+    expect(MealService.updateMeal).toHaveBeenCalledWith(
+      'meal-edit-1',
+      expect.objectContaining({
+        meal_name: '特製ポークカレー',
+        ai_source: 'gemini-flash-lite',
+      })
+    );
+    expect(aiComparisonLogRepository.upsertEditComparisonLogBestEffort).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mealId: 'meal-edit-1',
+        snapshot: expect.objectContaining({
+          selection: {
+            kind: 'adopted',
+            modelId: 'gemini_flash_lite',
+            selectedMealNameRank: 1,
+          },
+        }),
+      })
+    );
+  });
+
+  test('aborts in-flight Gemini request when closing edit modal without saving', async () => {
+    let capturedSignal: AbortSignal | undefined;
+    (geminiAssistConfigStore.getConfig as jest.Mock).mockResolvedValue({
+      enabled: true,
+      apiKey: 'AIzaSyEditCloseAbortKey',
+    });
+    (runGeminiComparisonCandidate as jest.Mock).mockImplementation(
+      ({ signal }: { signal?: AbortSignal }) => {
+        capturedSignal = signal;
+        return new Promise(() => undefined);
+      }
+    );
+
+    const { result } = renderUseMealDetailEdit();
+    act(() => {
+      result.current.openEditModal();
+    });
+    await waitFor(() => {
+      expect(result.current.editAiAssist.geminiEnabled).toBe(true);
+    });
+
+    act(() => {
+      void result.current.editAiAssist.onRun?.();
+    });
+
+    await waitFor(() => {
+      expect(capturedSignal).toBeDefined();
+    });
+    expect(capturedSignal?.aborted).toBe(false);
+
+    act(() => {
+      result.current.closeEditModal();
+    });
+
+    expect(capturedSignal?.aborted).toBe(true);
   });
 });

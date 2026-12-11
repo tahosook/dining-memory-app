@@ -106,6 +106,9 @@ export function useMealDetailEdit({
     () =>
       buildMultiModelAssistUiProps({
         availability: editMultiModelAssist.availability,
+        ...(editMultiModelAssist.geminiEnabled !== undefined
+          ? { geminiEnabled: editMultiModelAssist.geminiEnabled }
+          : {}),
         hasRun: editMultiModelAssist.hasRun,
         isRunning: editMultiModelAssist.isRunning,
         predictions: editMultiModelAssist.predictions,
@@ -124,6 +127,7 @@ export function useMealDetailEdit({
       }),
     [
       editMultiModelAssist.availability,
+      editMultiModelAssist.geminiEnabled,
       editMultiModelAssist.hasRun,
       editMultiModelAssist.isRunning,
       editMultiModelAssist.predictions,
@@ -140,20 +144,30 @@ export function useMealDetailEdit({
     ]
   );
 
+  const {
+    abortGemini: abortEditGemini,
+    appliedMetadata: editAppliedMetadata,
+    comparisonSnapshot: editComparisonSnapshot,
+    hasRun: editHasRun,
+    selection: editSelection,
+  } = editMultiModelAssist;
+
   const openEditModal = useCallback(() => {
     setEditingMeal(meal);
     setEditDraft(createMealEditDraft(meal));
   }, [meal]);
 
   const closeEditModal = useCallback(() => {
+    abortEditGemini?.();
     setEditingMeal(null);
-  }, []);
+  }, [abortEditGemini]);
 
   const saveEdit = useCallback(async () => {
     if (!editingMeal) {
       return;
     }
 
+    abortEditGemini?.();
     setSavingEdit(true);
 
     try {
@@ -164,10 +178,10 @@ export function useMealDetailEdit({
         notes: editDraft.notes.trim() || null,
         is_homemade: editDraft.isHomemade,
         cooking_level: editDraft.isHomemade ? editDraft.cookingLevel || null : null,
-        ...(editMultiModelAssist.appliedMetadata
+        ...(editAppliedMetadata
           ? {
-              ai_confidence: editMultiModelAssist.appliedMetadata.aiConfidence,
-              ai_source: editMultiModelAssist.appliedMetadata.aiSource,
+              ai_confidence: editAppliedMetadata.aiConfidence,
+              ai_source: editAppliedMetadata.aiSource,
             }
           : {}),
       });
@@ -180,13 +194,13 @@ export function useMealDetailEdit({
           setShareText(buildInitialShareText(updatedMeal));
         }
 
-        const selectionKind = editMultiModelAssist.selection.kind;
+        const selectionKind = editSelection.kind;
         const shouldUpsertComparisonLog =
-          editMultiModelAssist.hasRun &&
+          editHasRun &&
           (selectionKind === 'adopted' || selectionKind === 'explicit_none') &&
-          editMultiModelAssist.comparisonSnapshot?.availability.kind === 'enabled';
+          editComparisonSnapshot?.availability.kind === 'enabled';
 
-        if (shouldUpsertComparisonLog && editMultiModelAssist.comparisonSnapshot) {
+        if (shouldUpsertComparisonLog && editComparisonSnapshot) {
           try {
             await aiComparisonLogRepository.upsertEditComparisonLogBestEffort({
               mealId: editingMeal.id,
@@ -196,7 +210,7 @@ export function useMealDetailEdit({
                 notes: editDraft.notes,
                 isHomemade: editDraft.isHomemade,
               },
-              snapshot: editMultiModelAssist.comparisonSnapshot,
+              snapshot: editComparisonSnapshot,
             });
           } catch (comparisonLogError) {
             console.warn(
@@ -215,12 +229,13 @@ export function useMealDetailEdit({
       setSavingEdit(false);
     }
   }, [
+    abortEditGemini,
     currentIndex,
+    editAppliedMetadata,
+    editComparisonSnapshot,
     editDraft,
-    editMultiModelAssist.appliedMetadata,
-    editMultiModelAssist.comparisonSnapshot,
-    editMultiModelAssist.hasRun,
-    editMultiModelAssist.selection.kind,
+    editHasRun,
+    editSelection.kind,
     editingMeal,
     setDetailMeals,
     setShareText,
