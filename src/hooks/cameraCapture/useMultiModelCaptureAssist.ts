@@ -333,7 +333,7 @@ export function useMultiModelCaptureAssist({
       setPredictions(runningPredictions);
 
       localRunningRef.current = true;
-      geminiRunningRef.current = true;
+      geminiRunningRef.current = false;
       isRunningRef.current = true;
       setIsRunning(true);
 
@@ -420,6 +420,10 @@ export function useMultiModelCaptureAssist({
             }
             return;
           }
+
+          geminiRunningRef.current = true;
+          isRunningRef.current = true;
+          setIsRunning(true);
 
           const geminiRunningPredictions: MultiModelPredictionsMap = {
             ...predictionsRef.current,

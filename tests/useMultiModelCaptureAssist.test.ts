@@ -1041,11 +1041,12 @@ describe('useMultiModelCaptureAssist', () => {
     });
     expect(geminiRunner).not.toHaveBeenCalled();
 
-    // Local 3 models resolve and become adoptable while loadGeminiConfig is still pending
+    // Local 3 models resolve and become adoptable while loadGeminiConfig is still pending -> isRunning clears immediately
     await act(async () => {
       localDeferred.resolve(createReadyRunResult());
       await Promise.resolve();
     });
+    expect(result.current.isRunning).toBe(false);
     expect(result.current.predictions.cooking_method_9class.status).toBe('success');
     expect(result.current.predictions.gemini_flash_lite).toBeUndefined();
 
@@ -1064,6 +1065,7 @@ describe('useMultiModelCaptureAssist', () => {
     await waitFor(() => {
       expect(geminiRunner).toHaveBeenCalledTimes(1);
     });
+    expect(result.current.isRunning).toBe(true);
     expect(result.current.predictions.cooking_method_9class.status).toBe('success');
     expect(result.current.predictions.gemini_flash_lite?.status).toBe('running');
 
@@ -1100,6 +1102,7 @@ describe('useMultiModelCaptureAssist', () => {
     });
     await waitFor(() => {
       expect(result.current.predictions.cooking_method_9class.status).toBe('success');
+      expect(result.current.isRunning).toBe(false);
     });
 
     act(() => {
@@ -1113,5 +1116,38 @@ describe('useMultiModelCaptureAssist', () => {
     expect(geminiRunner).not.toHaveBeenCalled();
     expect(result.current.isRunning).toBe(false);
     expect(result.current.predictions.gemini_flash_lite).toBeUndefined();
+  });
+
+  test('clears isRunning on local completion even when loadGeminiConfig fails or returns disabled', async () => {
+    const configDeferred = createDeferred<{ enabled: boolean; apiKey: string | null }>();
+    const runner = jest.fn().mockResolvedValue(createReadyRunResult());
+    const geminiRunner = jest.fn();
+
+    const { result } = renderHook(() =>
+      useMultiModelCaptureAssist({
+        captureReview: createCaptureReview(),
+        onCaptureReviewChange: jest.fn(),
+        loadGeminiConfig: () => configDeferred.promise,
+        runner,
+        geminiRunner,
+      })
+    );
+
+    act(() => {
+      jest.runOnlyPendingTimers();
+    });
+    await waitFor(() => {
+      expect(result.current.predictions.cooking_method_9class.status).toBe('success');
+      expect(result.current.isRunning).toBe(false);
+    });
+
+    await act(async () => {
+      configDeferred.reject(new Error('config store read failed'));
+      await Promise.resolve();
+    });
+
+    expect(geminiRunner).not.toHaveBeenCalled();
+    expect(result.current.isRunning).toBe(false);
+    expect(result.current.geminiEnabled).toBe(false);
   });
 });
