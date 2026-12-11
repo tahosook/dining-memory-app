@@ -218,12 +218,22 @@ describe('aiComparisonLogRepository', () => {
   test('swallows errors in recordBestEffort and uses isolated DiningMemoryAiComparison.db on native', async () => {
     const warnSpy = jest.spyOn(console, 'warn').mockImplementation(jest.fn());
 
+    const mockTxn = {
+      execAsync: jest.fn().mockResolvedValue(undefined),
+      runAsync: jest.fn().mockRejectedValueOnce(new Error('sqlite disk full')),
+      getFirstAsync: jest
+        .fn()
+        .mockResolvedValueOnce(null)
+        .mockResolvedValue({ count: 2, bytes: 1200 }),
+      getAllAsync: jest.fn().mockResolvedValue([{ payload_json: '{"id":"a"}' }]),
+    };
     const mockDb = {
+      ...mockTxn,
       getFirstSync: jest.fn(() => ({ user_version: 0 })),
       execSync: jest.fn(),
-      runAsync: jest.fn().mockRejectedValueOnce(new Error('sqlite disk full')),
-      getFirstAsync: jest.fn().mockResolvedValue({ count: 2, bytes: 1200 }),
-      getAllAsync: jest.fn().mockResolvedValue([{ payload_json: '{"id":"a"}' }]),
+      withExclusiveTransactionAsync: jest.fn(
+        async (task: (txn: typeof mockTxn) => Promise<void>): Promise<void> => task(mockTxn)
+      ),
     };
     const mockOpenDatabaseSync = jest.fn(() => mockDb);
 
@@ -259,7 +269,10 @@ describe('aiComparisonLogRepository', () => {
       expect(mockDb.execSync).toHaveBeenCalledWith(
         expect.stringContaining('CREATE TABLE IF NOT EXISTS ai_model_comparison_logs')
       );
-      expect(mockDb.execSync).toHaveBeenCalledWith('PRAGMA user_version = 1');
+      expect(mockDb.execSync).toHaveBeenCalledWith(
+        expect.stringContaining('idx_ai_comparison_logs_meal_id_unique')
+      );
+      expect(mockDb.execSync).toHaveBeenCalledWith('PRAGMA user_version = 2');
 
       const summary = await nativeModule.aiComparisonLogRepository.getSummary();
       expect(summary).toEqual({ count: 2, estimatedBytes: 1202 });
@@ -395,8 +408,8 @@ describe('aiComparisonLogRepository', () => {
     expect((await aiComparisonLogRepository.getSummary()).count).toBe(1);
   });
 
-  test('native SQLite upsert executes UPDATE for existing meal_id and creates meal_id index on existing DBs', async () => {
-    const existingRecord = {
+  test('native SQLite migration deduplicates existing v1 meal_id duplicates before creating unique index and executes upsert transactionally', async () => {
+    const existingV1Capture = {
       schemaVersion: 1,
       id: 'existing-native-id',
       recordedAt: 1733800000000,
@@ -409,22 +422,74 @@ describe('aiComparisonLogRepository', () => {
       initialSelectionOutcome: null,
       selection: { outcome: 'explicit_none' },
     };
+    const existingV1DuplicateEdit = {
+      schemaVersion: 1,
+      id: 'dup-native-id',
+      recordedAt: 1733800100000,
+      mealId: 'meal-native-existing',
+      captureSource: 'camera',
+      recordOrigin: 'capture_overwritten_by_edit',
+      editedAfterCapture: true,
+      editedAt: 1733800200000,
+      editCount: 1,
+      initialSelectionOutcome: 'explicit_none',
+      selection: { outcome: 'adopted_personal_dual_dish' },
+    };
 
+    const consolidatedRow = {
+      id: 'existing-native-id',
+      schema_version: 1,
+      recorded_at: 1733800000000,
+      meal_id: 'meal-native-existing',
+      capture_source: 'camera',
+      selection_outcome: 'adopted_personal_dual_dish',
+      adopted_model_id: 'personal_dual_dish',
+      payload_json: JSON.stringify({
+        ...existingV1DuplicateEdit,
+        id: 'existing-native-id',
+        recordedAt: 1733800000000,
+      }),
+    };
+
+    const mockTxn = {
+      execAsync: jest.fn().mockResolvedValue(undefined),
+      runAsync: jest.fn().mockResolvedValue(undefined),
+      getFirstAsync: jest.fn().mockResolvedValue(consolidatedRow),
+      getAllAsync: jest
+        .fn()
+        // Duplicate groups during v1 -> v2 migration
+        .mockResolvedValueOnce([{ meal_id: 'meal-native-existing' }])
+        // Duplicate rows for meal-native-existing
+        .mockResolvedValueOnce([
+          {
+            id: 'existing-native-id',
+            schema_version: 1,
+            recorded_at: 1733800000000,
+            meal_id: 'meal-native-existing',
+            capture_source: 'camera',
+            selection_outcome: 'explicit_none',
+            adopted_model_id: null,
+            payload_json: JSON.stringify(existingV1Capture),
+          },
+          {
+            id: 'dup-native-id',
+            schema_version: 1,
+            recorded_at: 1733800100000,
+            meal_id: 'meal-native-existing',
+            capture_source: 'camera',
+            selection_outcome: 'adopted_personal_dual_dish',
+            adopted_model_id: 'personal_dual_dish',
+            payload_json: JSON.stringify(existingV1DuplicateEdit),
+          },
+        ]),
+    };
     const mockDb = {
+      ...mockTxn,
       getFirstSync: jest.fn(() => ({ user_version: 1 })),
       execSync: jest.fn(),
-      runAsync: jest.fn().mockResolvedValue(undefined),
-      getFirstAsync: jest.fn().mockResolvedValue({
-        id: 'existing-native-id',
-        schema_version: 1,
-        recorded_at: 1733800000000,
-        meal_id: 'meal-native-existing',
-        capture_source: 'camera',
-        selection_outcome: 'explicit_none',
-        adopted_model_id: null,
-        payload_json: JSON.stringify(existingRecord),
-      }),
-      getAllAsync: jest.fn().mockResolvedValue([]),
+      withExclusiveTransactionAsync: jest.fn(
+        async (task: (txn: typeof mockTxn) => Promise<void>): Promise<void> => task(mockTxn)
+      ),
     };
     const mockOpenDatabaseSync = jest.fn(() => mockDb);
 
@@ -455,9 +520,25 @@ describe('aiComparisonLogRepository', () => {
           snapshot: createSampleSnapshot(),
         });
 
-      expect(mockDb.execSync).toHaveBeenCalledWith(
-        expect.stringContaining('idx_ai_comparison_logs_meal_id')
+      expect(mockDb.withExclusiveTransactionAsync).toHaveBeenCalledTimes(2);
+      // Migration consolidated duplicate meal_id rows BEFORE creating unique index and bumping user_version
+      expect(mockDb.runAsync).toHaveBeenCalledWith(
+        expect.stringContaining(
+          'DELETE FROM ai_model_comparison_logs WHERE meal_id = ? AND id != ?'
+        ),
+        'meal-native-existing',
+        'existing-native-id'
       );
+      expect(mockDb.execAsync).toHaveBeenCalledWith(
+        expect.stringContaining('DROP INDEX IF EXISTS idx_ai_comparison_logs_meal_id')
+      );
+      expect(mockDb.execAsync).toHaveBeenCalledWith(
+        expect.stringContaining('idx_ai_comparison_logs_meal_id_unique')
+      );
+      expect(mockDb.execAsync).toHaveBeenCalledWith(
+        expect.stringContaining('PRAGMA user_version = 2')
+      );
+      // Upsert ran UPDATE inside exclusive transaction carrying over editCount=1->2 and initialSelectionOutcome
       expect(mockDb.runAsync).toHaveBeenCalledWith(
         expect.stringContaining('UPDATE ai_model_comparison_logs'),
         1,
@@ -469,7 +550,72 @@ describe('aiComparisonLogRepository', () => {
         'existing-native-id'
       );
       expect(updated?.initialSelectionOutcome).toBe('explicit_none');
+      expect(updated?.editCount).toBe(2);
       expect(updated?.recordOrigin).toBe('capture_overwritten_by_edit');
     });
+  });
+
+  test('serializes concurrent capture + multiple edit upserts for the same mealId without losing editCount or initialSelectionOutcome', async () => {
+    const capturePromise = aiComparisonLogRepository.recordBestEffort({
+      mealId: 'meal-concurrent-1',
+      recordedAt: 1733800000000,
+      finalReview: {
+        source: 'camera',
+        mealName: '焼き魚',
+        cuisineType: '和食',
+        notes: '',
+        isHomemade: true,
+      },
+      snapshot: {
+        ...createSampleSnapshot(),
+        selection: { kind: 'explicit_none' },
+      },
+    });
+
+    const editPromise1 = aiComparisonLogRepository.upsertEditComparisonLogBestEffort({
+      mealId: 'meal-concurrent-1',
+      editedAt: 1733800100000,
+      finalReview: {
+        mealName: 'カレーライス',
+        cuisineType: '洋食',
+        notes: '',
+        isHomemade: true,
+      },
+      snapshot: createSampleSnapshot(),
+    });
+
+    const editPromise2 = aiComparisonLogRepository.upsertEditComparisonLogBestEffort({
+      mealId: 'meal-concurrent-1',
+      editedAt: 1733800200000,
+      finalReview: {
+        mealName: 'カツカレー',
+        cuisineType: '洋食',
+        notes: '',
+        isHomemade: true,
+      },
+      snapshot: {
+        ...createSampleSnapshot(),
+        selection: {
+          kind: 'adopted',
+          modelId: 'personal_dual_dish',
+          selectedMealNameRank: 1,
+        },
+      },
+    });
+
+    const [capRes, edit1Res, edit2Res] = await Promise.all([
+      capturePromise,
+      editPromise1,
+      editPromise2,
+    ]);
+
+    expect(capRes).not.toBeNull();
+    expect(edit1Res?.editCount).toBe(1);
+    expect(edit1Res?.initialSelectionOutcome).toBe('explicit_none');
+    expect(edit2Res?.editCount).toBe(2);
+    expect(edit2Res?.initialSelectionOutcome).toBe('explicit_none');
+    expect(edit2Res?.recordOrigin).toBe('capture_overwritten_by_edit');
+    expect(edit2Res?.selection.outcome).toBe('adopted_personal_dual_dish');
+    expect((await aiComparisonLogRepository.getSummary()).count).toBe(1);
   });
 });
