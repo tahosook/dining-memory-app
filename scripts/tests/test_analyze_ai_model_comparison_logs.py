@@ -353,6 +353,118 @@ class AnalyzeAiModelComparisonLogsTests(unittest.TestCase):
         self.assertIn("有効レコード数（重複排除後）: 0", markdown)
         self.assertIn("- 該当なし", markdown)
 
+    def test_load_jsonl_merges_overwritten_meal_ids_and_accepts_legacy_and_rejects_bad_provenance(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            day1 = Path(tmpdir) / "day1.jsonl"
+            day2 = Path(tmpdir) / "day2.jsonl"
+
+            # Legacy PR3 record (without recordOrigin / editedAfterCapture / editedAt / editCount / initialSelectionOutcome)
+            legacy_capture = make_record(
+                "log-m1",
+                outcome="explicit_none",
+                adopted_model_id=None,
+                meal_name_status="manual_only",
+                meal_name_final="手入力",
+                meal_name_similarity=None,
+            )
+
+            # Overwritten record exported later (same id & mealId, newer editedAt & editCount=1)
+            overwritten_edit = make_record(
+                "log-m1",
+                outcome="adopted_personal_dual_dish",
+                adopted_model_id="personal_dual_dish",
+                meal_name_status="kept_top1",
+                meal_name_final="焼き鮭",
+                meal_name_similarity=1.0,
+            )
+            overwritten_edit["recordOrigin"] = "capture_overwritten_by_edit"
+            overwritten_edit["editedAfterCapture"] = True
+            overwritten_edit["editedAt"] = 1733900000000
+            overwritten_edit["editCount"] = 1
+            overwritten_edit["initialSelectionOutcome"] = "explicit_none"
+
+            edit_only_legacy = make_record(
+                "log-legacy-1",
+                capture_source="edit",
+                outcome="adopted_cooking_method_9class",
+                adopted_model_id="cooking_method_9class",
+            )
+            edit_only_legacy["recordOrigin"] = "edit_only_no_capture_log"
+            edit_only_legacy["editedAfterCapture"] = True
+            edit_only_legacy["editedAt"] = 1733900500000
+            edit_only_legacy["editCount"] = 1
+            edit_only_legacy["initialSelectionOutcome"] = None
+
+            bad_origin = make_record("bad-origin")
+            bad_origin["recordOrigin"] = "invalid_origin"
+
+            bad_capture_src = make_record("bad-src", capture_source="unknown_src")
+
+            bad_edit_count = make_record("bad-cnt")
+            bad_edit_count["editCount"] = -1
+
+            day1.write_text(
+                json.dumps(legacy_capture, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+            )
+            day2.write_text(
+                "\n".join(
+                    [
+                        json.dumps(overwritten_edit, ensure_ascii=False),
+                        json.dumps(edit_only_legacy, ensure_ascii=False),
+                        json.dumps(bad_origin, ensure_ascii=False),
+                        json.dumps(bad_capture_src, ensure_ascii=False),
+                        json.dumps(bad_edit_count, ensure_ascii=False),
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+
+            # Verify merging works regardless of file order (day1 -> day2 AND day2 -> day1)
+            for ordered_paths in ([day1, day2], [day2, day1]):
+                records, ingest = analyzer.load_jsonl_records(ordered_paths)
+                self.assertEqual(len(records), 2)
+                self.assertEqual(ingest["valid_records"], 2)
+                self.assertEqual(ingest["duplicate_ids_skipped"], 0)
+                self.assertEqual(ingest["meal_id_overwrites_merged"], 1)
+                self.assertEqual(ingest["malformed_lines"], 3)
+
+                by_id = {r["id"]: r for r in records}
+                self.assertEqual(by_id["log-m1"]["recordOrigin"], "capture_overwritten_by_edit")
+                self.assertEqual(
+                    by_id["log-m1"]["selection"]["outcome"], "adopted_personal_dual_dish"
+                )
+
+                report_all = analyzer.analyze_records(records, ingest, origin_filter="all")
+                self.assertEqual(report_all["total_records"], 2)
+                self.assertAlmostEqual(
+                    report_all["selection_summary"]["adopted_total"]["rate"], 1.0
+                )
+                self.assertEqual(
+                    report_all["by_record_origin"]["capture_overwritten_by_edit"]["count"], 1
+                )
+                self.assertEqual(
+                    report_all["by_record_origin"]["edit_only_no_capture_log"]["count"], 1
+                )
+                self.assertEqual(report_all["edit_transitions"]["changed_selection_count"], 1)
+
+                report_capture = analyzer.analyze_records(records, ingest, origin_filter="capture")
+                self.assertEqual(report_capture["total_records"], 1)
+                self.assertEqual(report_capture["origin_filter"], "capture")
+
+                report_edit_only = analyzer.analyze_records(
+                    records, ingest, origin_filter="edit_only"
+                )
+                self.assertEqual(report_edit_only["total_records"], 1)
+                self.assertEqual(
+                    report_edit_only["by_record_origin"]["edit_only_no_capture_log"]["count"], 1
+                )
+
+                markdown = analyzer.format_markdown_report(report_all)
+                self.assertIn("mealId上書き統合数: 1", markdown)
+                self.assertIn("記録由来区分サマリー", markdown)
+
 
 if __name__ == "__main__":
     unittest.main()

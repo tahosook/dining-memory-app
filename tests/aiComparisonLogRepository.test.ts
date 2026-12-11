@@ -272,4 +272,204 @@ describe('aiComparisonLogRepository', () => {
     expect(warnSpy).toHaveBeenCalled();
     warnSpy.mockRestore();
   });
+
+  test('upsertEditComparisonLogBestEffort overwrites existing meal_id log while keeping count=1 and provenance', async () => {
+    await aiComparisonLogRepository.recordBestEffort({
+      mealId: 'meal-200',
+      recordedAt: 1733800000000,
+      finalReview: {
+        source: 'library',
+        mealName: 'カレーライス',
+        cuisineType: '洋食',
+        notes: '',
+        isHomemade: false,
+      },
+      snapshot: createSampleSnapshot(),
+    });
+
+    expect((await aiComparisonLogRepository.getSummary()).count).toBe(1);
+
+    const editSnapshot: MultiModelComparisonSnapshot = {
+      ...createSampleSnapshot(),
+      selection: {
+        kind: 'adopted',
+        modelId: 'personal_dual_dish',
+        selectedMealNameRank: 1,
+      },
+      draftTracking: {
+        ...createSampleSnapshot().draftTracking,
+        mealNameAutoFilledValue: 'カレー',
+        noteDraftAutoFilledValue: '主菜: カレー',
+      },
+    };
+
+    const firstEdit = await aiComparisonLogRepository.upsertEditComparisonLogBestEffort({
+      mealId: 'meal-200',
+      editedAt: 1733800100000,
+      finalReview: {
+        mealName: 'カレー',
+        cuisineType: '洋食',
+        notes: '主菜: カレー',
+        isHomemade: false,
+      },
+      snapshot: editSnapshot,
+    });
+
+    expect(firstEdit).not.toBeNull();
+    expect(firstEdit?.id).toBe('uuid-comparison-1');
+    expect(firstEdit?.recordedAt).toBe(1733800000000);
+    expect(firstEdit?.captureSource).toBe('library');
+    expect(firstEdit?.recordOrigin).toBe('capture_overwritten_by_edit');
+    expect(firstEdit?.editedAfterCapture).toBe(true);
+    expect(firstEdit?.editedAt).toBe(1733800100000);
+    expect(firstEdit?.editCount).toBe(1);
+    expect(firstEdit?.initialSelectionOutcome).toBe('adopted_cooking_method_9class');
+    expect(firstEdit?.selection.outcome).toBe('adopted_personal_dual_dish');
+    expect((await aiComparisonLogRepository.getSummary()).count).toBe(1);
+
+    // Second edit on the same meal preserves the original initialSelectionOutcome and increments editCount
+    const secondEdit = await aiComparisonLogRepository.upsertEditComparisonLogBestEffort({
+      mealId: 'meal-200',
+      editedAt: 1733800200000,
+      finalReview: {
+        mealName: 'チキンカレー',
+        cuisineType: '洋食',
+        notes: '主菜: カレー',
+        isHomemade: false,
+      },
+      snapshot: {
+        ...editSnapshot,
+        selection: { kind: 'explicit_none' },
+      },
+    });
+
+    expect(secondEdit?.id).toBe('uuid-comparison-1');
+    expect(secondEdit?.editCount).toBe(2);
+    expect(secondEdit?.initialSelectionOutcome).toBe('adopted_cooking_method_9class');
+    expect(secondEdit?.selection.outcome).toBe('explicit_none');
+    expect((await aiComparisonLogRepository.getSummary()).count).toBe(1);
+  });
+
+  test('upsertEditComparisonLogBestEffort creates edit_only_no_capture_log when no prior capture log exists', async () => {
+    (Crypto.randomUUID as jest.Mock).mockReturnValueOnce('uuid-legacy-edit-1');
+
+    const firstLegacyEdit = await aiComparisonLogRepository.upsertEditComparisonLogBestEffort({
+      mealId: 'legacy-meal-1',
+      editedAt: 1733800500000,
+      finalReview: {
+        mealName: 'カレーライス',
+        cuisineType: '洋食',
+        notes: '',
+        isHomemade: true,
+      },
+      snapshot: createSampleSnapshot(),
+    });
+
+    expect(firstLegacyEdit?.id).toBe('uuid-legacy-edit-1');
+    expect(firstLegacyEdit?.captureSource).toBe('edit');
+    expect(firstLegacyEdit?.recordOrigin).toBe('edit_only_no_capture_log');
+    expect(firstLegacyEdit?.editedAfterCapture).toBe(true);
+    expect(firstLegacyEdit?.editedAt).toBe(1733800500000);
+    expect(firstLegacyEdit?.editCount).toBe(1);
+    expect(firstLegacyEdit?.initialSelectionOutcome).toBeNull();
+    expect((await aiComparisonLogRepository.getSummary()).count).toBe(1);
+
+    // Second edit on that same legacy meal retains edit_only_no_capture_log and increments editCount
+    const secondLegacyEdit = await aiComparisonLogRepository.upsertEditComparisonLogBestEffort({
+      mealId: 'legacy-meal-1',
+      editedAt: 1733800600000,
+      finalReview: {
+        mealName: 'カレーライス',
+        cuisineType: '洋食',
+        notes: '',
+        isHomemade: true,
+      },
+      snapshot: createSampleSnapshot(),
+    });
+
+    expect(secondLegacyEdit?.id).toBe('uuid-legacy-edit-1');
+    expect(secondLegacyEdit?.captureSource).toBe('edit');
+    expect(secondLegacyEdit?.recordOrigin).toBe('edit_only_no_capture_log');
+    expect(secondLegacyEdit?.editCount).toBe(2);
+    expect(secondLegacyEdit?.initialSelectionOutcome).toBeNull();
+    expect((await aiComparisonLogRepository.getSummary()).count).toBe(1);
+  });
+
+  test('native SQLite upsert executes UPDATE for existing meal_id and creates meal_id index on existing DBs', async () => {
+    const existingRecord = {
+      schemaVersion: 1,
+      id: 'existing-native-id',
+      recordedAt: 1733800000000,
+      mealId: 'meal-native-existing',
+      captureSource: 'camera',
+      recordOrigin: 'capture_only',
+      editedAfterCapture: false,
+      editedAt: null,
+      editCount: 0,
+      initialSelectionOutcome: null,
+      selection: { outcome: 'explicit_none' },
+    };
+
+    const mockDb = {
+      getFirstSync: jest.fn(() => ({ user_version: 1 })),
+      execSync: jest.fn(),
+      runAsync: jest.fn().mockResolvedValue(undefined),
+      getFirstAsync: jest.fn().mockResolvedValue({
+        id: 'existing-native-id',
+        schema_version: 1,
+        recorded_at: 1733800000000,
+        meal_id: 'meal-native-existing',
+        capture_source: 'camera',
+        selection_outcome: 'explicit_none',
+        adopted_model_id: null,
+        payload_json: JSON.stringify(existingRecord),
+      }),
+      getAllAsync: jest.fn().mockResolvedValue([]),
+    };
+    const mockOpenDatabaseSync = jest.fn(() => mockDb);
+
+    await jest.isolateModulesAsync(async () => {
+      jest.doMock('react-native', () => ({
+        Platform: { OS: 'android' },
+      }));
+      jest.doMock('expo-sqlite', () => ({
+        openDatabaseSync: mockOpenDatabaseSync,
+      }));
+      jest.doMock('expo-crypto', () => ({
+        randomUUID: jest.fn(() => 'unused-uuid'),
+      }));
+
+      const nativeModule =
+        require('../src/database/services/aiComparisonLogRepository') as typeof import('../src/database/services/aiComparisonLogRepository');
+
+      const updated =
+        await nativeModule.aiComparisonLogRepository.upsertEditComparisonLogBestEffort({
+          mealId: 'meal-native-existing',
+          editedAt: 1733800900000,
+          finalReview: {
+            mealName: 'カレーライス',
+            cuisineType: '洋食',
+            notes: '',
+            isHomemade: true,
+          },
+          snapshot: createSampleSnapshot(),
+        });
+
+      expect(mockDb.execSync).toHaveBeenCalledWith(
+        expect.stringContaining('idx_ai_comparison_logs_meal_id')
+      );
+      expect(mockDb.runAsync).toHaveBeenCalledWith(
+        expect.stringContaining('UPDATE ai_model_comparison_logs'),
+        1,
+        1733800000000,
+        'camera',
+        'adopted_cooking_method_9class',
+        'cooking_method_9class',
+        expect.any(String),
+        'existing-native-id'
+      );
+      expect(updated?.initialSelectionOutcome).toBe('explicit_none');
+      expect(updated?.recordOrigin).toBe('capture_overwritten_by_edit');
+    });
+  });
 });

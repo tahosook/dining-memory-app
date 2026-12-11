@@ -6,7 +6,10 @@ import { Platform } from 'react-native';
 import {
   AI_COMPARISON_LOG_SCHEMA_VERSION,
   buildAiComparisonLogRecord,
+  type AiComparisonCaptureSource,
   type AiComparisonLogRecord,
+  type AiComparisonRecordOrigin,
+  type AiComparisonSelectionOutcome,
 } from '../../domain/ai/aiComparisonOutcome';
 import { ensureTrailingSlash } from '../../domain/backup';
 import type { CaptureReviewState } from '../../hooks/cameraCapture/captureReviewState';
@@ -15,6 +18,9 @@ import { sanitizeLogObject } from '../../utils/logSanitizer';
 
 const AI_COMPARISON_DB_NAME = 'DiningMemoryAiComparison.db';
 export const AI_COMPARISON_DB_SCHEMA_VERSION = 1;
+
+const AI_COMPARISON_LOGS_MEAL_ID_INDEX_SQL =
+  'CREATE INDEX IF NOT EXISTS idx_ai_comparison_logs_meal_id ON ai_model_comparison_logs(meal_id);';
 
 const AI_COMPARISON_LOGS_TABLE_SQL = `
   CREATE TABLE IF NOT EXISTS ai_model_comparison_logs (
@@ -28,6 +34,7 @@ const AI_COMPARISON_LOGS_TABLE_SQL = `
     payload_json TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_ai_comparison_logs_recorded_at ON ai_model_comparison_logs(recorded_at);
+  ${AI_COMPARISON_LOGS_MEAL_ID_INDEX_SQL}
 `;
 
 interface PersistedAiComparisonLogRow {
@@ -63,6 +70,13 @@ export interface RecordBestEffortComparisonLogParams {
   recordedAt?: number;
 }
 
+export interface UpsertEditComparisonLogParams {
+  mealId: string;
+  finalReview: Pick<CaptureReviewState, 'mealName' | 'cuisineType' | 'notes' | 'isHomemade'>;
+  snapshot: MultiModelComparisonSnapshot;
+  editedAt?: number;
+}
+
 let comparisonDb: SQLiteDatabase | null = null;
 let comparisonInitialized = false;
 let memoryComparisonLogs: PersistedAiComparisonLogRow[] = [];
@@ -82,6 +96,8 @@ function ensureComparisonDatabase(): SQLiteDatabase {
     if (currentVersion < AI_COMPARISON_DB_SCHEMA_VERSION) {
       comparisonDb.execSync(AI_COMPARISON_LOGS_TABLE_SQL);
       comparisonDb.execSync(`PRAGMA user_version = ${AI_COMPARISON_DB_SCHEMA_VERSION}`);
+    } else {
+      comparisonDb.execSync(AI_COMPARISON_LOGS_MEAL_ID_INDEX_SQL);
     }
     comparisonInitialized = true;
   }
@@ -115,6 +131,28 @@ export function generateAiComparisonJsonlFileName(date: Date = new Date()): stri
   return `dining-memory-ai-comparison-${datePart}-${timePart}.jsonl`;
 }
 
+function parseExistingPayload(payloadJson: string): Partial<AiComparisonLogRecord> | null {
+  try {
+    const parsed = JSON.parse(payloadJson) as unknown;
+    return parsed && typeof parsed === 'object' ? (parsed as Partial<AiComparisonLogRecord>) : null;
+  } catch {
+    return null;
+  }
+}
+
+function toPersistedRow(record: AiComparisonLogRecord): PersistedAiComparisonLogRow {
+  return {
+    id: record.id,
+    schema_version: AI_COMPARISON_LOG_SCHEMA_VERSION,
+    recorded_at: record.recordedAt,
+    meal_id: record.mealId,
+    capture_source: record.captureSource,
+    selection_outcome: record.selection.outcome,
+    adopted_model_id: record.selection.adoptedModelId,
+    payload_json: JSON.stringify(record),
+  };
+}
+
 export const aiComparisonLogRepository = {
   async recordBestEffort(
     params: RecordBestEffortComparisonLogParams
@@ -130,19 +168,14 @@ export const aiComparisonLogRepository = {
         mealId: params.mealId,
         finalReview: params.finalReview,
         snapshot: params.snapshot,
+        recordOrigin: 'capture_only',
+        editedAfterCapture: false,
+        editedAt: null,
+        editCount: 0,
+        initialSelectionOutcome: null,
       });
 
-      const payloadJson = JSON.stringify(record);
-      const row: PersistedAiComparisonLogRow = {
-        id: record.id,
-        schema_version: AI_COMPARISON_LOG_SCHEMA_VERSION,
-        recorded_at: record.recordedAt,
-        meal_id: record.mealId,
-        capture_source: record.captureSource,
-        selection_outcome: record.selection.outcome,
-        adopted_model_id: record.selection.adoptedModelId,
-        payload_json: payloadJson,
-      };
+      const row = toPersistedRow(record);
 
       if (isNativeRuntime()) {
         const db = ensureComparisonDatabase();
@@ -167,6 +200,147 @@ export const aiComparisonLogRepository = {
       return record;
     } catch (error) {
       console.warn('Failed to record AI comparison log:', sanitizeLogObject(error));
+      return null;
+    }
+  },
+
+  async upsertEditComparisonLogBestEffort(
+    params: UpsertEditComparisonLogParams
+  ): Promise<AiComparisonLogRecord | null> {
+    try {
+      await initializeComparisonDb();
+
+      const editedAt = params.editedAt ?? Date.now();
+      let existingRow: PersistedAiComparisonLogRow | null = null;
+      let existingMemoryIndex = -1;
+
+      if (isNativeRuntime()) {
+        const db = ensureComparisonDatabase();
+        existingRow = await db.getFirstAsync<PersistedAiComparisonLogRow>(
+          `SELECT id, schema_version, recorded_at, meal_id, capture_source,
+                  selection_outcome, adopted_model_id, payload_json
+           FROM ai_model_comparison_logs
+           WHERE meal_id = ?
+           ORDER BY recorded_at DESC, id DESC
+           LIMIT 1`,
+          params.mealId
+        );
+      } else {
+        existingMemoryIndex = memoryComparisonLogs.findIndex(
+          item => item.meal_id === params.mealId
+        );
+        existingRow = existingMemoryIndex >= 0 ? memoryComparisonLogs[existingMemoryIndex] : null;
+      }
+
+      let record: AiComparisonLogRecord;
+
+      if (existingRow) {
+        const existingPayload = parseExistingPayload(existingRow.payload_json);
+        const existingCaptureSource = (existingPayload?.captureSource ??
+          existingRow.capture_source) as AiComparisonCaptureSource;
+        const wasEditOnly =
+          existingPayload?.recordOrigin === 'edit_only_no_capture_log' ||
+          existingCaptureSource === 'edit';
+        const prevEditCount =
+          typeof existingPayload?.editCount === 'number' &&
+          Number.isFinite(existingPayload.editCount)
+            ? existingPayload.editCount
+            : 0;
+
+        const recordOrigin: AiComparisonRecordOrigin = wasEditOnly
+          ? 'edit_only_no_capture_log'
+          : 'capture_overwritten_by_edit';
+
+        const initialSelectionOutcome: AiComparisonSelectionOutcome | null = wasEditOnly
+          ? null
+          : (existingPayload?.initialSelectionOutcome ??
+            existingPayload?.selection?.outcome ??
+            (existingRow.selection_outcome as AiComparisonSelectionOutcome));
+
+        record = buildAiComparisonLogRecord({
+          id: existingRow.id,
+          recordedAt: existingRow.recorded_at,
+          mealId: params.mealId,
+          finalReview: {
+            source: existingCaptureSource,
+            mealName: params.finalReview.mealName,
+            cuisineType: params.finalReview.cuisineType,
+            notes: params.finalReview.notes,
+            isHomemade: params.finalReview.isHomemade,
+          },
+          snapshot: params.snapshot,
+          recordOrigin,
+          editedAfterCapture: true,
+          editedAt,
+          editCount: prevEditCount + 1,
+          initialSelectionOutcome,
+        });
+
+        const updatedRow = toPersistedRow(record);
+        if (isNativeRuntime()) {
+          const db = ensureComparisonDatabase();
+          await db.runAsync(
+            `UPDATE ai_model_comparison_logs
+             SET schema_version = ?, recorded_at = ?, capture_source = ?,
+                 selection_outcome = ?, adopted_model_id = ?, payload_json = ?
+             WHERE id = ?`,
+            updatedRow.schema_version,
+            updatedRow.recorded_at,
+            updatedRow.capture_source,
+            updatedRow.selection_outcome,
+            updatedRow.adopted_model_id,
+            updatedRow.payload_json,
+            updatedRow.id
+          );
+        } else {
+          memoryComparisonLogs[existingMemoryIndex] = updatedRow;
+        }
+      } else {
+        const id = Crypto.randomUUID();
+        record = buildAiComparisonLogRecord({
+          id,
+          recordedAt: editedAt,
+          mealId: params.mealId,
+          finalReview: {
+            source: 'edit',
+            mealName: params.finalReview.mealName,
+            cuisineType: params.finalReview.cuisineType,
+            notes: params.finalReview.notes,
+            isHomemade: params.finalReview.isHomemade,
+          },
+          snapshot: params.snapshot,
+          recordOrigin: 'edit_only_no_capture_log',
+          editedAfterCapture: true,
+          editedAt,
+          editCount: 1,
+          initialSelectionOutcome: null,
+        });
+
+        const insertedRow = toPersistedRow(record);
+        if (isNativeRuntime()) {
+          const db = ensureComparisonDatabase();
+          await db.runAsync(
+            `INSERT INTO ai_model_comparison_logs (
+              id, schema_version, recorded_at, meal_id, capture_source,
+              selection_outcome, adopted_model_id, payload_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            insertedRow.id,
+            insertedRow.schema_version,
+            insertedRow.recorded_at,
+            insertedRow.meal_id,
+            insertedRow.capture_source,
+            insertedRow.selection_outcome,
+            insertedRow.adopted_model_id,
+            insertedRow.payload_json
+          );
+        } else {
+          memoryComparisonLogs.push(insertedRow);
+        }
+      }
+
+      return record;
+    } catch (error) {
+      console.warn('Failed to upsert edit AI comparison log:', sanitizeLogObject(error));
       return null;
     }
   },
