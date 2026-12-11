@@ -22,16 +22,35 @@ export function sanitizeUriForLog(uri?: string): string | undefined {
   return 'file://...';
 }
 
+const SECRET_MASK = '[MASKED_SECRET]';
+
+function maskSecretsInText(text: string): string {
+  return text
+    .replace(
+      /([?&](?:key|api_?key)=)(?:\[MASKED_SECRET\]|[^&\s'"<>,;()[\]{}]+)/gi,
+      `$1${SECRET_MASK}`
+    )
+    .replace(
+      /((?:x-goog-api-key|api_?key|access_token)\s*[:=]\s*["']?)(?:\[MASKED_SECRET\]|[^\s"',;}\]]+)/gi,
+      `$1${SECRET_MASK}`
+    )
+    .replace(/(Bearer\s+)(?:\[MASKED_SECRET\]|[A-Za-z0-9._~+/-]+=*)/gi, `$1${SECRET_MASK}`)
+    .replace(/AIza[0-9A-Za-z_-]{20,}/g, SECRET_MASK);
+}
+
 /**
- * Sanitizes embedded URIs and absolute paths within a text string (e.g. Error message or stack trace).
+ * Sanitizes embedded URIs, absolute paths, and API secrets within a text string (e.g. Error message or stack trace).
  */
 export function sanitizeTextForLog(text: string): string {
   if (!text || typeof text !== 'string') {
     return text;
   }
 
+  // 0. Mask API keys and authorization tokens before path/URI pattern passes
+  let result = maskSecretsInText(text);
+
   // 1. Mask file:// URIs (e.g. file:///data/user/0/app/files/photo.jpg -> file://.../photo.jpg)
-  let result = text.replace(/file:\/\/[^\s'"<>,;()[\]{}]+/g, match => {
+  result = result.replace(/file:\/\/[^\s'"<>,;()[\]{}]+/g, match => {
     return sanitizeUriForLog(match) ?? match;
   });
 
@@ -67,6 +86,30 @@ function isUriKey(key: string): boolean {
   return lowerKey.includes('uri') || lowerKey.includes('path') || lowerKey.includes('url');
 }
 
+function isSecretKey(key: string): boolean {
+  const lowerKey = key.toLowerCase();
+  return (
+    lowerKey.includes('apikey') ||
+    lowerKey.includes('api_key') ||
+    lowerKey.includes('api-key') ||
+    lowerKey === 'authorization' ||
+    lowerKey.includes('secret') ||
+    lowerKey.includes('password') ||
+    lowerKey.includes('token') ||
+    lowerKey.includes('credential')
+  );
+}
+
+function sanitizeStringProperty(key: string, value: string): string {
+  if (isSecretKey(key)) {
+    return value ? SECRET_MASK : '';
+  }
+  if (isUriKey(key)) {
+    return sanitizeUriForLog(value) ?? '';
+  }
+  return sanitizeTextForLog(value);
+}
+
 /**
  * Recursively sanitizes any URI/path strings within an object.
  */
@@ -96,7 +139,7 @@ export function sanitizeLogObject<T>(obj: T): T {
         continue;
       }
       if (typeof value === 'string') {
-        target[key] = isUriKey(key) ? sanitizeUriForLog(value) : sanitizeTextForLog(value);
+        target[key] = sanitizeStringProperty(key, value);
       } else if (typeof value === 'object' && value !== null) {
         target[key] = sanitizeLogObject(value);
       } else {
@@ -110,7 +153,7 @@ export function sanitizeLogObject<T>(obj: T): T {
     const sanitized: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(obj)) {
       if (typeof value === 'string') {
-        sanitized[key] = isUriKey(key) ? sanitizeUriForLog(value) : sanitizeTextForLog(value);
+        sanitized[key] = sanitizeStringProperty(key, value);
       } else if (typeof value === 'object' && value !== null) {
         sanitized[key] = sanitizeLogObject(value);
       } else {

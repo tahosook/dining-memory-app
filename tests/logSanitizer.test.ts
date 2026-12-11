@@ -294,4 +294,53 @@ describe('logSanitizer', () => {
       expect(sanitized.name).toBe('Error');
     });
   });
+
+  describe('API key and secret masking', () => {
+    it('masks Google API keys (AIza...) and query key parameters in text and errors', () => {
+      const fakeKey = 'AIzaSyFakeSecretToken1234567890abcd';
+      expect(sanitizeTextForLog(`Request failed with key=${fakeKey}`)).toBe(
+        'Request failed with key=[MASKED_SECRET]'
+      );
+      expect(
+        sanitizeTextForLog(`https://generativelanguage.googleapis.com/v1beta/models?key=${fakeKey}`)
+      ).toBe('https://generativelanguage.googleapis.com/v1beta/models?key=[MASKED_SECRET]');
+      expect(sanitizeTextForLog(`x-goog-api-key: ${fakeKey}`)).toBe(
+        'x-goog-api-key: [MASKED_SECRET]'
+      );
+
+      const error = new Error(`Rejected key ${fakeKey}`);
+      const sanitizedError = sanitizeLogObject(error);
+      expect(sanitizedError.message).toBe('Rejected key [MASKED_SECRET]');
+      expect(sanitizedError.message).not.toContain(fakeKey);
+    });
+
+    it('masks secret-like property keys inside nested objects and headers', () => {
+      const input = {
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': 'secret-header-value',
+          Authorization: 'Bearer raw-token-value',
+        },
+        apiKey: 'secret-api-key',
+        accessToken: 'secret-access-token',
+        nested: {
+          clientSecret: 'super-secret',
+        },
+      };
+
+      const sanitized = sanitizeLogObject(input);
+      expect(sanitized).toEqual({
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': '[MASKED_SECRET]',
+          Authorization: '[MASKED_SECRET]',
+        },
+        apiKey: '[MASKED_SECRET]',
+        accessToken: '[MASKED_SECRET]',
+        nested: {
+          clientSecret: '[MASKED_SECRET]',
+        },
+      });
+    });
+  });
 });

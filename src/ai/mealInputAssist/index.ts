@@ -1,5 +1,17 @@
 export { normalizeMealInputAssistResult } from './normalizer';
 export {
+  GEMINI_FLASH_LITE_DISPLAY_NAME,
+  GEMINI_FLASH_LITE_MODEL_ID,
+  GEMINI_FLASH_LITE_SOURCE_ID,
+} from './geminiConfig';
+export {
+  classifyWithGeminiFlashLite,
+  prepareGeminiPhotoBase64,
+  type GeminiFlashLiteClassifyInput,
+  type GeminiFlashLiteErrorCode,
+  type GeminiFlashLiteOutcome,
+} from './geminiFlashLiteProvider';
+export {
   deriveSceneFromDishes,
   normalizeMediaPipeStaticImageResult,
 } from './mediapipeStaticImageNormalizer';
