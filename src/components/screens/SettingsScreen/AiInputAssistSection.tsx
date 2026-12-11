@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import type {
   MealInputAssistModelDownloadProgress,
   MealInputAssistModelStatus,
@@ -12,6 +12,7 @@ import {
   formatComparisonLogBytes,
   type AiAssistState,
   type ComparisonLogActionState,
+  type GeminiActionState,
   type ModelActionState,
 } from '../../../hooks/settings';
 import { AiDownloadProgressCard } from './AiDownloadProgressCard';
@@ -50,6 +51,16 @@ export function AiInputAssistSection({
   comparisonLogActionState,
   onExportComparisonLogs,
   onDeleteComparisonLogs,
+  geminiEnabled,
+  geminiHasApiKey,
+  geminiMaskedApiKey,
+  geminiConfigLoading,
+  geminiActionState,
+  geminiApiKeyInput,
+  onChangeGeminiApiKeyInput,
+  onToggleGeminiAssist,
+  onSaveGeminiApiKey,
+  onClearGeminiApiKey,
 }: {
   aiAssistState: AiAssistState;
   aiInputAssistEnabled: boolean;
@@ -78,10 +89,22 @@ export function AiInputAssistSection({
   comparisonLogActionState: ComparisonLogActionState;
   onExportComparisonLogs: () => void;
   onDeleteComparisonLogs: () => void;
+  geminiEnabled: boolean;
+  geminiHasApiKey: boolean;
+  geminiMaskedApiKey: string | null;
+  geminiConfigLoading: boolean;
+  geminiActionState: GeminiActionState;
+  geminiApiKeyInput: string;
+  onChangeGeminiApiKeyInput: (value: string) => void;
+  onToggleGeminiAssist: (nextValue: boolean) => void;
+  onSaveGeminiApiKey: () => void;
+  onClearGeminiApiKey: () => void;
 }) {
   const [showAiDetails, setShowAiDetails] = useState(false);
   const comparisonLogEmpty = comparisonLogSummary.count === 0;
   const comparisonLogBusy = comparisonLogActionState !== 'idle';
+  const geminiBusy = geminiActionState !== 'idle';
+  const canSaveGeminiKey = !geminiBusy && geminiApiKeyInput.trim().length > 0;
 
   return (
     <SettingsSection title="AI入力補助">
@@ -237,6 +260,90 @@ export function AiInputAssistSection({
           )}
         </View>
       ) : null}
+      <View style={localStyles.geminiBlock} testID="gemini-assist-section">
+        <Text style={localStyles.settingTitle}>クラウドAI候補（Gemini Flash-Lite・任意）</Text>
+        <Text style={localStyles.settingDescription}>
+          メインの「AI入力補助を使う」がオンのとき、ローカル3モデルに加えて Gemini (Flash-Lite)
+          の判定を4つ目の候補として並べます。オン時のみ EXIF（位置情報等）を除去した縮小写真を
+          Google Gemini API へ送信し、メモや位置情報・APIキーはバックアップZIPに含めません。
+        </Text>
+        <View style={localStyles.settingRow}>
+          <View style={localStyles.settingTextBlock}>
+            <Text style={localStyles.settingTitle}>Gemini（Flash-Lite）を候補に追加</Text>
+            <Text style={localStyles.settingHint}>
+              {geminiHasApiKey
+                ? 'オン時のみ撮影・編集でクラウド候補を取得します。'
+                : '先に API キーを保存するとオンにできます。'}
+            </Text>
+          </View>
+          <Switch
+            value={geminiEnabled}
+            onValueChange={onToggleGeminiAssist}
+            disabled={!geminiHasApiKey || geminiConfigLoading || geminiBusy}
+            testID="gemini-assist-toggle"
+            accessibilityLabel="Gemini（Flash-Lite）を候補に追加"
+          />
+        </View>
+        <Text style={settingsStyles.metaText} testID="gemini-api-key-status">
+          {geminiConfigLoading
+            ? 'Gemini 設定を確認しています...'
+            : geminiHasApiKey
+              ? `API キー: 登録済み（${geminiMaskedApiKey ?? '••••••••'}）`
+              : 'API キー: 未登録'}
+        </Text>
+        <TextInput
+          style={localStyles.apiKeyInput}
+          value={geminiApiKeyInput}
+          onChangeText={onChangeGeminiApiKeyInput}
+          placeholder="Gemini API キーを入力 (AIza...)"
+          placeholderTextColor={Colors.gray}
+          secureTextEntry
+          autoCapitalize="none"
+          autoCorrect={false}
+          editable={!geminiBusy}
+          testID="gemini-api-key-input"
+          accessibilityLabel="Gemini API キー"
+        />
+        <TouchableOpacity
+          style={[
+            settingsStyles.actionButton,
+            !canSaveGeminiKey ? settingsStyles.actionButtonDisabled : null,
+          ]}
+          onPress={onSaveGeminiApiKey}
+          disabled={!canSaveGeminiKey}
+          testID="save-gemini-api-key-button"
+          accessibilityRole="button"
+          accessibilityLabel={geminiHasApiKey ? 'API キーを更新' : 'API キーを保存'}
+          accessibilityState={{ disabled: !canSaveGeminiKey }}
+        >
+          <Text style={settingsStyles.actionButtonText}>
+            {geminiActionState === 'saving'
+              ? '保存中...'
+              : geminiHasApiKey
+                ? 'API キーを更新'
+                : 'API キーを保存'}
+          </Text>
+        </TouchableOpacity>
+        {geminiHasApiKey ? (
+          <TouchableOpacity
+            style={[
+              settingsStyles.dangerOutlineButton,
+              geminiBusy ? settingsStyles.actionButtonDisabled : null,
+            ]}
+            onPress={onClearGeminiApiKey}
+            disabled={geminiBusy}
+            testID="clear-gemini-api-key-button"
+            accessibilityRole="button"
+            accessibilityLabel="API キーを削除"
+            accessibilityState={{ disabled: geminiBusy }}
+          >
+            <Text style={settingsStyles.dangerOutlineButtonText}>
+              {geminiActionState === 'deleting' ? '削除中...' : 'API キーを削除'}
+            </Text>
+          </TouchableOpacity>
+        ) : null}
+      </View>
+
       <View style={localStyles.comparisonLogBlock} testID="ai-comparison-log-section">
         <Text style={localStyles.settingTitle}>AIモデル比較ログ（テキストのみ）</Text>
         <Text style={localStyles.settingDescription}>
@@ -328,5 +435,22 @@ const localStyles = StyleSheet.create({
     paddingTop: 12,
     marginTop: 4,
     gap: 8,
+  },
+  geminiBlock: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: '#e2e2e2',
+    paddingTop: 12,
+    marginTop: 4,
+    gap: 8,
+  },
+  apiKeyInput: {
+    borderWidth: 1,
+    borderColor: '#d0d0d0',
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 14,
+    color: Colors.text,
+    backgroundColor: Colors.white,
   },
 });

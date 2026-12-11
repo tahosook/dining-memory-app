@@ -11,6 +11,7 @@ import {
   useSettingsAiComparisonLogs,
   useSettingsAiInputAssist,
   useSettingsDataManagement,
+  useSettingsGeminiAssist,
   useSettingsMediaPipeDev,
   useSettingsOtaUpdate,
 } from '../../hooks/settings';
@@ -18,6 +19,7 @@ import {
 export default function SettingsScreen() {
   const aiAssist = useSettingsAiInputAssist();
   const aiComparisonLogs = useSettingsAiComparisonLogs();
+  const geminiAssist = useSettingsGeminiAssist();
   const mediaPipeDev = useSettingsMediaPipeDev({
     onRuntimeStatusRefresh: aiAssist.loadLocalAiRuntimeStatus,
   });
@@ -30,6 +32,7 @@ export default function SettingsScreen() {
     handleDeleteAllModels: deleteAllAiModels,
   } = aiAssist;
   const { loadComparisonLogSummary } = aiComparisonLogs;
+  const { loadGeminiConfig } = geminiAssist;
   const { loadMediaPipeModelStatus } = mediaPipeDev;
 
   useFocusEffect(
@@ -38,11 +41,13 @@ export default function SettingsScreen() {
       reloadLocalAiSection().catch(() => undefined);
       loadMediaPipeModelStatus().catch(() => undefined);
       loadComparisonLogSummary().catch(() => undefined);
+      loadGeminiConfig().catch(() => undefined);
     }, [
       loadAiInputAssistSetting,
       reloadLocalAiSection,
       loadMediaPipeModelStatus,
       loadComparisonLogSummary,
+      loadGeminiConfig,
     ])
   );
 
@@ -83,6 +88,16 @@ export default function SettingsScreen() {
         comparisonLogActionState={aiComparisonLogs.comparisonLogActionState}
         onExportComparisonLogs={aiComparisonLogs.handleExportComparisonLogs}
         onDeleteComparisonLogs={aiComparisonLogs.handleDeleteComparisonLogs}
+        geminiEnabled={geminiAssist.geminiEnabled}
+        geminiHasApiKey={geminiAssist.geminiHasApiKey}
+        geminiMaskedApiKey={geminiAssist.geminiMaskedApiKey}
+        geminiConfigLoading={geminiAssist.geminiConfigLoading}
+        geminiActionState={geminiAssist.geminiActionState}
+        geminiApiKeyInput={geminiAssist.geminiApiKeyInput}
+        onChangeGeminiApiKeyInput={geminiAssist.setGeminiApiKeyInput}
+        onToggleGeminiAssist={geminiAssist.handleToggleGeminiAssist}
+        onSaveGeminiApiKey={geminiAssist.handleSaveGeminiApiKey}
+        onClearGeminiApiKey={geminiAssist.handleClearGeminiApiKey}
       />
 
       {mediaPipeDev.showMediaPipeDevSection ? (

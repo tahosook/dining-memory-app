@@ -11,3 +11,4 @@ export {
   formatComparisonLogBytes,
   type ComparisonLogActionState,
 } from './useSettingsAiComparisonLogs';
+export { useSettingsGeminiAssist, type GeminiActionState } from './useSettingsGeminiAssist';

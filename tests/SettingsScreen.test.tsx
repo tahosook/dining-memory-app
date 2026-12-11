@@ -15,6 +15,7 @@ import { MealService } from '../src/database/services/MealService';
 import { AppSettingsService } from '../src/database/services/AppSettingsService';
 import { BackupService } from '../src/database/services/BackupService';
 import { aiComparisonLogRepository } from '../src/database/services/aiComparisonLogRepository';
+import { geminiAssistConfigStore } from '../src/database/services/geminiAssistConfigStore';
 import { getLocalAiRuntimeStatusSnapshot } from '../src/ai/runtime';
 import {
   cleanupOrphanedDualMediaPipeModel,
@@ -77,6 +78,15 @@ jest.mock('../src/database/services/aiComparisonLogRepository', () => ({
     getSummary: jest.fn(),
     exportLogsAsJsonl: jest.fn(),
     clearAllLogs: jest.fn(),
+  },
+}));
+
+jest.mock('../src/database/services/geminiAssistConfigStore', () => ({
+  geminiAssistConfigStore: {
+    getStatus: jest.fn(),
+    setEnabled: jest.fn(),
+    setApiKey: jest.fn(),
+    clearApiKey: jest.fn(),
   },
 }));
 
@@ -274,6 +284,28 @@ describe('SettingsScreen', () => {
       byteSize: 2560,
     });
     (aiComparisonLogRepository.clearAllLogs as jest.Mock).mockResolvedValue(undefined);
+    (geminiAssistConfigStore.getStatus as jest.Mock).mockResolvedValue({
+      enabled: false,
+      hasApiKey: false,
+      maskedApiKey: null,
+    });
+    (geminiAssistConfigStore.setEnabled as jest.Mock).mockImplementation(
+      async (enabled: boolean) => ({
+        enabled,
+        hasApiKey: true,
+        maskedApiKey: '••••••••1234',
+      })
+    );
+    (geminiAssistConfigStore.setApiKey as jest.Mock).mockResolvedValue({
+      enabled: false,
+      hasApiKey: true,
+      maskedApiKey: '••••••••1234',
+    });
+    (geminiAssistConfigStore.clearApiKey as jest.Mock).mockResolvedValue({
+      enabled: false,
+      hasApiKey: false,
+      maskedApiKey: null,
+    });
   });
 
   afterEach(() => {
@@ -297,7 +329,7 @@ describe('SettingsScreen', () => {
     ).toBeTruthy();
     expect(
       getByText(
-        'AI入力補助は写真を外部送信しません。ただし、AI入力補助のモデルデータをダウンロードする時だけ外部通信が発生します。'
+        '既定のAI入力補助は端末内のみで動作し写真を外部送信しません（モデルダウンロード時のみ通信）。設定で任意オプションの Gemini（Flash-Lite）を有効にした場合のみ、EXIFを除去した縮小写真を Gemini API へ送信します。'
       )
     ).toBeTruthy();
     expect(getByText('状態: 未準備')).toBeTruthy();
@@ -1342,6 +1374,69 @@ describe('SettingsScreen', () => {
       expect((await findByTestId('ai-comparison-log-summary')).props.children).toBe(
         '蓄積件数: 0件（推定 0 B）'
       );
+    });
+  });
+
+  describe('Gemini Flash-Lite settings management', () => {
+    test('keeps Gemini toggle disabled without API key, saves key, toggles on, and clears key', async () => {
+      const { findByTestId, getByTestId, queryByTestId } = render(<SettingsScreen />);
+      await triggerLatestFocus();
+
+      const statusText = await findByTestId('gemini-api-key-status');
+      expect(statusText.props.children).toBe('API キー: 未登録');
+
+      const toggle = getByTestId('gemini-assist-toggle');
+      expect(toggle.props.disabled).toBe(true);
+      expect(toggle.props.value).toBe(false);
+      expect(queryByTestId('clear-gemini-api-key-button')).toBeNull();
+
+      fireEvent.changeText(getByTestId('gemini-api-key-input'), 'AIzaSySettingsKey1234');
+      fireEvent.press(getByTestId('save-gemini-api-key-button'));
+
+      await waitFor(() => {
+        expect(geminiAssistConfigStore.setApiKey).toHaveBeenCalledWith('AIzaSySettingsKey1234');
+        expect(Alert.alert).toHaveBeenCalledWith(
+          '保存完了',
+          'Gemini API キーを端末内に保存しました。'
+        );
+      });
+
+      expect(getByTestId('gemini-api-key-status').props.children).toBe(
+        'API キー: 登録済み（••••••••1234）'
+      );
+      expect(getByTestId('gemini-assist-toggle').props.disabled).toBe(false);
+
+      fireEvent(getByTestId('gemini-assist-toggle'), 'valueChange', true);
+      await waitFor(() => {
+        expect(geminiAssistConfigStore.setEnabled).toHaveBeenCalledWith(true);
+      });
+      expect(getByTestId('gemini-assist-toggle').props.value).toBe(true);
+
+      fireEvent.press(getByTestId('clear-gemini-api-key-button'));
+      await waitFor(() => {
+        expect(Alert.alert).toHaveBeenCalledWith(
+          'Gemini API キーを削除',
+          expect.stringContaining('食事記録やローカルモデルは削除されません'),
+          expect.any(Array)
+        );
+      });
+
+      const alertCalls = (Alert.alert as jest.Mock).mock.calls;
+      const deletePrompt = alertCalls.find(call => call[0] === 'Gemini API キーを削除');
+      const confirmBtn = (
+        deletePrompt?.[2] as Array<{ text: string; onPress?: () => Promise<void> }>
+      ).find(btn => btn.text === '削除する');
+
+      await act(async () => {
+        await confirmBtn?.onPress?.();
+      });
+
+      await waitFor(() => {
+        expect(geminiAssistConfigStore.clearApiKey).toHaveBeenCalledTimes(1);
+        expect(Alert.alert).toHaveBeenCalledWith('削除完了', 'Gemini API キーを削除しました。');
+      });
+      expect(getByTestId('gemini-api-key-status').props.children).toBe('API キー: 未登録');
+      expect(getByTestId('gemini-assist-toggle').props.disabled).toBe(true);
     });
   });
 });

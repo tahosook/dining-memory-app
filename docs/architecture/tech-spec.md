@@ -62,7 +62,7 @@
 - Settings は meal input assist の model status と local AI runtime status を表示し、`未導入 / ダウンロード中 / 利用可能 / エラー`、reason、expected path を確認できる。
 - local AI model の document picker や user-configurable path は current scope に入れず、app-local fixed path だけを前提にする。
 - Android first で runtime readiness を詰めるが、shared code path の範囲では iOS でも同じ status 表示 contract を維持する。
-- Cloud use is optional and should be treated as a future fallback path, not the default path.
+- Cloud use is optional (default OFF) and never blocks the local 3-model baseline. When the user explicitly registers a Gemini API key and enables **Gemini (Flash-Lite)** in Settings (`DiningMemoryGeminiConfig.db`), capture review and the detail edit modal can additionally query `generativelanguage.googleapis.com` (`x-goog-api-key` header) in parallel with local inference using an EXIF-stripped (`keepMeta: false`) downsized JPEG and a blind structured JSON prompt (no hand-entered meal name, notes, location, or local predictions sent), surfacing Gemini as an optional 4th candidate (`gemini_flash_lite`, including `mealNames`, `cuisineType`, and concise `noteDraft`) without waiting on it to display local 3-model results and gracefully skipping only the Gemini row on offline/error/timeout.
 - Database schema versioning should stay explicit and small.
 - UI should remain usable on both iOS and Android without platform-specific forks unless necessary.
 - Search, records, and stats should refresh when a tab regains focus so the capture flow never leaves stale data on screen.
@@ -78,12 +78,12 @@
 - Write GPS EXIF only when save-time location permission is granted and coordinates are actually available; otherwise save the JPEG without GPS metadata.
 - Treat photos, notes, location data, export data, and file paths as sensitive user data.
 - Do not assume external AI, cloud backup, or sync is allowed by default; require explicit user intent. Local ZIP backup export and restore require explicit user trigger and use sandboxed staging with strict path sanitization (Zip Slip prevention). Exported ZIP files are retained in the application cache directory until system cleanup to ensure the OS share sheet or file saver completes successfully, while staging directories are cleaned up immediately.
-- AI 入力補助では写真やメモを外部送信せず、新規保存時および detail edit modal の保存時ともに、ユーザーが提案を採用して適用済みの AI メタデータが存在する場合に限り最小限の metadata（`ai_confidence` と `ai_source`）だけを `meals` レコードに保存する。
-- 3 モデル比較の精度・利用状況分析のため、既存の `DiningMemory.db` およびローカル ZIP バックアップとは完全に分離された独立ローカル SQLite DB（`DiningMemoryAiComparison.db`）へ、1 `mealId` につき 1 件（テキストのみ 1〜2 KB 程度）の比較ログを保存する。比較ログには 3 モデルの予測上位・ユーザー選択・自動入力下書き（料理名・ジャンル・`noteDraft`）の最終帰結（残存・編集・削除・スキップ）を記録し、写真実体・`photo_path`・位置情報・自由記述メモ本文は保存しない。詳細編集モーダルで 3 モデル比較を実行し明示選択して保存した場合は、同一 `mealId` の既存ログを編集由来の印（`recordOrigin`, `editedAfterCapture`, `editedAt`, `editCount`, `initialSelectionOutcome`）付きで上書き（既存ログがない場合は `edit_only_no_capture_log` として 1 件新規作成）し、最終採用率として集計できる。設定画面の AI 関連セクションから JSONL テキスト単体（写真なし・ZIP 化なし）を OS 共有シートで書き出し、また比較ログのみを削除できる。
+- AI 入力補助の既定動作では写真やメモを外部送信せず、新規保存時および detail edit modal の保存時ともに、ユーザーが提案を採用して適用済みの AI メタデータが存在する場合に限り最小限の metadata（`ai_confidence` と `ai_source`）だけを `meals` レコードに保存する。Settings で任意の Gemini（Flash-Lite）を有効にした場合のみ、EXIF を除去した縮小写真のみを Gemini API へ送信し、API キーおよび設定は独立ローカル DB（`DiningMemoryGeminiConfig.db`）に隔離保管してアプリ独自のローカル ZIP バックアップ（`BackupService`）および比較ログ JSONL 書き出しから除外する（Android の `android:allowBackup="true"` によるユーザー自身の Google Drive 暗号化自動バックアップには含まれ得るが、OTA 配信維持のため OS バックアップ除外ルールは設けないオーナー許容方針）。
+- 3 モデル比較（および任意 Gemini 併用時）の精度・利用状況分析のため、既存の `DiningMemory.db` およびローカル ZIP バックアップとは完全に分離された独立ローカル SQLite DB（`DiningMemoryAiComparison.db`）へ、1 `mealId` につき 1 件（テキストのみ 1〜2 KB 程度）の比較ログを保存する。比較ログには各モデル（ローカル 3 モデル、および Gemini 有効時は `gemini_flash_lite`）の予測上位・ユーザー選択・自動入力下書き（料理名・ジャンル・`noteDraft`）の最終帰結（残存・編集・削除・スキップ）を記録し、API キー・写真実体・`photo_path`・位置情報・自由記述メモ本文・生 API レスポンスは保存しない。詳細編集モーダルで比較を実行し明示選択して保存した場合は、同一 `mealId` の既存ログを編集由来の印（`recordOrigin`, `editedAfterCapture`, `editedAt`, `editCount`, `initialSelectionOutcome`）付きで上書き（既存ログがない場合は `edit_only_no_capture_log` として 1 件新規作成）し、最終採用率として集計できる。設定画面の AI 関連セクションから JSONL テキスト単体（写真なし・ZIP 化なし）を OS 共有シートで書き出し、また比較ログのみを削除できる。
 - local AI spike でも写真やメモの外部送信は行わず、Settings の user opt-in がない限り AI 入力補助を無効にする。
 - Settings の runtime status も外部照会を行わず、端末内で native module / supported ABI / app-local model path の存在だけを確認する。
 - Records detail may hand off the current meal to the OS share sheet, but should not store posting state or send data automatically.
-- Keep secrets out of source control and out of runtime logs.
+- Keep secrets out of source control and out of runtime logs (`src/utils/logSanitizer.ts` masks API keys such as `AIza...`, `x-goog-api-key`, `key=` query parameters, and secret-named fields as `[MASKED_SECRET]`).
 
 ## Quality and Delivery Defaults
 - Keep the core capture, save, search, and export paths covered through a mix of unit, integration, and device-level verification.
