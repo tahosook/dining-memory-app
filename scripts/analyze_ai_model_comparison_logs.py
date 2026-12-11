@@ -28,16 +28,21 @@ RECORD_ORIGINS = (
 
 ORIGIN_FILTERS = ("all", "capture", "overwritten", "edit_only")
 
-MODEL_IDS = (
+LOCAL_MODEL_IDS = (
     "cooking_method_9class",
     "universal_dining_23class",
     "personal_dual_dish",
 )
 
+GEMINI_MODEL_ID = "gemini_flash_lite"
+
+MODEL_IDS = (*LOCAL_MODEL_IDS, GEMINI_MODEL_ID)
+
 SELECTION_OUTCOMES = (
     "adopted_cooking_method_9class",
     "adopted_universal_dining_23class",
     "adopted_personal_dual_dish",
+    "adopted_gemini_flash_lite",
     "explicit_none",
     "implicit_none",
 )
@@ -109,6 +114,16 @@ def _is_non_empty_str(value: Any) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
 
+def _is_valid_prediction_entry(entry: Any) -> bool:
+    if not isinstance(entry, dict):
+        return False
+    if not _is_non_empty_str(entry.get("status")):
+        return False
+    if not isinstance(entry.get("suggestedMealNames"), list):
+        return False
+    return True
+
+
 def is_valid_comparison_record(record: Any) -> bool:
     """Validate that a parsed JSON object conforms to the required comparison log schema."""
     if not isinstance(record, dict):
@@ -161,13 +176,11 @@ def is_valid_comparison_record(record: Any) -> bool:
     predictions = record.get("predictions")
     if not isinstance(predictions, dict):
         return False
-    for model_id in MODEL_IDS:
-        entry = predictions.get(model_id)
-        if not isinstance(entry, dict):
+    for model_id in LOCAL_MODEL_IDS:
+        if not _is_valid_prediction_entry(predictions.get(model_id)):
             return False
-        if not _is_non_empty_str(entry.get("status")):
-            return False
-        if not isinstance(entry.get("suggestedMealNames"), list):
+    if GEMINI_MODEL_ID in predictions:
+        if not _is_valid_prediction_entry(predictions.get(GEMINI_MODEL_ID)):
             return False
 
     selection = record.get("selection")
@@ -180,6 +193,8 @@ def is_valid_comparison_record(record: Any) -> bool:
     if outcome.startswith("adopted_"):
         expected_model_id = outcome[len("adopted_") :]
         if adopted_model_id != expected_model_id or adopted_model_id not in MODEL_IDS:
+            return False
+        if adopted_model_id == GEMINI_MODEL_ID and GEMINI_MODEL_ID not in predictions:
             return False
     elif adopted_model_id is not None:
         return False
@@ -322,12 +337,18 @@ def analyze_records(
     selection_counts: Counter[str] = Counter()
     changes_sum = 0
 
+    model_present_counts: Counter[str] = Counter()
     model_status_counts: dict[str, Counter[str]] = {model_id: Counter() for model_id in MODEL_IDS}
     model_empty_counts: Counter[str] = Counter()
     model_latencies: dict[str, list[float]] = {model_id: [] for model_id in MODEL_IDS}
     model_adopted_counts: Counter[str] = Counter()
     model_exact_meal_name_counts: Counter[str] = Counter()
     model_exact_note_draft_counts: Counter[str] = Counter()
+    model_final_name_eval_counts: Counter[str] = Counter()
+    model_final_name_top1_matches: Counter[str] = Counter()
+    model_final_name_top3_matches: Counter[str] = Counter()
+    model_final_cuisine_eval_counts: Counter[str] = Counter()
+    model_final_cuisine_matches: Counter[str] = Counter()
 
     meal_name_statuses: Counter[str] = Counter()
     meal_name_similarities: list[float] = []
@@ -340,6 +361,8 @@ def analyze_records(
     note_draft_edited_similarities: list[float] = []
 
     unadopted_or_edited_final_meals: Counter[str] = Counter()
+    gemini_preferred_over_local: Counter[str] = Counter()
+    gemini_edited_gaps: Counter[tuple[str, str]] = Counter()
 
     for record in filtered_records:
         source = record.get("captureSource")
@@ -371,27 +394,6 @@ def analyze_records(
         if isinstance(adopted_model_id, str) and adopted_model_id in MODEL_IDS:
             model_adopted_counts[adopted_model_id] += 1
 
-        predictions = record.get("predictions") if isinstance(record.get("predictions"), dict) else {}
-        for model_id in MODEL_IDS:
-            entry = predictions.get(model_id)
-            if not isinstance(entry, dict):
-                model_status_counts[model_id]["missing"] += 1
-                continue
-            status = entry.get("status")
-            status_key = status if isinstance(status, str) and status else "unknown"
-            model_status_counts[model_id][status_key] += 1
-            suggested_names = entry.get("suggestedMealNames")
-            has_any_suggestion = bool(
-                (isinstance(suggested_names, list) and len(suggested_names) > 0)
-                or entry.get("suggestedCuisineType")
-                or entry.get("suggestedNoteDraft")
-            )
-            if status_key == "empty" or (status_key == "success" and not has_any_suggestion):
-                model_empty_counts[model_id] += 1
-            latency = entry.get("latencyMs")
-            if isinstance(latency, (int, float)) and not math.isnan(float(latency)):
-                model_latencies[model_id].append(float(latency))
-
         draft_outcomes = (
             record.get("draftOutcomes") if isinstance(record.get("draftOutcomes"), dict) else {}
         )
@@ -408,6 +410,84 @@ def analyze_records(
             if isinstance(draft_outcomes.get("noteDraft"), dict)
             else {}
         )
+
+        final_meal_raw = meal_name.get("finalValue")
+        trimmed_final_meal = (
+            final_meal_raw.strip() if isinstance(final_meal_raw, str) else ""
+        )
+        final_meal_cf = trimmed_final_meal.casefold() if trimmed_final_meal else ""
+
+        final_cuisine_raw = cuisine.get("finalValue")
+        trimmed_final_cuisine = (
+            final_cuisine_raw.strip()
+            if isinstance(final_cuisine_raw, str) and final_cuisine_raw.strip()
+            else ""
+        )
+
+        predictions = record.get("predictions") if isinstance(record.get("predictions"), dict) else {}
+        local_suggested_cf: set[str] = set()
+        gemini_suggested_cf: set[str] = set()
+        gemini_top1 = ""
+
+        for model_id in MODEL_IDS:
+            if model_id not in predictions:
+                if model_id in LOCAL_MODEL_IDS:
+                    model_status_counts[model_id]["missing"] += 1
+                continue
+
+            entry = predictions.get(model_id)
+            if not isinstance(entry, dict):
+                model_status_counts[model_id]["missing"] += 1
+                continue
+
+            model_present_counts[model_id] += 1
+            status = entry.get("status")
+            status_key = status if isinstance(status, str) and status else "unknown"
+            model_status_counts[model_id][status_key] += 1
+            suggested_names = entry.get("suggestedMealNames")
+            normalized_names = (
+                [
+                    s.strip()
+                    for s in suggested_names
+                    if isinstance(s, str) and s.strip()
+                ]
+                if isinstance(suggested_names, list)
+                else []
+            )
+            normalized_cf = [name.casefold() for name in normalized_names]
+
+            if model_id in LOCAL_MODEL_IDS:
+                local_suggested_cf.update(normalized_cf)
+            elif model_id == GEMINI_MODEL_ID:
+                gemini_suggested_cf.update(normalized_cf)
+                gemini_top1 = normalized_names[0] if normalized_names else ""
+
+            has_any_suggestion = bool(
+                len(normalized_names) > 0
+                or entry.get("suggestedCuisineType")
+                or entry.get("suggestedNoteDraft")
+            )
+            if status_key == "empty" or (status_key == "success" and not has_any_suggestion):
+                model_empty_counts[model_id] += 1
+            latency = entry.get("latencyMs")
+            if isinstance(latency, (int, float)) and not math.isnan(float(latency)):
+                model_latencies[model_id].append(float(latency))
+
+            if final_meal_cf:
+                model_final_name_eval_counts[model_id] += 1
+                if normalized_cf and normalized_cf[0] == final_meal_cf:
+                    model_final_name_top1_matches[model_id] += 1
+                if final_meal_cf in normalized_cf:
+                    model_final_name_top3_matches[model_id] += 1
+
+            if trimmed_final_cuisine:
+                model_final_cuisine_eval_counts[model_id] += 1
+                suggested_cuisine = entry.get("suggestedCuisineType")
+                if (
+                    isinstance(suggested_cuisine, str)
+                    and suggested_cuisine.strip() == trimmed_final_cuisine
+                ):
+                    model_final_cuisine_matches[model_id] += 1
 
         mn_status = meal_name.get("status")
         mn_status_key = mn_status if isinstance(mn_status, str) and mn_status else "unknown"
@@ -444,14 +524,32 @@ def analyze_records(
         ):
             model_exact_note_draft_counts[adopted_model_id] += 1
 
-        final_meal_value = meal_name.get("finalValue")
-        if isinstance(final_meal_value, str):
-            trimmed_final = final_meal_value.strip()
-            if trimmed_final and (
-                outcome_key in ("explicit_none", "implicit_none")
-                or mn_status_key in ("edited", "manual_only", "skipped_manual_exists")
+        if trimmed_final_meal and (
+            outcome_key in ("explicit_none", "implicit_none")
+            or mn_status_key in ("edited", "manual_only", "skipped_manual_exists")
+        ):
+            unadopted_or_edited_final_meals[trimmed_final_meal] += 1
+
+        if trimmed_final_meal and GEMINI_MODEL_ID in predictions:
+            gemini_matched_final = final_meal_cf in gemini_suggested_cf
+            local_missed_final = final_meal_cf not in local_suggested_cf
+            gemini_adopted_kept = outcome_key == "adopted_gemini_flash_lite" and mn_status_key in (
+                "kept_top1",
+                "kept_chip",
+            )
+            if (gemini_adopted_kept and local_missed_final) or (
+                gemini_matched_final and local_missed_final
             ):
-                unadopted_or_edited_final_meals[trimmed_final] += 1
+                gemini_preferred_over_local[trimmed_final_meal] += 1
+
+        if trimmed_final_meal and outcome_key == "adopted_gemini_flash_lite" and mn_status_key == "edited":
+            auto_filled_val = meal_name.get("autoFilledValue")
+            suggested_label = (
+                auto_filled_val.strip()
+                if isinstance(auto_filled_val, str) and auto_filled_val.strip()
+                else gemini_top1 or "-"
+            )
+            gemini_edited_gaps[(suggested_label, trimmed_final_meal)] += 1
 
     adopted_total = sum(
         selection_counts[f"adopted_{model_id}"] for model_id in MODEL_IDS
@@ -461,15 +559,23 @@ def analyze_records(
 
     per_model: dict[str, Any] = {}
     for model_id in MODEL_IDS:
+        present_count = model_present_counts[model_id]
         status_counter = model_status_counts[model_id]
         latencies = model_latencies[model_id]
         adopted_count = model_adopted_counts[model_id]
         exact_mn = model_exact_meal_name_counts[model_id]
         exact_nd = model_exact_note_draft_counts[model_id]
+        mn_eval = model_final_name_eval_counts[model_id]
+        mn_top1 = model_final_name_top1_matches[model_id]
+        mn_top3 = model_final_name_top3_matches[model_id]
+        c_eval = model_final_cuisine_eval_counts[model_id]
+        c_match = model_final_cuisine_matches[model_id]
         per_model[model_id] = {
+            "present_count": present_count,
+            "present_rate": safe_rate(present_count, total),
             "status_counts": dict(status_counter),
-            "success_rate": safe_rate(status_counter.get("success", 0), total),
-            "empty_rate": safe_rate(model_empty_counts.get(model_id, 0), total),
+            "success_rate": safe_rate(status_counter.get("success", 0), present_count),
+            "empty_rate": safe_rate(model_empty_counts.get(model_id, 0), present_count),
             "latency_ms": {
                 "count": len(latencies),
                 "mean": round(sum(latencies) / len(latencies), 2) if latencies else None,
@@ -478,10 +584,21 @@ def analyze_records(
             },
             "adopted_count": adopted_count,
             "adopted_rate": safe_rate(adopted_count, total),
+            "adopted_rate_among_present": safe_rate(adopted_count, present_count),
             "meal_name_exact_kept_count": exact_mn,
             "meal_name_exact_kept_rate_among_adopted": safe_rate(exact_mn, adopted_count),
             "note_draft_kept_as_is_count": exact_nd,
             "note_draft_kept_as_is_rate_among_adopted": safe_rate(exact_nd, adopted_count),
+            "final_ground_truth_agreement": {
+                "meal_name_evaluated_count": mn_eval,
+                "meal_name_top1_match_count": mn_top1,
+                "meal_name_top1_match_rate": safe_rate(mn_top1, mn_eval),
+                "meal_name_top3_match_count": mn_top3,
+                "meal_name_top3_match_rate": safe_rate(mn_top3, mn_eval),
+                "cuisine_evaluated_count": c_eval,
+                "cuisine_match_count": c_match,
+                "cuisine_match_rate": safe_rate(c_match, c_eval),
+            },
         }
 
     return {
@@ -604,6 +721,14 @@ def analyze_records(
             {"value": value, "count": count}
             for value, count in unadopted_or_edited_final_meals.most_common(top_n)
         ],
+        "gemini_preferred_over_local_meal_names": [
+            {"value": value, "count": count}
+            for value, count in gemini_preferred_over_local.most_common(top_n)
+        ],
+        "gemini_adopted_but_user_edited_meal_names": [
+            {"geminiSuggested": suggested, "finalValue": final_val, "count": count}
+            for (suggested, final_val), count in gemini_edited_gaps.most_common(top_n)
+        ],
     }
 
 
@@ -667,8 +792,8 @@ def format_markdown_report(report: dict[str, Any]) -> str:
         [
             "",
             "## 4. モデル別成績",
-            "| モデル | 採用数 (率) | success率 | empty率 | p50 / p95 (ms) | 料理名そのまま維持率 (採用内) | noteDraft維持率 (採用内) |",
-            "|---|---:|---:|---:|---:|---:|---:|",
+            "| モデル | 実行数 | 採用数 (全件比 / 実行内比) | success率 | empty率 | p50 / p95 (ms) | 最終料理名 Top1 / Top3一致率 | 最終ジャンル一致率 | 料理名そのまま維持率 (採用内) | noteDraft維持率 (採用内) |",
+            "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
         ]
     )
 
@@ -680,10 +805,16 @@ def format_markdown_report(report: dict[str, Any]) -> str:
             if lat["p50"] is not None
             else "-"
         )
+        gt = m["final_ground_truth_agreement"]
+        gt_meal_text = (
+            f"{_fmt_pct(gt['meal_name_top1_match_rate'])} / {_fmt_pct(gt['meal_name_top3_match_rate'])}"
+        )
         lines.append(
-            f"| `{model_id}` | {m['adopted_count']} ({_fmt_pct(m['adopted_rate'])}) | "
+            f"| `{model_id}` | {m['present_count']} | "
+            f"{m['adopted_count']} ({_fmt_pct(m['adopted_rate'])} / {_fmt_pct(m['adopted_rate_among_present'])}) | "
             f"{_fmt_pct(m['success_rate'])} | {_fmt_pct(m['empty_rate'])} | "
-            f"{lat_text} | {_fmt_pct(m['meal_name_exact_kept_rate_among_adopted'])} | "
+            f"{lat_text} | {gt_meal_text} | {_fmt_pct(gt['cuisine_match_rate'])} | "
+            f"{_fmt_pct(m['meal_name_exact_kept_rate_among_adopted'])} | "
             f"{_fmt_pct(m['note_draft_kept_as_is_rate_among_adopted'])} |"
         )
 
@@ -737,6 +868,33 @@ def format_markdown_report(report: dict[str, Any]) -> str:
     else:
         for item in top_gaps:
             lines.append(f"- {item['value']}: {item['count']}件")
+
+    gemini_wins = report.get("gemini_preferred_over_local_meal_names", [])
+    gemini_edited = report.get("gemini_adopted_but_user_edited_meal_names", [])
+    lines.extend(
+        [
+            "",
+            "## 7. ローカルモデル改善向けギャップ（Gemini比較）",
+            "### ローカル未一致・Gemini採用/一致の最終料理名（上位）",
+        ]
+    )
+    if not gemini_wins:
+        lines.append("- 該当なし")
+    else:
+        for item in gemini_wins:
+            lines.append(f"- {item['value']}: {item['count']}件")
+
+    lines.extend(
+        [
+            "",
+            "### Gemini採用後にユーザーが修正した料理名（上位）",
+        ]
+    )
+    if not gemini_edited:
+        lines.append("- 該当なし")
+    else:
+        for item in gemini_edited:
+            lines.append(f"- `{item['geminiSuggested']}` → `{item['finalValue']}`: {item['count']}件")
 
     return "\n".join(lines) + "\n"
 

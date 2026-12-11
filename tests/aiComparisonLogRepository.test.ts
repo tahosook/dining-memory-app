@@ -7,6 +7,7 @@ import {
   resetInMemoryAiComparisonLogs,
 } from '../src/database/services/aiComparisonLogRepository';
 import type { MultiModelPredictionsMap } from '../src/ai/mealInputAssist/multiModelMealAssistRunner';
+import type { ComparisonSnapshotInput } from '../src/domain/ai/aiComparisonOutcome';
 import type { MultiModelComparisonSnapshot } from '../src/hooks/cameraCapture/useMultiModelCaptureAssist';
 
 jest.mock('expo-file-system/legacy', () => ({
@@ -616,6 +617,128 @@ describe('aiComparisonLogRepository', () => {
     expect(edit2Res?.initialSelectionOutcome).toBe('explicit_none');
     expect(edit2Res?.recordOrigin).toBe('capture_overwritten_by_edit');
     expect(edit2Res?.selection.outcome).toBe('adopted_personal_dual_dish');
+    expect((await aiComparisonLogRepository.getSummary()).count).toBe(1);
+  });
+
+  test('upserts local <-> gemini_flash_lite transitions while keeping 1 row per mealId and tracking provenance', async () => {
+    const geminiSnapshot: ComparisonSnapshotInput = {
+      ...createSampleSnapshot(),
+      predictions: {
+        ...createSampleSnapshot().predictions,
+        gemini_flash_lite: {
+          modelId: 'gemini_flash_lite',
+          modelVersion: 'gemini-3.5-flash-lite',
+          status: 'success',
+          latencyMs: 540,
+          errorCode: null,
+          errorMessage: null,
+          topRawLabels: null,
+          derivedScene: null,
+          suggestions: {
+            source: 'gemini-flash-lite',
+            mealNames: [
+              {
+                value: 'ポークカレー',
+                label: 'ポークカレー',
+                confidence: 0.93,
+                source: 'gemini-flash-lite',
+              },
+            ],
+            cuisineTypes: [
+              {
+                value: '洋食',
+                label: '洋食',
+                confidence: 0.93,
+                source: 'gemini-flash-lite',
+              },
+            ],
+            noteDraft: {
+              value: 'スパイシーなポークカレー',
+              label: 'スパイシーなポークカレー',
+              confidence: 0.93,
+              source: 'gemini-flash-lite',
+            },
+          },
+        },
+      },
+      selection: {
+        kind: 'adopted',
+        modelId: 'gemini_flash_lite',
+        selectedMealNameRank: 1,
+      },
+      visitedModels: ['cooking_method_9class', 'gemini_flash_lite'],
+      draftTracking: {
+        mealNameAutoFilledValue: 'ポークカレー',
+        mealNameSkippedManual: false,
+        selectedMealNameRank: 1,
+        cuisineAutoFilledValue: '洋食',
+        cuisineSkippedManual: false,
+        noteDraftAutoFilledValue: 'スパイシーなポークカレー',
+        noteDraftSkippedManual: false,
+        noteDraftManualAppended: false,
+        noteDraftRolledBackOnSwitch: false,
+      },
+    };
+
+    // 1. Capture initially adopted local model
+    const captured = await aiComparisonLogRepository.recordBestEffort({
+      mealId: 'meal-gemini-transition-1',
+      recordedAt: 1733800000000,
+      finalReview: {
+        source: 'camera',
+        mealName: 'カレーライス',
+        cuisineType: '洋食',
+        notes: '',
+        isHomemade: false,
+      },
+      snapshot: createSampleSnapshot(),
+    });
+    expect(captured?.selection.outcome).toBe('adopted_cooking_method_9class');
+
+    // 2. Edit switches from local -> gemini_flash_lite
+    const overwrittenToGemini = await aiComparisonLogRepository.upsertEditComparisonLogBestEffort({
+      mealId: 'meal-gemini-transition-1',
+      editedAt: 1733800500000,
+      finalReview: {
+        mealName: 'ポークカレー',
+        cuisineType: '洋食',
+        notes: 'スパイシーなポークカレー',
+        isHomemade: false,
+      },
+      snapshot: geminiSnapshot,
+    });
+    expect(overwrittenToGemini?.id).toBe(captured?.id);
+    expect(overwrittenToGemini?.recordOrigin).toBe('capture_overwritten_by_edit');
+    expect(overwrittenToGemini?.initialSelectionOutcome).toBe('adopted_cooking_method_9class');
+    expect(overwrittenToGemini?.selection.outcome).toBe('adopted_gemini_flash_lite');
+    expect(overwrittenToGemini?.selection.adoptedModelId).toBe('gemini_flash_lite');
+    expect(overwrittenToGemini?.editCount).toBe(1);
+    expect((await aiComparisonLogRepository.getSummary()).count).toBe(1);
+
+    // 3. Second edit switches from gemini_flash_lite -> personal_dual_dish (keeps original capture initialSelectionOutcome)
+    const overwrittenBackToLocal =
+      await aiComparisonLogRepository.upsertEditComparisonLogBestEffort({
+        mealId: 'meal-gemini-transition-1',
+        editedAt: 1733800900000,
+        finalReview: {
+          mealName: 'カレー',
+          cuisineType: '洋食',
+          notes: '',
+          isHomemade: true,
+        },
+        snapshot: {
+          ...geminiSnapshot,
+          selection: {
+            kind: 'adopted',
+            modelId: 'personal_dual_dish',
+            selectedMealNameRank: 1,
+          },
+        },
+      });
+    expect(overwrittenBackToLocal?.id).toBe(captured?.id);
+    expect(overwrittenBackToLocal?.editCount).toBe(2);
+    expect(overwrittenBackToLocal?.initialSelectionOutcome).toBe('adopted_cooking_method_9class');
+    expect(overwrittenBackToLocal?.selection.outcome).toBe('adopted_personal_dual_dish');
     expect((await aiComparisonLogRepository.getSummary()).count).toBe(1);
   });
 });
