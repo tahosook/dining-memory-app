@@ -49,7 +49,7 @@
 - The detail screen should provide compact previous/next record buttons near the photo for moving through Records list order, with no action at the list ends.
 - Edit and delete entry points should live on the detail screen.
 - The detail edit modal should show the saved photo, allow a user-triggered right 90-degree rotation that updates the saved image file, and expose homemade style when the record is homemade.
-- When the saved record has a photo, the detail edit modal can show the same AI input assist used in capture review (`noteDraft` の `メモに追加`、および `mealNames` / `cuisineTypes` のサジェストボタン反映); the database (including applied `ai_confidence` and `ai_source` metadata) is updated only when the user presses the modal save action.
+- When the saved record has a photo, the detail edit modal can provide a user-triggered 3-model comparison path (`調理法 (9)` / `定番料理 (23)` / `わたし専用`): opening the modal performs only a lightweight availability check without running inference until the user taps the explicit generate CTA (`3モデルで候補を作成`), preserving existing dish name, cuisine, and notes against automatic overwrite (`採用` updates only empty or session AI-filled unedited fields, chip taps allow explicit replacement with rollback to the pre-edit value on `どれも選ばない`, and `noteDraft` offers non-destructive append for existing notes); the database (including applied `ai_confidence`, `ai_source`, and comparison log upsert when a choice was made) is updated only when the user presses the modal save action.
 - The detail screen should also provide an explicit user-triggered share path for posting to X through the OS share sheet.
 
 ## Search Screen
@@ -74,7 +74,7 @@
 ## Settings Screen
 - Prioritize privacy, current scope, data management (backup export / restore, local data deletion), and app information.
 - AI 入力補助の事前許可トグルを置き、端末内処理だけで外部送信しないことを短く説明する。デフォルトの MediaPipe static-image ランタイムまたは GGUF model / runtime のいずれかが利用可能な場合にトグルを有効化できる。
-- MediaPipe ランタイムが利用可能な場合、「分類モデル」ブロックを表示し、保存済み記録の詳細編集画面（`MealEditModal`）および個別モデルの導入状態確認で使うモデル（標準（調理法・9クラス）［既定］、汎用（定番料理・23クラス）、わたし専用（主菜＋副菜ペア））をラジオ選択カード形式で切り替えられる（なお、撮影後の確認画面ではこの単一選択に依存せず常時 3 モデルが自動実行される）。
+- MediaPipe ランタイムが利用可能な場合、「分類モデル」ブロックを表示し、個別モデルの導入状態確認や再ダウンロード対象の選択（標準（調理法・9クラス）［既定］、汎用（定番料理・23クラス）、わたし専用（主菜＋副菜ペア））をラジオ選択カード形式で切り替えられる（撮影後の確認画面の常時 3 モデル自動実行および詳細編集モーダルでのオンデマンド 3 モデル比較実行はともにこの単一選択に依存せず 3 モデル全体を比較提示する）。
 - 「AI入力補助」セクション内に撮影後 3 モデル比較ログの管理ブロックを配置し、蓄積件数と推定テキストサイズを表示するとともに、既存バックアップ ZIP とは独立した「AI比較ログを書き出す（JSONL）」（OS 共有シート経由のテキスト単体書き出し）および確認ダイアログ付きの「AI比較ログを削除」を提供する。
 - GGUF meal input assist model の status を `未導入 / ダウンロード中 / 利用可能 / エラー` で表示し、`ダウンロード / 再ダウンロード / 削除` を提供する。また、MediaPipe 食事分類モデルのリモート取得・削除導線も提供する。
 - `Local AI Runtime Status` では AI 入力補助だけを表示し、ready / unavailable、reason、expected path を確認できる。

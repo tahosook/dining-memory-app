@@ -492,4 +492,213 @@ describe('useMultiModelCaptureAssist', () => {
 
     expect(result.current.selection).toEqual({ kind: 'unselected' });
   });
+
+  test('autoRun=false performs lightweight availability check without running inference until run() is invoked', async () => {
+    const runner = jest.fn().mockResolvedValue(createReadyRunResult());
+    const loadAiInputAssistEnabled = jest.fn().mockResolvedValue(true);
+    const checkBridgeAvailability = jest.fn(() => ({ kind: 'ready' as const }));
+
+    const { result } = renderHook(() =>
+      useMultiModelCaptureAssist({
+        captureReview: createCaptureReview({
+          mealName: '既存カレー',
+          cuisineType: '洋食',
+          notes: '既存メモ',
+        }),
+        onCaptureReviewChange: jest.fn(),
+        autoRun: false,
+        loadAiInputAssistEnabled,
+        checkBridgeAvailability,
+        runner,
+      })
+    );
+
+    await waitFor(() => {
+      expect(loadAiInputAssistEnabled).toHaveBeenCalledTimes(1);
+    });
+    act(() => {
+      jest.runOnlyPendingTimers();
+    });
+
+    expect(runner).not.toHaveBeenCalled();
+    expect(result.current.hasRun).toBe(false);
+    expect(result.current.isRunning).toBe(false);
+    expect(result.current.availability).toEqual({ kind: 'enabled' });
+
+    await act(async () => {
+      await result.current.run();
+    });
+
+    expect(runner).toHaveBeenCalledTimes(1);
+    expect(result.current.hasRun).toBe(true);
+    expect(result.current.predictions.cooking_method_9class.status).toBe('success');
+  });
+
+  test('protects existing values on adoptModel and restores pre-chip existing values on selectNone unless manually edited', async () => {
+    const testResult = createReadyRunResult();
+    testResult.predictions.universal_dining_23class.suggestions = {
+      source: 'mediapipe-static-image',
+      noteDraft: null,
+      mealNames: [],
+      cuisineTypes: [
+        { value: '和食', label: '和食', confidence: 0.64, source: 'mediapipe-static-image' },
+      ],
+    };
+    const runner = jest.fn().mockResolvedValue(testResult);
+    let latestReview = createCaptureReview({
+      mealName: '既存カレー',
+      cuisineType: 'その他',
+      notes: '既存の手入力メモ',
+    });
+
+    const handleChange = (field: CaptureReviewEditableField, value: string | boolean) => {
+      latestReview = {
+        ...latestReview,
+        [field]: value,
+      };
+    };
+
+    const { result, rerender } = renderHook(
+      ({ review }: { review: CaptureReviewState }) =>
+        useMultiModelCaptureAssist({
+          captureReview: review,
+          onCaptureReviewChange: handleChange,
+          autoRun: false,
+          runner,
+        }),
+      { initialProps: { review: latestReview } }
+    );
+
+    await act(async () => {
+      await result.current.run();
+    });
+
+    // 1. adoptModel skips existing mealName, cuisineType, and notes
+    act(() => {
+      result.current.adoptModel('personal_dual_dish');
+    });
+    rerender({ review: latestReview });
+
+    expect(latestReview.mealName).toBe('既存カレー');
+    expect(latestReview.cuisineType).toBe('その他');
+    expect(latestReview.notes).toBe('既存の手入力メモ');
+    expect(result.current.noteDraftSkippedManual).toBe(true);
+
+    // 2. Append skipped noteDraft safely -> preserves existing note + suffix
+    act(() => {
+      result.current.appendSkippedNoteDraft();
+    });
+    rerender({ review: latestReview });
+    const appendedNotes =
+      '既存の手入力メモ\n\nお味噌汁がついた焼き魚。一汁三菜・夕定食スタイルのごはんです。';
+    expect(latestReview.notes).toBe(appendedNotes);
+
+    // 3. Explicit chip taps overwrite mealName & cuisineType while storing pre-chip existing values
+    const secondMealChip = result.current.predictions.personal_dual_dish.suggestions.mealNames[1]!;
+    const cuisineChip = result.current.predictions.personal_dual_dish.suggestions.cuisineTypes[0]!;
+    act(() => {
+      result.current.selectMealNameChip(secondMealChip, 2);
+    });
+    rerender({ review: latestReview });
+    act(() => {
+      result.current.selectCuisineChip(cuisineChip);
+    });
+    rerender({ review: latestReview });
+
+    expect(latestReview.mealName).toBe('お味噌汁');
+    expect(latestReview.cuisineType).toBe('洋食');
+
+    // 4. Switching to a model with no mealNames restores pre-chip existing mealName, and selectNone restores cuisineType too; appended notes stay intact
+    act(() => {
+      result.current.adoptModel('universal_dining_23class');
+    });
+    rerender({ review: latestReview });
+    expect(latestReview.mealName).toBe('既存カレー');
+    expect(latestReview.cuisineType).toBe('和食');
+
+    act(() => {
+      result.current.selectNone();
+    });
+    rerender({ review: latestReview });
+
+    expect(latestReview.mealName).toBe('既存カレー');
+    expect(latestReview.cuisineType).toBe('その他');
+    expect(latestReview.notes).toBe(appendedNotes);
+
+    // 5. If user manually edits after chip selection, selectNone does NOT roll back user edits
+    act(() => {
+      result.current.adoptModel('cooking_method_9class');
+    });
+    rerender({ review: latestReview });
+    const firstChip = result.current.predictions.cooking_method_9class.suggestions.mealNames[0]!;
+    act(() => {
+      result.current.selectMealNameChip(firstChip, 1);
+    });
+    rerender({ review: latestReview });
+    expect(latestReview.mealName).toBe('魚料理');
+
+    latestReview = { ...latestReview, mealName: '手作りの魚料理' };
+    rerender({ review: latestReview });
+
+    act(() => {
+      result.current.selectNone();
+    });
+    rerender({ review: latestReview });
+
+    expect(latestReview.mealName).toBe('手作りの魚料理');
+  });
+
+  test('cancels in-flight inference and resets to idle without auto-rerun when photoUri changes under autoRun=false', async () => {
+    const deferred = createDeferred<MultiModelRunResult>();
+    const runner = jest.fn().mockReturnValueOnce(deferred.promise);
+
+    const { result, rerender } = renderHook(
+      ({ review }: { review: CaptureReviewState | null }) =>
+        useMultiModelCaptureAssist({
+          captureReview: review,
+          onCaptureReviewChange: jest.fn(),
+          autoRun: false,
+          runner,
+        }),
+      {
+        initialProps: {
+          review: createCaptureReview({
+            photoUri: 'file:///docs/meal-orig.jpg',
+            capturedAtMs: 1234,
+          }) as CaptureReviewState | null,
+        },
+      }
+    );
+
+    act(() => {
+      void result.current.run();
+    });
+
+    await waitFor(() => {
+      expect(result.current.isRunning).toBe(true);
+      expect(result.current.hasRun).toBe(true);
+    });
+
+    // Photo rotated inside edit modal -> photoUri changes
+    rerender({
+      review: createCaptureReview({
+        photoUri: 'file:///docs/meal-rotated.jpg',
+        capturedAtMs: 1234,
+      }),
+    });
+
+    expect(result.current.hasRun).toBe(false);
+    expect(result.current.isRunning).toBe(false);
+    expect(result.current.predictions.cooking_method_9class.status).toBe('idle');
+
+    // Old deferred resolves after rotation -> discarded
+    await act(async () => {
+      deferred.resolve(createReadyRunResult());
+      await Promise.resolve();
+    });
+
+    expect(result.current.hasRun).toBe(false);
+    expect(result.current.predictions.cooking_method_9class.status).toBe('idle');
+    expect(runner).toHaveBeenCalledTimes(1);
+  });
 });
