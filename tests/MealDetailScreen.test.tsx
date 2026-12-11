@@ -12,7 +12,17 @@ import {
 } from '../src/screens/RecordsScreen/MealDetailScreen';
 import type { RootStackParamList } from '../src/navigation/types';
 import { MealService } from '../src/database/services/MealService';
-import { useMealInputAssist } from '../src/hooks/cameraCapture/useMealInputAssist';
+import { aiComparisonLogRepository } from '../src/database/services/aiComparisonLogRepository';
+import {
+  useMultiModelCaptureAssist,
+  type MultiModelAssistAvailability,
+  type MultiModelComparisonSnapshot,
+  type MultiModelSelectionState,
+} from '../src/hooks/cameraCapture/useMultiModelCaptureAssist';
+import {
+  createEmptyMultiModelPredictions,
+  type MultiModelPredictionsMap,
+} from '../src/ai/mealInputAssist/multiModelMealAssistRunner';
 import {
   deleteMealPhotoFileIfSafe,
   rotateMealPhotoClockwise,
@@ -36,8 +46,14 @@ jest.mock('../src/database/services/MealService', () => ({
   },
 }));
 
-jest.mock('../src/hooks/cameraCapture/useMealInputAssist', () => ({
-  useMealInputAssist: jest.fn(),
+jest.mock('../src/database/services/aiComparisonLogRepository', () => ({
+  aiComparisonLogRepository: {
+    upsertEditComparisonLogBestEffort: jest.fn().mockResolvedValue(null),
+  },
+}));
+
+jest.mock('../src/hooks/cameraCapture/useMultiModelCaptureAssist', () => ({
+  useMultiModelCaptureAssist: jest.fn(),
 }));
 
 jest.mock('expo-sharing', () => ({
@@ -127,41 +143,77 @@ const baseMeal = {
   updated_at: 1,
 };
 
-type MockAiAssistState = {
-  status: 'idle' | 'running' | 'success' | 'error' | 'disabled';
-  suggestions: {
-    source: string;
-    noteDraft: MealInputAssistTextSuggestion | null;
-    mealNames: MealInputAssistTextSuggestion[];
-    cuisineTypes: MealInputAssistCuisineSuggestion[];
-  };
-  errorMessage: string | null;
-  progress: null;
-  disabledReason: string | null;
-  requestSuggestions: jest.Mock;
-  applyNoteDraftSuggestion: jest.Mock | ((suggestion: MealInputAssistTextSuggestion) => void);
-  applyMealNameSuggestion?: jest.Mock | ((suggestion: MealInputAssistTextSuggestion) => void);
-  applyCuisineSuggestion?: jest.Mock | ((suggestion: MealInputAssistCuisineSuggestion) => void);
-  appliedMetadata?: AppliedMealInputAssistMetadata | null;
+type MockMultiModelAiAssistState = {
+  availability: MultiModelAssistAvailability;
+  hasRun: boolean;
+  isRunning: boolean;
+  predictions: MultiModelPredictionsMap;
+  selection: MultiModelSelectionState;
+  prewarmStatus: 'idle' | 'running' | 'success' | 'error';
+  appliedMetadata: AppliedMealInputAssistMetadata | null;
+  noteDraftSkippedManual: boolean;
+  noteDraftManualAppended: boolean;
+  comparisonSnapshot: MultiModelComparisonSnapshot | null;
+  prewarm: jest.Mock;
+  run: jest.Mock;
+  retry: jest.Mock;
+  adoptModel: jest.Mock;
+  selectNone: jest.Mock;
+  selectMealNameChip:
+    jest.Mock | ((suggestion: MealInputAssistTextSuggestion, rank: number) => void);
+  selectCuisineChip: jest.Mock | ((suggestion: MealInputAssistCuisineSuggestion) => void);
+  appendSkippedNoteDraft: jest.Mock | (() => void);
 };
 
-function createAiAssistState(overrides: Partial<MockAiAssistState> = {}): MockAiAssistState {
+function createMultiModelSnapshot(
+  overrides: Partial<MultiModelComparisonSnapshot> = {}
+): MultiModelComparisonSnapshot {
   return {
-    status: 'idle',
-    suggestions: {
-      source: 'mock-local',
-      noteDraft: null,
-      mealNames: [],
-      cuisineTypes: [],
+    captureSource: 'camera',
+    photoTimestampMs: baseMeal.meal_datetime,
+    availability: { kind: 'enabled' },
+    predictions: createEmptyMultiModelPredictions('success'),
+    selection: { kind: 'unselected' },
+    selectionChangesCount: 0,
+    visitedModels: [],
+    draftTracking: {
+      mealNameAutoFilledValue: null,
+      mealNameSkippedManual: false,
+      selectedMealNameRank: null,
+      cuisineAutoFilledValue: null,
+      cuisineSkippedManual: false,
+      noteDraftAutoFilledValue: null,
+      noteDraftSkippedManual: false,
+      noteDraftManualAppended: false,
+      noteDraftRolledBackOnSwitch: false,
     },
-    errorMessage: null,
-    progress: null,
-    disabledReason: null,
-    requestSuggestions: jest.fn().mockResolvedValue(undefined),
-    applyNoteDraftSuggestion: jest.fn(),
-    applyMealNameSuggestion: jest.fn(),
-    applyCuisineSuggestion: jest.fn(),
+    ...overrides,
+  };
+}
+
+function createAiAssistState(
+  overrides: Partial<MockMultiModelAiAssistState> = {}
+): MockMultiModelAiAssistState {
+  const run = jest.fn().mockResolvedValue(undefined);
+  return {
+    availability: { kind: 'enabled' },
+    hasRun: false,
+    isRunning: false,
+    predictions: createEmptyMultiModelPredictions('idle'),
+    selection: { kind: 'unselected' },
+    prewarmStatus: 'idle',
     appliedMetadata: null,
+    noteDraftSkippedManual: false,
+    noteDraftManualAppended: false,
+    comparisonSnapshot: createMultiModelSnapshot(),
+    prewarm: jest.fn().mockResolvedValue(undefined),
+    run,
+    retry: run,
+    adoptModel: jest.fn(),
+    selectNone: jest.fn(),
+    selectMealNameChip: jest.fn(),
+    selectCuisineChip: jest.fn(),
+    appendSkippedNoteDraft: jest.fn(),
     ...overrides,
   };
 }
@@ -194,7 +246,10 @@ describe('MealDetailScreen', () => {
     (Sharing.isAvailableAsync as jest.Mock).mockResolvedValue(true);
     (Sharing.shareAsync as jest.Mock).mockResolvedValue(undefined);
     (rotateMealPhotoClockwise as jest.Mock).mockResolvedValue('file:///rotated-photo.jpg');
-    (useMealInputAssist as jest.Mock).mockReturnValue(createAiAssistState());
+    (useMultiModelCaptureAssist as jest.Mock).mockReturnValue(createAiAssistState());
+    (aiComparisonLogRepository.upsertEditComparisonLogBestEffort as jest.Mock).mockResolvedValue(
+      null
+    );
     NativeModules.MealShare = undefined;
     Platform.OS = 'ios';
   });
@@ -601,158 +656,133 @@ describe('MealDetailScreen', () => {
     expect(getByTestId('detail-edit-save-button')).toBeTruthy();
   });
 
-  test('shows AI input assist in the edit modal and requests suggestions', () => {
-    const requestSuggestions = jest.fn().mockResolvedValue(undefined);
-    (useMealInputAssist as jest.Mock).mockReturnValue(
+  test('renders manual 3-model launcher in edit modal, runs on tap, and leaves save/close enabled while running', () => {
+    const run = jest.fn().mockResolvedValue(undefined);
+    (useMultiModelCaptureAssist as jest.Mock).mockReturnValue(
       createAiAssistState({
-        requestSuggestions,
+        hasRun: false,
+        isRunning: false,
+        run,
       })
     );
 
-    const { getByTestId, getByText } = render(<MealDetailScreen {...createProps()} />);
-
-    fireEvent.press(getByTestId('meal-detail-edit-button'));
-
-    expect(getByTestId('detail-edit-ai-input-assist-section')).toBeTruthy();
-    expect(getByText('AIで提案を作成')).toBeTruthy();
-
-    fireEvent.press(getByTestId('detail-edit-ai-input-assist-button'));
-
-    expect(requestSuggestions).toHaveBeenCalledTimes(1);
-  });
-
-  test('appends an AI note draft to edit notes and saves it only through the save button', async () => {
-    const noteDraft: NonNullable<MockAiAssistState['suggestions']['noteDraft']> = {
-      value: '料理名: 焼き魚定食に見える\nメモ: 魚の焼き目がはっきりした定食',
-      label: '料理名: 焼き魚定食に見える\nメモ: 魚の焼き目がはっきりした定食',
-      confidence: 0.91,
-      source: 'mock-local',
-    };
-    const applyNoteDraftSuggestion = jest.fn();
-    (MealService.updateMeal as jest.Mock).mockResolvedValue({
-      ...baseMeal,
-      notes: `${baseMeal.notes}\n\n${noteDraft.value}`,
-    });
-    (useMealInputAssist as jest.Mock).mockImplementation(
-      ({
-        captureReview,
-        onCaptureReviewChange,
-      }: {
-        captureReview: { notes: string } | null;
-        onCaptureReviewChange: (field: 'notes', value: string) => void;
-      }) =>
-        createAiAssistState({
-          status: 'success',
-          suggestions: {
-            source: 'mock-local',
-            noteDraft,
-            mealNames: [],
-            cuisineTypes: [],
-          },
-          applyNoteDraftSuggestion: (suggestion: typeof noteDraft) => {
-            applyNoteDraftSuggestion(suggestion);
-            const trimmedNoteDraft = suggestion.value.trim();
-            const currentNotes = captureReview?.notes.trim() ?? '';
-            onCaptureReviewChange(
-              'notes',
-              currentNotes ? `${currentNotes}\n\n${trimmedNoteDraft}` : trimmedNoteDraft
-            );
-          },
-        })
+    const { getByTestId, getByText, queryByTestId, rerender } = render(
+      <MealDetailScreen {...createProps()} />
     );
 
-    const { getByTestId } = render(<MealDetailScreen {...createProps()} />);
-
     fireEvent.press(getByTestId('meal-detail-edit-button'));
-    fireEvent.press(getByTestId('detail-edit-ai-note-draft-apply-button'));
 
-    const expectedNotes = `${baseMeal.notes}\n\n${noteDraft.value}`;
-    await waitFor(() => {
-      expect(getByTestId('detail-edit-notes-input').props.value).toBe(expectedNotes);
+    expect(useMultiModelCaptureAssist).toHaveBeenCalledWith(
+      expect.objectContaining({
+        autoRun: false,
+      })
+    );
+    expect(getByTestId('detail-edit-ai-assist-section')).toBeTruthy();
+    expect(getByText('3モデルで候補を作成')).toBeTruthy();
+    expect(queryByTestId('detail-edit-ai-row-cooking_method_9class')).toBeNull();
+
+    fireEvent.press(getByTestId('detail-edit-ai-assist-run-button'));
+    expect(run).toHaveBeenCalledTimes(1);
+
+    (useMultiModelCaptureAssist as jest.Mock).mockReturnValue(
+      createAiAssistState({
+        hasRun: true,
+        isRunning: true,
+        predictions: createEmptyMultiModelPredictions('running'),
+      })
+    );
+    rerender(<MealDetailScreen {...createProps()} />);
+
+    expect(getByTestId('detail-edit-save-button').props.accessibilityState).toEqual({
+      disabled: false,
     });
-
-    expect(applyNoteDraftSuggestion).toHaveBeenCalledWith(noteDraft);
-    expect(MealService.updateMeal).not.toHaveBeenCalled();
-
-    fireEvent.press(getByTestId('detail-edit-save-button'));
-
-    await waitFor(() => {
-      expect(MealService.updateMeal).toHaveBeenCalledWith(
-        'meal-1',
-        expect.objectContaining({
-          notes: expectedNotes,
-        })
-      );
+    expect(getByTestId('detail-edit-close-button').props.accessibilityState).toEqual({
+      disabled: false,
     });
   });
 
-  test('applies an AI meal name suggestion to edit meal name', async () => {
+  test('displays 3-model rows, appends skipped noteDraft to existing notes, applies meal/cuisine chips, and upserts log only on save', async () => {
+    const predictions = createEmptyMultiModelPredictions('success');
+    const noteDraft: MealInputAssistTextSuggestion = {
+      value: '主菜: 焼き鮭 / 副菜: 味噌汁',
+      label: '主菜: 焼き鮭 / 副菜: 味噌汁',
+      confidence: 0.91,
+      source: 'mediapipe-static-image',
+    };
     const mealNameSuggestion: MealInputAssistTextSuggestion = {
       value: 'ラーメン',
       label: 'ラーメン',
       confidence: 0.95,
       source: 'mediapipe-static-image',
     };
-    const applyMealNameSuggestion = jest.fn();
-    (useMealInputAssist as jest.Mock).mockImplementation(
-      ({
-        onCaptureReviewChange,
-      }: {
-        onCaptureReviewChange: (field: string, value: string) => void;
-      }) =>
-        createAiAssistState({
-          status: 'success',
-          suggestions: {
-            source: 'mediapipe-static-image',
-            noteDraft: null,
-            mealNames: [mealNameSuggestion],
-            cuisineTypes: [],
-          },
-          applyMealNameSuggestion: (suggestion: MealInputAssistTextSuggestion) => {
-            applyMealNameSuggestion(suggestion);
-            onCaptureReviewChange('mealName', suggestion.value);
-          },
-        })
-    );
-
-    const { getByTestId, getByLabelText } = render(<MealDetailScreen {...createProps()} />);
-
-    fireEvent.press(getByTestId('meal-detail-edit-button'));
-
-    expect(getByLabelText('料理名をラーメンに設定')).toBeTruthy();
-    fireEvent.press(getByLabelText('料理名をラーメンに設定'));
-
-    await waitFor(() => {
-      expect(getByTestId('detail-edit-meal-name-input').props.value).toBe('ラーメン');
-    });
-
-    expect(applyMealNameSuggestion).toHaveBeenCalledWith(mealNameSuggestion);
-  });
-
-  test('applies an AI cuisine suggestion to edit cuisine type', async () => {
     const cuisineSuggestion: MealInputAssistCuisineSuggestion = {
       value: '中華',
       label: '中華',
       confidence: 0.92,
       source: 'mediapipe-static-image',
     };
-    const applyCuisineSuggestion = jest.fn();
-    (useMealInputAssist as jest.Mock).mockImplementation(
+    predictions.personal_dual_dish.suggestions = {
+      source: 'mediapipe-static-image',
+      noteDraft,
+      mealNames: [mealNameSuggestion],
+      cuisineTypes: [cuisineSuggestion],
+    };
+
+    const appendSkippedNoteDraft = jest.fn();
+    const selectMealNameChip = jest.fn();
+    const selectCuisineChip = jest.fn();
+    const snapshot = createMultiModelSnapshot({
+      predictions,
+      selection: {
+        kind: 'adopted',
+        modelId: 'personal_dual_dish',
+        selectedMealNameRank: 1,
+      },
+    });
+
+    (MealService.updateMeal as jest.Mock).mockResolvedValue({
+      ...baseMeal,
+      meal_name: 'ラーメン',
+      cuisine_type: '中華',
+      notes: `${baseMeal.notes}\n\n${noteDraft.value}`,
+      ai_confidence: 0.95,
+      ai_source: 'mediapipe-static-image',
+    });
+
+    (useMultiModelCaptureAssist as jest.Mock).mockImplementation(
       ({
+        captureReview,
         onCaptureReviewChange,
       }: {
-        onCaptureReviewChange: (field: string, value: string) => void;
+        captureReview: { notes: string } | null;
+        onCaptureReviewChange: (field: 'mealName' | 'cuisineType' | 'notes', value: string) => void;
       }) =>
         createAiAssistState({
-          status: 'success',
-          suggestions: {
-            source: 'mediapipe-static-image',
-            noteDraft: null,
-            mealNames: [],
-            cuisineTypes: [cuisineSuggestion],
+          hasRun: true,
+          predictions,
+          selection: {
+            kind: 'adopted',
+            modelId: 'personal_dual_dish',
+            selectedMealNameRank: 1,
           },
-          applyCuisineSuggestion: (suggestion: MealInputAssistCuisineSuggestion) => {
-            applyCuisineSuggestion(suggestion);
+          noteDraftSkippedManual: true,
+          appliedMetadata: {
+            aiSource: 'mediapipe-static-image',
+            aiConfidence: 0.95,
+            appliedFields: ['mealName', 'cuisineType', 'notes'],
+          },
+          comparisonSnapshot: snapshot,
+          appendSkippedNoteDraft: () => {
+            appendSkippedNoteDraft();
+            const currentNotes = captureReview?.notes.trim() ?? '';
+            onCaptureReviewChange('notes', `${currentNotes}\n\n${noteDraft.value}`);
+          },
+          selectMealNameChip: (suggestion: MealInputAssistTextSuggestion, rank: number) => {
+            selectMealNameChip(suggestion, rank);
+            onCaptureReviewChange('mealName', suggestion.value);
+          },
+          selectCuisineChip: (suggestion: MealInputAssistCuisineSuggestion) => {
+            selectCuisineChip(suggestion);
             onCaptureReviewChange('cuisineType', suggestion.value);
           },
         })
@@ -762,56 +792,30 @@ describe('MealDetailScreen', () => {
 
     fireEvent.press(getByTestId('meal-detail-edit-button'));
 
-    expect(getByLabelText('ジャンルを中華に設定')).toBeTruthy();
-    fireEvent.press(getByLabelText('ジャンルを中華に設定'));
-
-    await waitFor(() => {
-      expect(applyCuisineSuggestion).toHaveBeenCalledWith(cuisineSuggestion);
-    });
-  });
-
-  test('persists ai_confidence and ai_source when saving an edit with applied AI metadata', async () => {
-    const mealNameSuggestion: MealInputAssistTextSuggestion = {
-      value: 'ラーメン',
-      label: 'ラーメン',
-      confidence: 0.95,
-      source: 'mediapipe-static-image',
-    };
-    (MealService.updateMeal as jest.Mock).mockResolvedValue({
-      ...baseMeal,
-      meal_name: 'ラーメン',
-      ai_confidence: 0.95,
-      ai_source: 'mediapipe-static-image',
-    });
-    (useMealInputAssist as jest.Mock).mockImplementation(
-      ({
-        onCaptureReviewChange,
-      }: {
-        onCaptureReviewChange: (field: string, value: string) => void;
-      }) =>
-        createAiAssistState({
-          status: 'success',
-          suggestions: {
-            source: 'mediapipe-static-image',
-            noteDraft: null,
-            mealNames: [mealNameSuggestion],
-            cuisineTypes: [],
-          },
-          appliedMetadata: {
-            aiSource: 'mediapipe-static-image',
-            aiConfidence: 0.95,
-            appliedFields: ['mealName'],
-          },
-          applyMealNameSuggestion: (suggestion: MealInputAssistTextSuggestion) => {
-            onCaptureReviewChange('mealName', suggestion.value);
-          },
-        })
+    expect(getByTestId('detail-edit-ai-badge-cooking_method_9class').props.children).toBe(
+      '調理法 (9)'
+    );
+    expect(getByTestId('detail-edit-ai-badge-universal_dining_23class').props.children).toBe(
+      '定番料理 (23)'
+    );
+    expect(getByTestId('detail-edit-ai-badge-personal_dual_dish').props.children).toBe(
+      'わたし専用'
     );
 
-    const { getByTestId, getByLabelText } = render(<MealDetailScreen {...createProps()} />);
-
-    fireEvent.press(getByTestId('meal-detail-edit-button'));
+    fireEvent.press(getByTestId('detail-edit-ai-notedraft-append-button'));
     fireEvent.press(getByLabelText('料理名をラーメンに設定'));
+    fireEvent.press(getByLabelText('ジャンルを中華に設定'));
+
+    const expectedNotes = `${baseMeal.notes}\n\n${noteDraft.value}`;
+    await waitFor(() => {
+      expect(getByTestId('detail-edit-notes-input').props.value).toBe(expectedNotes);
+      expect(getByTestId('detail-edit-meal-name-input').props.value).toBe('ラーメン');
+    });
+
+    // DB and comparison log must remain untouched until Save is pressed
+    expect(MealService.updateMeal).not.toHaveBeenCalled();
+    expect(aiComparisonLogRepository.upsertEditComparisonLogBestEffort).not.toHaveBeenCalled();
+
     fireEvent.press(getByTestId('detail-edit-save-button'));
 
     await waitFor(() => {
@@ -819,11 +823,96 @@ describe('MealDetailScreen', () => {
         'meal-1',
         expect.objectContaining({
           meal_name: 'ラーメン',
+          cuisine_type: '中華',
+          notes: expectedNotes,
           ai_confidence: 0.95,
           ai_source: 'mediapipe-static-image',
         })
       );
+      expect(aiComparisonLogRepository.upsertEditComparisonLogBestEffort).toHaveBeenCalledWith({
+        mealId: 'meal-1',
+        finalReview: {
+          mealName: 'ラーメン',
+          cuisineType: '中華',
+          notes: expectedNotes,
+          isHomemade: true,
+        },
+        snapshot,
+      });
     });
+  });
+
+  test('does not upsert comparison log when saving without running AI or without explicit selection, and succeeds even if upsert fails', async () => {
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(jest.fn());
+    (MealService.updateMeal as jest.Mock).mockResolvedValue(baseMeal);
+
+    // 1. Saved without running AI (hasRun=false) -> no comparison log upsert
+    (useMultiModelCaptureAssist as jest.Mock).mockReturnValue(
+      createAiAssistState({
+        hasRun: false,
+        selection: { kind: 'unselected' },
+      })
+    );
+    const { getByTestId, queryByTestId, unmount } = render(<MealDetailScreen {...createProps()} />);
+    fireEvent.press(getByTestId('meal-detail-edit-button'));
+    fireEvent.press(getByTestId('detail-edit-save-button'));
+
+    await waitFor(() => {
+      expect(MealService.updateMeal).toHaveBeenCalledTimes(1);
+    });
+    expect(aiComparisonLogRepository.upsertEditComparisonLogBestEffort).not.toHaveBeenCalled();
+    unmount();
+
+    // 2. Saved after running AI but selection stayed unselected -> no comparison log upsert
+    jest.clearAllMocks();
+    (MealService.updateMeal as jest.Mock).mockResolvedValue(baseMeal);
+    (useMultiModelCaptureAssist as jest.Mock).mockReturnValue(
+      createAiAssistState({
+        hasRun: true,
+        selection: { kind: 'unselected' },
+      })
+    );
+    const screen2 = render(<MealDetailScreen {...createProps()} />);
+    fireEvent.press(screen2.getByTestId('meal-detail-edit-button'));
+    fireEvent.press(screen2.getByTestId('detail-edit-save-button'));
+
+    await waitFor(() => {
+      expect(MealService.updateMeal).toHaveBeenCalledTimes(1);
+    });
+    expect(aiComparisonLogRepository.upsertEditComparisonLogBestEffort).not.toHaveBeenCalled();
+    screen2.unmount();
+
+    // 3. Saved with explicit_none when upsert throws -> meal update and modal close still succeed
+    jest.clearAllMocks();
+    (MealService.updateMeal as jest.Mock).mockResolvedValue(baseMeal);
+    (
+      aiComparisonLogRepository.upsertEditComparisonLogBestEffort as jest.Mock
+    ).mockRejectedValueOnce(new Error('comparison db locked'));
+    (useMultiModelCaptureAssist as jest.Mock).mockReturnValue(
+      createAiAssistState({
+        hasRun: true,
+        selection: { kind: 'explicit_none' },
+        comparisonSnapshot: createMultiModelSnapshot({
+          selection: { kind: 'explicit_none' },
+        }),
+      })
+    );
+
+    const screen3 = render(<MealDetailScreen {...createProps()} />);
+    fireEvent.press(screen3.getByTestId('meal-detail-edit-button'));
+    fireEvent.press(screen3.getByTestId('detail-edit-save-button'));
+
+    await waitFor(() => {
+      expect(aiComparisonLogRepository.upsertEditComparisonLogBestEffort).toHaveBeenCalledTimes(1);
+      expect(screen3.queryByTestId('detail-edit-save-button')).toBeNull();
+    });
+    expect(Alert.alert).not.toHaveBeenCalled();
+    expect(warnSpy).toHaveBeenCalledWith(
+      'Best-effort edit AI comparison log upsert failed:',
+      expect.anything()
+    );
+    expect(queryByTestId).toBeTruthy();
+    warnSpy.mockRestore();
   });
 
   test('hides AI input assist in the edit modal when the meal has no photo', () => {
@@ -845,7 +934,7 @@ describe('MealDetailScreen', () => {
 
     fireEvent.press(getByTestId('meal-detail-edit-button'));
 
-    expect(queryByTestId('detail-edit-ai-input-assist-section')).toBeNull();
+    expect(queryByTestId('detail-edit-ai-assist-section')).toBeNull();
   });
 
   test('shows the saved image preview and rotate action in the edit modal', () => {

@@ -12,7 +12,10 @@ import {
 } from 'react-native';
 import { Colors } from '../../constants/Colors';
 import { CuisineTypeSelector } from './CuisineTypeSelector';
-import { MealInputAssistSection, type MealInputAssistUiProps } from './MealInputAssistSection';
+import {
+  MultiModelAssistSection,
+  type MultiModelAssistUiProps,
+} from '../screens/camera/MultiModelAssistSection';
 import type { CookingLevel } from '../../types/MealTypes';
 import { formatCookingLevel } from '../../utils/cookingLevel';
 
@@ -36,7 +39,7 @@ export type MealEditModalProps = {
   imageUri?: string;
   onRotateImage?: () => void | Promise<void>;
   rotatingImage?: boolean;
-  aiAssist?: MealInputAssistUiProps;
+  aiAssist?: MultiModelAssistUiProps;
 };
 
 export function MealEditModal({
@@ -125,17 +128,11 @@ export function MealEditModal({
               testIDPrefix={`${testIDPrefix}-cuisine`}
             />
             {canShowAiAssist && aiAssist ? (
-              <MealInputAssistSection
+              <MultiModelAssistSection
                 {...aiAssist}
                 variant="light"
-                testIDs={{
-                  section: `${testIDPrefix}-ai-input-assist-section`,
-                  status: `${testIDPrefix}-ai-input-assist-status`,
-                  button: `${testIDPrefix}-ai-input-assist-button`,
-                  progress: `${testIDPrefix}-ai-input-assist-progress`,
-                  noteDraftCard: `${testIDPrefix}-ai-note-draft-card`,
-                  noteDraftApplyButton: `${testIDPrefix}-ai-note-draft-apply-button`,
-                }}
+                mode="manual"
+                testIDPrefix={`${testIDPrefix}-ai`}
               />
             ) : null}
             <TextInput
