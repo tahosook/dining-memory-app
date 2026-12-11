@@ -26,13 +26,21 @@ const MODEL_TITLES: Record<MediaPipeClassifierModelId, string> = {
   personal_dual_dish: 'わたし専用（主菜＋副菜）',
 };
 
+export type MultiModelAssistVariant = 'dark' | 'light';
+export type MultiModelAssistMode = 'auto' | 'manual';
+
 export interface MultiModelAssistUiProps {
   availability: MultiModelAssistAvailability;
   isRunning: boolean;
+  hasRun?: boolean;
   predictions: MultiModelPredictionsMap;
   selection: MultiModelSelectionState;
   noteDraftSkippedManual: boolean;
   noteDraftManualAppended: boolean;
+  variant?: MultiModelAssistVariant;
+  mode?: MultiModelAssistMode;
+  testIDPrefix?: string;
+  onRun?: () => Promise<void>;
   onRetry: () => Promise<void>;
   onAdoptModel: (modelId: MediaPipeClassifierModelId) => void;
   onSelectNone: () => void;
@@ -49,10 +57,15 @@ export function buildMultiModelAssistUiProps(
   return {
     availability: assist.availability,
     isRunning: assist.isRunning,
+    ...(assist.hasRun !== undefined ? { hasRun: assist.hasRun } : {}),
     predictions: assist.predictions,
     selection: assist.selection,
     noteDraftSkippedManual: assist.noteDraftSkippedManual,
     noteDraftManualAppended: assist.noteDraftManualAppended,
+    ...(assist.variant !== undefined ? { variant: assist.variant } : {}),
+    ...(assist.mode !== undefined ? { mode: assist.mode } : {}),
+    ...(assist.testIDPrefix !== undefined ? { testIDPrefix: assist.testIDPrefix } : {}),
+    ...(assist.onRun !== undefined ? { onRun: assist.onRun } : {}),
     onRetry: assist.onRetry,
     onAdoptModel: assist.onAdoptModel,
     onSelectNone: assist.onSelectNone,
@@ -101,10 +114,15 @@ function formatPredictionSummary(entry: MultiModelPredictionEntry): string {
 export const MultiModelAssistSection: React.FC<MultiModelAssistUiProps> = ({
   availability,
   isRunning,
+  hasRun = false,
   predictions,
   selection,
   noteDraftSkippedManual,
   noteDraftManualAppended,
+  variant = 'dark',
+  mode = 'auto',
+  testIDPrefix = 'multi-model',
+  onRun,
   onRetry,
   onAdoptModel,
   onSelectNone,
@@ -112,18 +130,53 @@ export const MultiModelAssistSection: React.FC<MultiModelAssistUiProps> = ({
   onSelectCuisineChip,
   onAppendSkippedNoteDraft,
 }) => {
+  const isLight = variant === 'light';
+
   if (availability.kind === 'disabled') {
     return (
-      <View style={styles.section} testID="multi-model-assist-section">
+      <View
+        style={[styles.section, isLight && lightStyles.section]}
+        testID={`${testIDPrefix}-assist-section`}
+      >
         <View style={styles.header}>
-          <Text style={styles.title}>AI候補を比較</Text>
-          <View style={styles.badgeDisabled}>
-            <Text style={styles.badgeText}>無効</Text>
+          <Text style={[styles.title, isLight && lightStyles.title]}>AI候補を比較</Text>
+          <View style={[styles.badgeDisabled, isLight && lightStyles.badgeDisabled]}>
+            <Text style={[styles.badgeText, isLight && lightStyles.badgeText]}>無効</Text>
           </View>
         </View>
-        <Text style={styles.disabledText} testID="multi-model-assist-disabled-reason">
+        <Text
+          style={[styles.disabledText, isLight && lightStyles.disabledText]}
+          testID={`${testIDPrefix}-assist-disabled-reason`}
+        >
           {availability.reason}
         </Text>
+      </View>
+    );
+  }
+
+  if (mode === 'manual' && !hasRun && !isRunning) {
+    return (
+      <View
+        style={[styles.section, isLight && lightStyles.section]}
+        testID={`${testIDPrefix}-assist-section`}
+      >
+        <View style={styles.header}>
+          <View style={styles.headerTitles}>
+            <Text style={[styles.title, isLight && lightStyles.title]}>AI候補を比較</Text>
+            <Text style={[styles.subtitle, isLight && lightStyles.subtitle]}>
+              写真から3モデルで候補を作成（任意）
+            </Text>
+          </View>
+        </View>
+        <TouchableOpacity
+          style={[styles.runButton, isLight && lightStyles.runButton]}
+          onPress={onRun ?? onRetry}
+          testID={`${testIDPrefix}-assist-run-button`}
+          accessibilityRole="button"
+          accessibilityLabel="3モデルで候補を作成"
+        >
+          <Text style={styles.runButtonText}>3モデルで候補を作成</Text>
+        </TouchableOpacity>
       </View>
     );
   }
@@ -136,22 +189,33 @@ export const MultiModelAssistSection: React.FC<MultiModelAssistUiProps> = ({
   const isExplicitNone = selection.kind === 'explicit_none';
 
   return (
-    <View style={styles.section} testID="multi-model-assist-section">
+    <View
+      style={[styles.section, isLight && lightStyles.section]}
+      testID={`${testIDPrefix}-assist-section`}
+    >
       <View style={styles.header}>
         <View style={styles.headerTitles}>
-          <Text style={styles.title}>AI候補を比較</Text>
-          <Text style={styles.subtitle}>3モデル自動解析・1つ選んで反映</Text>
+          <Text style={[styles.title, isLight && lightStyles.title]}>AI候補を比較</Text>
+          <Text style={[styles.subtitle, isLight && lightStyles.subtitle]}>
+            {mode === 'manual' ? '3モデルを比較・1つ選んで反映' : '3モデル自動解析・1つ選んで反映'}
+          </Text>
         </View>
         <TouchableOpacity
-          style={[styles.retryButton, isRunning && styles.buttonDisabled]}
+          style={[
+            styles.retryButton,
+            isLight && lightStyles.retryButton,
+            isRunning && styles.buttonDisabled,
+          ]}
           onPress={onRetry}
           disabled={isRunning}
-          testID="multi-model-assist-retry-button"
+          testID={`${testIDPrefix}-assist-retry-button`}
           accessibilityRole="button"
           accessibilityLabel="3モデルを再実行"
           accessibilityState={{ disabled: isRunning, busy: isRunning }}
         >
-          <Text style={styles.retryButtonText}>{isRunning ? '解析中' : '再実行'}</Text>
+          <Text style={[styles.retryButtonText, isLight && lightStyles.retryButtonText]}>
+            {isRunning ? '解析中' : '再実行'}
+          </Text>
         </TouchableOpacity>
       </View>
 
@@ -167,36 +231,49 @@ export const MultiModelAssistSection: React.FC<MultiModelAssistUiProps> = ({
               key={modelId}
               style={[
                 styles.modelRow,
-                isAdopted && styles.modelRowAdopted,
+                isLight && lightStyles.modelRow,
+                isAdopted && (isLight ? lightStyles.modelRowAdopted : styles.modelRowAdopted),
                 !adoptable && !isAdopted && styles.modelRowInactive,
               ]}
               onPress={() => onAdoptModel(modelId)}
               disabled={!adoptable}
-              testID={`multi-model-row-${modelId}`}
+              testID={`${testIDPrefix}-row-${modelId}`}
               accessibilityRole="button"
               accessibilityLabel={`${MODEL_TITLES[modelId]}: ${summary}`}
               accessibilityState={{ selected: isAdopted, disabled: !adoptable }}
             >
               <View style={styles.modelRowContent}>
-                <View style={styles.modelBadge}>
-                  <Text style={styles.modelBadgeText} testID={`multi-model-badge-${modelId}`}>
+                <View style={[styles.modelBadge, isLight && lightStyles.modelBadge]}>
+                  <Text
+                    style={[styles.modelBadgeText, isLight && lightStyles.modelBadgeText]}
+                    testID={`${testIDPrefix}-badge-${modelId}`}
+                  >
                     {MODEL_BADGES[modelId]}
                   </Text>
                 </View>
                 <View style={styles.summaryContainer}>
                   {entry.status === 'running' ? (
                     <View style={styles.runningInline}>
-                      <ActivityIndicator size="small" color={Colors.white} />
-                      <Text style={styles.summaryMuted}>{summary}</Text>
+                      <ActivityIndicator
+                        size="small"
+                        color={isLight ? Colors.primary : Colors.white}
+                      />
+                      <Text style={[styles.summaryMuted, isLight && lightStyles.summaryMuted]}>
+                        {summary}
+                      </Text>
                     </View>
                   ) : (
                     <Text
                       style={[
                         styles.summaryText,
-                        (!adoptable || entry.status !== 'success') && styles.summaryMuted,
+                        isLight && lightStyles.summaryText,
+                        (!adoptable || entry.status !== 'success') && [
+                          styles.summaryMuted,
+                          isLight && lightStyles.summaryMuted,
+                        ],
                       ]}
                       numberOfLines={2}
-                      testID={`multi-model-summary-${modelId}`}
+                      testID={`${testIDPrefix}-summary-${modelId}`}
                     >
                       {summary}
                     </Text>
@@ -207,12 +284,19 @@ export const MultiModelAssistSection: React.FC<MultiModelAssistUiProps> = ({
               <View
                 style={[
                   styles.adoptPill,
+                  isLight && lightStyles.adoptPill,
                   isAdopted && styles.adoptPillSelected,
                   !adoptable && styles.adoptPillDisabled,
                 ]}
-                testID={`multi-model-adopt-button-${modelId}`}
+                testID={`${testIDPrefix}-adopt-button-${modelId}`}
               >
-                <Text style={[styles.adoptPillText, isAdopted && styles.adoptPillTextSelected]}>
+                <Text
+                  style={[
+                    styles.adoptPillText,
+                    isLight && lightStyles.adoptPillText,
+                    isAdopted && styles.adoptPillTextSelected,
+                  ]}
+                >
                   {isAdopted ? '採用中' : '採用'}
                 </Text>
               </View>
@@ -222,15 +306,23 @@ export const MultiModelAssistSection: React.FC<MultiModelAssistUiProps> = ({
       </View>
 
       {allUninstalled ? (
-        <Text style={styles.hintText} testID="multi-model-assist-uninstalled-hint">
+        <Text
+          style={[styles.hintText, isLight && lightStyles.hintText]}
+          testID={`${testIDPrefix}-assist-uninstalled-hint`}
+        >
           モデルが未導入です。設定画面からモデルを取得できます。
         </Text>
       ) : null}
 
       <TouchableOpacity
-        style={[styles.selectNoneButton, isExplicitNone && styles.selectNoneButtonSelected]}
+        style={[
+          styles.selectNoneButton,
+          isLight && lightStyles.selectNoneButton,
+          isExplicitNone &&
+            (isLight ? lightStyles.selectNoneButtonSelected : styles.selectNoneButtonSelected),
+        ]}
         onPress={onSelectNone}
-        testID="multi-model-select-none-button"
+        testID={`${testIDPrefix}-select-none-button`}
         accessibilityRole="button"
         accessibilityLabel="どれも選ばない"
         accessibilityState={{ selected: isExplicitNone }}
@@ -238,7 +330,11 @@ export const MultiModelAssistSection: React.FC<MultiModelAssistUiProps> = ({
         <Text
           style={[
             styles.selectNoneButtonText,
-            isExplicitNone && styles.selectNoneButtonTextSelected,
+            isLight && lightStyles.selectNoneButtonText,
+            isExplicitNone &&
+              (isLight
+                ? lightStyles.selectNoneButtonTextSelected
+                : styles.selectNoneButtonTextSelected),
           ]}
         >
           {isExplicitNone ? 'どれも選ばない（選択中）' : 'どれも選ばない'}
@@ -246,28 +342,48 @@ export const MultiModelAssistSection: React.FC<MultiModelAssistUiProps> = ({
       </TouchableOpacity>
 
       {selection.kind === 'adopted' && adoptedEntry ? (
-        <View style={styles.adoptedPanel} testID="multi-model-adopted-panel">
-          <Text style={styles.adoptedLabel} testID="multi-model-adopted-label">
+        <View
+          style={[styles.adoptedPanel, isLight && lightStyles.adoptedPanel]}
+          testID={`${testIDPrefix}-adopted-panel`}
+        >
+          <Text
+            style={[styles.adoptedLabel, isLight && lightStyles.adoptedLabel]}
+            testID={`${testIDPrefix}-adopted-label`}
+          >
             採用中: {MODEL_TITLES[selection.modelId]}
           </Text>
 
           {adoptedEntry.suggestions.mealNames.length > 0 ? (
             <View style={styles.chipsGroup}>
-              <Text style={styles.chipsGroupLabel}>料理名サジェスト:</Text>
+              <Text style={[styles.chipsGroupLabel, isLight && lightStyles.chipsGroupLabel]}>
+                料理名サジェスト:
+              </Text>
               <View style={styles.chipsWrap}>
                 {adoptedEntry.suggestions.mealNames.map((item, index) => {
                   const isRankSelected = selection.selectedMealNameRank === index + 1;
                   return (
                     <TouchableOpacity
                       key={`${selection.modelId}-meal-${index}-${item.value}`}
-                      style={[styles.chip, isRankSelected && styles.chipSelected]}
+                      style={[
+                        styles.chip,
+                        isLight && lightStyles.chip,
+                        isRankSelected && styles.chipSelected,
+                      ]}
                       onPress={() => onSelectMealNameChip(item, index + 1)}
-                      testID={`multi-model-meal-chip-${index}`}
+                      testID={`${testIDPrefix}-meal-chip-${index}`}
                       accessibilityRole="button"
                       accessibilityLabel={`料理名を${item.value}に設定`}
                       accessibilityState={{ selected: isRankSelected }}
                     >
-                      <Text style={styles.chipText}>{item.value}</Text>
+                      <Text
+                        style={[
+                          styles.chipText,
+                          isLight && lightStyles.chipText,
+                          isRankSelected && styles.chipTextSelected,
+                        ]}
+                      >
+                        {item.value}
+                      </Text>
                     </TouchableOpacity>
                   );
                 })}
@@ -277,18 +393,22 @@ export const MultiModelAssistSection: React.FC<MultiModelAssistUiProps> = ({
 
           {adoptedEntry.suggestions.cuisineTypes.length > 0 ? (
             <View style={styles.chipsGroup}>
-              <Text style={styles.chipsGroupLabel}>ジャンルサジェスト:</Text>
+              <Text style={[styles.chipsGroupLabel, isLight && lightStyles.chipsGroupLabel]}>
+                ジャンルサジェスト:
+              </Text>
               <View style={styles.chipsWrap}>
                 {adoptedEntry.suggestions.cuisineTypes.map((item, index) => (
                   <TouchableOpacity
                     key={`${selection.modelId}-cuisine-${index}-${item.value}`}
-                    style={styles.chip}
+                    style={[styles.chip, isLight && lightStyles.chip]}
                     onPress={() => onSelectCuisineChip(item)}
-                    testID={`multi-model-cuisine-chip-${index}`}
+                    testID={`${testIDPrefix}-cuisine-chip-${index}`}
                     accessibilityRole="button"
                     accessibilityLabel={`ジャンルを${item.value}に設定`}
                   >
-                    <Text style={styles.chipText}>{item.value}</Text>
+                    <Text style={[styles.chipText, isLight && lightStyles.chipText]}>
+                      {item.value}
+                    </Text>
                   </TouchableOpacity>
                 ))}
               </View>
@@ -297,22 +417,33 @@ export const MultiModelAssistSection: React.FC<MultiModelAssistUiProps> = ({
 
           {selection.modelId === 'personal_dual_dish' && adoptedEntry.suggestions.noteDraft ? (
             noteDraftSkippedManual ? (
-              <View style={styles.noteDraftSkipBox} testID="multi-model-notedraft-skip-box">
-                <Text style={styles.noteDraftPreviewText}>
+              <View
+                style={[styles.noteDraftSkipBox, isLight && lightStyles.noteDraftSkipBox]}
+                testID={`${testIDPrefix}-notedraft-skip-box`}
+              >
+                <Text
+                  style={[styles.noteDraftPreviewText, isLight && lightStyles.noteDraftPreviewText]}
+                >
                   {adoptedEntry.suggestions.noteDraft.value}
                 </Text>
                 <TouchableOpacity
                   style={[
                     styles.noteDraftAppendButton,
+                    isLight && lightStyles.noteDraftAppendButton,
                     noteDraftManualAppended && styles.buttonDisabled,
                   ]}
                   onPress={onAppendSkippedNoteDraft}
                   disabled={noteDraftManualAppended}
-                  testID="multi-model-notedraft-append-button"
+                  testID={`${testIDPrefix}-notedraft-append-button`}
                   accessibilityRole="button"
                   accessibilityState={{ disabled: noteDraftManualAppended }}
                 >
-                  <Text style={styles.noteDraftAppendButtonText}>
+                  <Text
+                    style={[
+                      styles.noteDraftAppendButtonText,
+                      isLight && lightStyles.noteDraftAppendButtonText,
+                    ]}
+                  >
                     {noteDraftManualAppended
                       ? 'メモの末尾へ追記しました'
                       : '手入力メモがあるためスキップ（末尾に追記）'}
@@ -320,7 +451,10 @@ export const MultiModelAssistSection: React.FC<MultiModelAssistUiProps> = ({
                 </TouchableOpacity>
               </View>
             ) : (
-              <Text style={styles.noteDraftAutoHint} testID="multi-model-notedraft-autofilled-hint">
+              <Text
+                style={[styles.noteDraftAutoHint, isLight && lightStyles.noteDraftAutoHint]}
+                testID={`${testIDPrefix}-notedraft-autofilled-hint`}
+              >
                 メモ欄に下書きを自動入力しました
               </Text>
             )
@@ -534,6 +668,21 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '500',
   },
+  chipTextSelected: {
+    color: Colors.white,
+  },
+  runButton: {
+    borderRadius: 8,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    backgroundColor: Colors.primary,
+    alignItems: 'center',
+  },
+  runButtonText: {
+    color: Colors.white,
+    fontSize: 13,
+    fontWeight: '700',
+  },
   noteDraftAutoHint: {
     color: '#bde4c8',
     fontSize: 12,
@@ -561,5 +710,111 @@ const styles = StyleSheet.create({
     color: Colors.primary,
     fontSize: 12,
     fontWeight: '700',
+  },
+});
+
+const lightStyles = StyleSheet.create({
+  section: {
+    backgroundColor: '#f8f9fa',
+    borderColor: '#dee2e6',
+  },
+  title: {
+    color: Colors.text,
+  },
+  subtitle: {
+    color: Colors.gray,
+  },
+  badgeDisabled: {
+    backgroundColor: '#e9ecef',
+  },
+  badgeText: {
+    color: Colors.text,
+  },
+  disabledText: {
+    color: Colors.gray,
+  },
+  retryButton: {
+    backgroundColor: '#e9ecef',
+  },
+  retryButtonText: {
+    color: Colors.text,
+  },
+  runButton: {
+    backgroundColor: Colors.primary,
+  },
+  modelRow: {
+    borderColor: '#dee2e6',
+    backgroundColor: Colors.white,
+  },
+  modelRowAdopted: {
+    borderColor: Colors.primary,
+    backgroundColor: '#eef6ff',
+  },
+  modelBadge: {
+    backgroundColor: '#e9ecef',
+  },
+  modelBadgeText: {
+    color: Colors.text,
+  },
+  summaryText: {
+    color: Colors.text,
+  },
+  summaryMuted: {
+    color: Colors.gray,
+  },
+  adoptPill: {
+    backgroundColor: '#e9ecef',
+  },
+  adoptPillText: {
+    color: Colors.text,
+  },
+  hintText: {
+    color: Colors.gray,
+  },
+  selectNoneButton: {
+    borderColor: '#ced4da',
+    backgroundColor: Colors.white,
+  },
+  selectNoneButtonSelected: {
+    borderColor: Colors.text,
+    backgroundColor: '#e9ecef',
+  },
+  selectNoneButtonText: {
+    color: Colors.text,
+  },
+  selectNoneButtonTextSelected: {
+    color: Colors.text,
+  },
+  adoptedPanel: {
+    backgroundColor: Colors.white,
+    borderColor: '#dee2e6',
+  },
+  adoptedLabel: {
+    color: Colors.text,
+  },
+  chipsGroupLabel: {
+    color: Colors.gray,
+  },
+  chip: {
+    backgroundColor: '#f1f3f5',
+    borderColor: '#ced4da',
+  },
+  chipText: {
+    color: Colors.text,
+  },
+  noteDraftAutoHint: {
+    color: '#1b6e35',
+  },
+  noteDraftSkipBox: {
+    backgroundColor: '#f1f3f5',
+  },
+  noteDraftPreviewText: {
+    color: Colors.text,
+  },
+  noteDraftAppendButton: {
+    backgroundColor: Colors.primary,
+  },
+  noteDraftAppendButtonText: {
+    color: Colors.white,
   },
 });

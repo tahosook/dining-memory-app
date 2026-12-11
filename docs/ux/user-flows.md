@@ -32,7 +32,7 @@
 4. Review the larger photo and saved details on the dedicated detail screen.
 5. Tap the detail photo when needed to inspect it in the full-screen viewer; close it with swipe down, the close button, or platform back.
 6. Use the compact previous/next buttons below the detail photo to move to the adjacent newer or older record from the Records list order; tapping at either end does nothing.
-7. Edit or delete the record, optionally use AI note-draft assist inside the edit modal when a saved photo exists, or open the explicit X share path.
+7. Edit or delete the record, optionally trigger on-demand 3-model AI comparison inside the edit modal when a saved photo exists (explicit CTA run preserving existing meal name, cuisine, and notes from automatic overwrite and restoring pre-chip values on `どれも選ばない`), or open the explicit X share path.
 
 ## Search Flow
 1. Open Search.
@@ -51,7 +51,7 @@
 1. Open Settings.
 2. Review privacy guidance and the AI 入力補助の端末内利用許可.
 3. Review meal input assist model status, then download or re-download the model from Settings when needed.
-4. Review `Local AI Runtime Status` to confirm ready / unavailable and the expected app-local model paths, and use the single-model radio selector when adjusting the model used by saved-record detail edit or inspecting model status.
+4. Review `Local AI Runtime Status` to confirm ready / unavailable and the expected app-local model paths, and use the single-model radio selector when inspecting individual model status or triggering model re-download.
 5. In the AI comparison log block, check accumulated log count and estimated text size, export standalone lightweight `.jsonl` comparison logs via the OS share sheet (separate from meal ZIP backups), or delete comparison logs with confirmation.
 6. Export meal records and original photos as a single backup ZIP file, or select a backup ZIP to restore data after reviewing the confirmation summary (date, record count, and overwrite warning).
 7. Optionally change the AI setting, optionally delete the model, then optionally delete local data.

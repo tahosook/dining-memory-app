@@ -16,7 +16,7 @@
 - `meals`: primary meal record with name, type, cuisine, minimal AI metadata, notes, homemade flag, homemade style `cooking_level`, location, time, image paths, derived `search_text`, tags, and deletion flags.
 - `app_settings`: persistent app preferences and local feature flags such as `ai_input_assist_enabled`, `meal_input_assist_model_version`, `meal_input_assist_model_status`, `meal_input_assist_model_downloaded_at`, `meal_input_assist_model_error_message`, `mediapipe_classifier_model_id`, `mediapipe_model_*`, and per-model keys `mediapipe_model_<modelId>_*`.
 - `search_vectors`: legacy additive table kept only for migration compatibility. current app behavior does not actively read or write semantic-search vectors.
-- `ai_model_comparison_logs` (in separate `DiningMemoryAiComparison.db`): post-capture 3-model comparison analytics log (`schema_version = 1`, ~1–2 KB text-only per saved capture). Records 3-model Top-3 predictions, inference status/latency, user selection (`adopted_cooking_method_9class` / `adopted_universal_dining_23class` / `adopted_personal_dual_dish` / `explicit_none` / `implicit_none`), and auto-filled draft outcomes (`mealName`, `cuisine`, `noteDraft` — kept as-is, edited/appended with length and similarity, deleted, skipped due to manual input, or rolled back on switch). Excludes photos, `photo_path`, location coordinates/names, and raw free-form note bodies.
+- `ai_model_comparison_logs` (in separate `DiningMemoryAiComparison.db`): 3-model comparison analytics log (`schema_version = 1`, ~1–2 KB text-only per `meal_id`). Records 3-model Top-3 predictions, inference status/latency, user selection (`adopted_cooking_method_9class` / `adopted_universal_dining_23class` / `adopted_personal_dual_dish` / `explicit_none` / `implicit_none`), draft outcomes (`mealName`, `cuisine`, `noteDraft`), and edit-overwrite provenance (`recordOrigin`: `capture_only` / `capture_overwritten_by_edit` / `edit_only_no_capture_log`, `editedAfterCapture`, `editedAt`, `editCount`, `initialSelectionOutcome`). Excludes photos, `photo_path`, location coordinates/names, and raw free-form note bodies.
 
 ## Planned Additive Tables
 - Additional analytics or support tables should stay additive and must not become the primary source of truth for meal history.
@@ -28,7 +28,7 @@
 - Keep optional fields optional; do not force data where the user did not provide it.
 - `meals.cooking_level` stores homemade style as `quick` / `daily` / `gourmet`; eating-out records keep it unset.
 - AI 入力補助は、新規保存時および detail edit modal の保存時に、ユーザーが提案を採用して適用済みの AI メタデータが存在する場合に限り最小限の metadata（`ai_confidence` と `ai_source`）だけを `meals` に保存し、生レスポンスや候補一覧を `meals` に混ぜない。
-- 撮影後 3 モデル比較ログは `DiningMemory.db` とは独立した `DiningMemoryAiComparison.db` に best-effort で追記し（書き込み失敗時も食事保存を妨げない）、`photoLifecycle.ts` の `.db` 保護境界により孤児写真クリーンアップ対象から除外する。
+- 3 モデル比較ログは `DiningMemory.db` とは独立した `DiningMemoryAiComparison.db` に best-effort で保存・上書きし（書き込み失敗時も食事保存・更新を妨げない）、同一 `meal_id` あたり 1 件を保ちつつ編集由来の印（`recordOrigin` 等）を残す。また `photoLifecycle.ts` の `.db` 保護境界により孤児写真クリーンアップ対象から除外する。
 - 比較ログの書き出しは既存バックアップ ZIP へ相乗りせず、設定画面の AI 関連セクションから JSONL テキスト単体（`dining-memory-ai-comparison-YYYYMMDD-HHMMSS.jsonl`、写真・位置情報・自由メモ本文なし）として OS 共有シート経由でエクスポートし、ログのみ独立して削除できる。
 - `app_settings` は user-controlled feature flags や meal input assist model の導入状態を保存し、実際の ready 判定は app-local fixed path の file existence を優先する。
 - Preserve latitude and longitude when available, and allow service-layer logic to reuse an existing place name when a new record is captured within roughly 100 meters of a known location.

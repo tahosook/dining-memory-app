@@ -10,6 +10,7 @@ import CameraView, { type CameraViewProps } from '../src/components/screens/came
 import { CaptureReview } from '../src/components/screens/camera/CaptureReview';
 import {
   buildMultiModelAssistUiProps,
+  MultiModelAssistSection,
   type MultiModelAssistUiProps,
   type MultiModelCaptureAssistHookLike,
 } from '../src/components/screens/camera/MultiModelAssistSection';
@@ -287,6 +288,59 @@ describe('CaptureReview', () => {
 
     fireEvent.press(getByTestId('multi-model-assist-retry-button'));
     expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  test('renders manual-mode launcher button in light theme and reveals 3-model comparison after run', () => {
+    const onRun = jest.fn().mockResolvedValue(undefined);
+    const baseProps = createMultiModelAssistUiProps({
+      variant: 'light',
+      mode: 'manual',
+      hasRun: false,
+      testIDPrefix: 'detail-edit-ai',
+      onRun,
+    });
+
+    const { getByTestId, getByText, queryByTestId, rerender } = render(
+      <MultiModelAssistSection {...baseProps} />
+    );
+
+    expect(getByTestId('detail-edit-ai-assist-section')).toBeTruthy();
+    expect(queryByTestId('detail-edit-ai-row-cooking_method_9class')).toBeNull();
+
+    fireEvent.press(getByTestId('detail-edit-ai-assist-run-button'));
+    expect(onRun).toHaveBeenCalledTimes(1);
+
+    const predictions = createEmptyMultiModelPredictions('success');
+    predictions.cooking_method_9class.suggestions = {
+      source: 'mediapipe-static-image',
+      noteDraft: null,
+      mealNames: [
+        { value: '焼き魚', label: '焼き魚', confidence: 0.8, source: 'mediapipe-static-image' },
+      ],
+      cuisineTypes: [
+        { value: '和食', label: '和食', confidence: 0.8, source: 'mediapipe-static-image' },
+      ],
+    };
+
+    rerender(
+      <MultiModelAssistSection
+        {...baseProps}
+        hasRun
+        predictions={predictions}
+        selection={{
+          kind: 'adopted',
+          modelId: 'cooking_method_9class',
+          selectedMealNameRank: 1,
+        }}
+      />
+    );
+
+    expect(getByText('3モデルを比較・1つ選んで反映')).toBeTruthy();
+    expect(getByTestId('detail-edit-ai-row-cooking_method_9class')).toBeTruthy();
+    expect(getByTestId('detail-edit-ai-badge-cooking_method_9class').props.children).toBe(
+      '調理法 (9)'
+    );
+    expect(getByTestId('detail-edit-ai-adopted-panel')).toBeTruthy();
   });
 });
 

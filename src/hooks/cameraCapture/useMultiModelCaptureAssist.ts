@@ -94,6 +94,7 @@ function hasAdoptableSuggestions(entry: MultiModelPredictionEntry): boolean {
 interface UseMultiModelCaptureAssistParams {
   captureReview: CaptureReviewState | null;
   onCaptureReviewChange: (field: CaptureReviewEditableField, value: string | boolean) => void;
+  autoRun?: boolean;
   loadAiInputAssistEnabled?: () => Promise<boolean>;
   runner?: MultiModelMealAssistRunner;
   prewarmRunner?: () => Promise<void>;
@@ -103,6 +104,7 @@ interface UseMultiModelCaptureAssistParams {
 export function useMultiModelCaptureAssist({
   captureReview,
   onCaptureReviewChange,
+  autoRun = true,
   loadAiInputAssistEnabled,
   runner,
   prewarmRunner,
@@ -111,6 +113,7 @@ export function useMultiModelCaptureAssist({
   const [availability, setAvailability] = useState<MultiModelAssistAvailability>({
     kind: 'enabled',
   });
+  const [hasRun, setHasRun] = useState(false);
   const [isRunning, setIsRunning] = useState(false);
   const [predictions, setPredictions] = useState<MultiModelPredictionsMap>(() =>
     createEmptyMultiModelPredictions('idle')
@@ -138,6 +141,11 @@ export function useMultiModelCaptureAssist({
   selectionRef.current = selection;
 
   const aiAppliedRef = useRef<AiAppliedDraftSnapshot>({
+    mealName: null,
+    cuisineType: null,
+    noteDraft: null,
+  });
+  const restoreBeforeAiRef = useRef<AiAppliedDraftSnapshot>({
     mealName: null,
     cuisineType: null,
     noteDraft: null,
@@ -182,6 +190,7 @@ export function useMultiModelCaptureAssist({
     requestIdRef.current += 1;
     isRunningRef.current = false;
     setIsRunning(false);
+    setHasRun(false);
     setAvailability({ kind: 'enabled' });
     const emptyPredictions = createEmptyMultiModelPredictions('idle');
     predictionsRef.current = emptyPredictions;
@@ -193,112 +202,133 @@ export function useMultiModelCaptureAssist({
     setSelectionChangesCount(0);
     setVisitedModels([]);
     aiAppliedRef.current = { mealName: null, cuisineType: null, noteDraft: null };
+    restoreBeforeAiRef.current = { mealName: null, cuisineType: null, noteDraft: null };
     draftTrackingRef.current = INITIAL_DRAFT_TRACKING;
     setDraftTracking(INITIAL_DRAFT_TRACKING);
   }, []);
 
-  const runAssistForReview = useCallback(async (targetReview: CaptureReviewState) => {
-    if (isRunningRef.current) {
-      return;
-    }
+  const resolveAssistAvailability = useCallback(
+    async (
+      targetReview: CaptureReviewState,
+      generationId: number
+    ): Promise<MultiModelAssistAvailability | null> => {
+      if (!targetReview.photoUri.trim()) {
+        return {
+          kind: 'disabled',
+          reasonCode: 'missing_photo',
+          reason: '写真を確認できないため、AI候補を提案できません。',
+        };
+      }
 
-    if (!targetReview.photoUri.trim()) {
-      setAvailability({
-        kind: 'disabled',
-        reasonCode: 'missing_photo',
-        reason: '写真を確認できないため、AI候補を提案できません。',
-      });
-      return;
-    }
-
-    const generationId = requestIdRef.current + 1;
-    requestIdRef.current = generationId;
-
-    let enabled = false;
-    try {
-      enabled = await loadEnabledSettingRef.current();
-    } catch (error) {
-      console.warn('Failed to load AI input assist setting:', sanitizeLogObject(error));
-      enabled = false;
-    }
-
-    if (requestIdRef.current !== generationId) {
-      return;
-    }
-
-    if (!enabled) {
-      setAvailability({
-        kind: 'disabled',
-        reasonCode: 'setting_disabled',
-        reason: '設定画面でAI入力補助をオンにすると利用できます。',
-      });
-      setIsRunning(false);
-      return;
-    }
-
-    const bridge = resolveBridgeAvailabilityRef.current();
-    if (bridge.kind !== 'ready') {
-      setAvailability({
-        kind: 'disabled',
-        reasonCode: 'runtime_unavailable',
-        reason: bridge.reason,
-      });
-      setIsRunning(false);
-      return;
-    }
-
-    setAvailability({ kind: 'enabled' });
-    const runningPredictions = createEmptyMultiModelPredictions('running');
-    predictionsRef.current = runningPredictions;
-    setPredictions(runningPredictions);
-    isRunningRef.current = true;
-    setIsRunning(true);
-
-    try {
-      const request = buildMealInputAssistRequest(targetReview);
-      const result = await executeRunRef.current(request, {
-        capturedAtMs: targetReview.capturedAtMs,
-        isStale: () => requestIdRef.current !== generationId,
-      });
+      let enabled = false;
+      try {
+        enabled = await loadEnabledSettingRef.current();
+      } catch (error) {
+        console.warn('Failed to load AI input assist setting:', sanitizeLogObject(error));
+        enabled = false;
+      }
 
       if (requestIdRef.current !== generationId) {
+        return null;
+      }
+
+      if (!enabled) {
+        return {
+          kind: 'disabled',
+          reasonCode: 'setting_disabled',
+          reason: '設定画面でAI入力補助をオンにすると利用できます。',
+        };
+      }
+
+      const bridge = resolveBridgeAvailabilityRef.current();
+      if (bridge.kind !== 'ready') {
+        return {
+          kind: 'disabled',
+          reasonCode: 'runtime_unavailable',
+          reason: bridge.reason,
+        };
+      }
+
+      return { kind: 'enabled' };
+    },
+    []
+  );
+
+  const runAssistForReview = useCallback(
+    async (targetReview: CaptureReviewState) => {
+      if (isRunningRef.current) {
         return;
       }
 
-      predictionsRef.current = result.predictions;
-      setPredictions(result.predictions);
-    } catch (error) {
-      if (requestIdRef.current !== generationId) {
+      const generationId = requestIdRef.current + 1;
+      requestIdRef.current = generationId;
+
+      const resolvedAvailability = await resolveAssistAvailability(targetReview, generationId);
+      if (!resolvedAvailability || requestIdRef.current !== generationId) {
         return;
       }
-      console.warn('Multi-model meal input assist failed:', sanitizeLogObject(error));
-      const message = error instanceof Error ? error.message : '端末内解析に失敗しました。';
-      const errorPredictions: MultiModelPredictionsMap = {
-        cooking_method_9class: {
-          ...createEmptyMultiModelPredictions('error').cooking_method_9class,
-          errorCode: 'E_RUN_FAILED',
-          errorMessage: message,
-        },
-        universal_dining_23class: {
-          ...createEmptyMultiModelPredictions('error').universal_dining_23class,
-          errorCode: 'E_RUN_FAILED',
-          errorMessage: message,
-        },
-        personal_dual_dish: {
-          ...createEmptyMultiModelPredictions('error').personal_dual_dish,
-          errorCode: 'E_RUN_FAILED',
-          errorMessage: message,
-        },
-      };
-      predictionsRef.current = errorPredictions;
-      setPredictions(errorPredictions);
-    } finally {
-      if (requestIdRef.current === generationId) {
-        isRunningRef.current = false;
+
+      if (resolvedAvailability.kind !== 'enabled') {
+        setAvailability(resolvedAvailability);
         setIsRunning(false);
+        return;
       }
-    }
-  }, []);
+
+      setAvailability({ kind: 'enabled' });
+      setHasRun(true);
+      const runningPredictions = createEmptyMultiModelPredictions('running');
+      predictionsRef.current = runningPredictions;
+      setPredictions(runningPredictions);
+      isRunningRef.current = true;
+      setIsRunning(true);
+
+      try {
+        const request = buildMealInputAssistRequest(targetReview);
+        const result = await executeRunRef.current(request, {
+          capturedAtMs: targetReview.capturedAtMs,
+          isStale: () => requestIdRef.current !== generationId,
+        });
+
+        if (requestIdRef.current !== generationId) {
+          return;
+        }
+
+        predictionsRef.current = result.predictions;
+        setPredictions(result.predictions);
+      } catch (error) {
+        if (requestIdRef.current !== generationId) {
+          return;
+        }
+        console.warn('Multi-model meal input assist failed:', sanitizeLogObject(error));
+        const message = error instanceof Error ? error.message : '端末内解析に失敗しました。';
+        const errorPredictions: MultiModelPredictionsMap = {
+          cooking_method_9class: {
+            ...createEmptyMultiModelPredictions('error').cooking_method_9class,
+            errorCode: 'E_RUN_FAILED',
+            errorMessage: message,
+          },
+          universal_dining_23class: {
+            ...createEmptyMultiModelPredictions('error').universal_dining_23class,
+            errorCode: 'E_RUN_FAILED',
+            errorMessage: message,
+          },
+          personal_dual_dish: {
+            ...createEmptyMultiModelPredictions('error').personal_dual_dish,
+            errorCode: 'E_RUN_FAILED',
+            errorMessage: message,
+          },
+        };
+        predictionsRef.current = errorPredictions;
+        setPredictions(errorPredictions);
+      } finally {
+        if (requestIdRef.current === generationId) {
+          isRunningRef.current = false;
+          setIsRunning(false);
+        }
+      }
+    },
+    [resolveAssistAvailability]
+  );
 
   useEffect(() => {
     resetSessionState();
@@ -306,6 +336,22 @@ export function useMultiModelCaptureAssist({
     const activeReview = captureReviewRef.current;
     if (!reviewKey || !activeReview) {
       return undefined;
+    }
+
+    if (!autoRun) {
+      let cancelled = false;
+      const generationId = requestIdRef.current;
+      void resolveAssistAvailability(activeReview, generationId).then(resolvedAvailability => {
+        if (!cancelled && resolvedAvailability && requestIdRef.current === generationId) {
+          setAvailability(resolvedAvailability);
+        }
+      });
+
+      return () => {
+        cancelled = true;
+        requestIdRef.current += 1;
+        isRunningRef.current = false;
+      };
     }
 
     let cancelled = false;
@@ -321,15 +367,17 @@ export function useMultiModelCaptureAssist({
       requestIdRef.current += 1;
       isRunningRef.current = false;
     };
-  }, [resetSessionState, reviewKey, runAssistForReview]);
+  }, [autoRun, resetSessionState, resolveAssistAvailability, reviewKey, runAssistForReview]);
 
-  const retry = useCallback(async () => {
+  const run = useCallback(async () => {
     const activeReview = captureReviewRef.current;
     if (!activeReview || isRunningRef.current) {
       return;
     }
     await runAssistForReview(activeReview);
   }, [runAssistForReview]);
+
+  const retry = run;
 
   const prewarm = useCallback(async () => {
     if (isRunningRef.current || isPrewarmingRef.current) {
@@ -388,14 +436,17 @@ export function useMultiModelCaptureAssist({
 
       // 1. Meal Name (Top-1)
       const topMealName = entry.suggestions.mealNames[0] ?? null;
-      const canTouchMealName =
-        !currentReview.mealName.trim() ||
-        (aiAppliedRef.current.mealName !== null &&
-          currentReview.mealName === aiAppliedRef.current.mealName);
+      const isMealNameAiOwned =
+        aiAppliedRef.current.mealName !== null &&
+        currentReview.mealName === aiAppliedRef.current.mealName;
+      const canTouchMealName = !currentReview.mealName.trim() || isMealNameAiOwned;
 
       let selectedMealNameRank: number | null = null;
       if (canTouchMealName) {
         if (topMealName) {
+          if (!isMealNameAiOwned) {
+            restoreBeforeAiRef.current.mealName = currentReview.mealName;
+          }
           if (currentReview.mealName !== topMealName.value) {
             onCaptureReviewChange('mealName', topMealName.value);
           }
@@ -412,13 +463,15 @@ export function useMultiModelCaptureAssist({
           );
         } else {
           if (aiAppliedRef.current.mealName !== null) {
-            onCaptureReviewChange('mealName', '');
+            onCaptureReviewChange('mealName', restoreBeforeAiRef.current.mealName ?? '');
           }
           aiAppliedRef.current.mealName = null;
+          restoreBeforeAiRef.current.mealName = null;
           nextTracking.selectedMealNameRank = null;
         }
       } else {
         aiAppliedRef.current.mealName = null;
+        restoreBeforeAiRef.current.mealName = null;
         if (topMealName) {
           nextTracking.mealNameSkippedManual = true;
         }
@@ -427,13 +480,16 @@ export function useMultiModelCaptureAssist({
 
       // 2. Cuisine Type (Top-1)
       const topCuisine = entry.suggestions.cuisineTypes[0] ?? null;
-      const canTouchCuisine =
-        !currentReview.cuisineType ||
-        (aiAppliedRef.current.cuisineType !== null &&
-          currentReview.cuisineType === aiAppliedRef.current.cuisineType);
+      const isCuisineAiOwned =
+        aiAppliedRef.current.cuisineType !== null &&
+        currentReview.cuisineType === aiAppliedRef.current.cuisineType;
+      const canTouchCuisine = !currentReview.cuisineType || isCuisineAiOwned;
 
       if (canTouchCuisine) {
         if (topCuisine) {
+          if (!isCuisineAiOwned) {
+            restoreBeforeAiRef.current.cuisineType = currentReview.cuisineType;
+          }
           if (currentReview.cuisineType !== topCuisine.value) {
             onCaptureReviewChange('cuisineType', topCuisine.value);
           }
@@ -448,12 +504,14 @@ export function useMultiModelCaptureAssist({
           );
         } else {
           if (aiAppliedRef.current.cuisineType !== null) {
-            onCaptureReviewChange('cuisineType', '');
+            onCaptureReviewChange('cuisineType', restoreBeforeAiRef.current.cuisineType ?? '');
           }
           aiAppliedRef.current.cuisineType = null;
+          restoreBeforeAiRef.current.cuisineType = null;
         }
       } else {
         aiAppliedRef.current.cuisineType = null;
+        restoreBeforeAiRef.current.cuisineType = null;
         if (topCuisine) {
           nextTracking.cuisineSkippedManual = true;
         }
@@ -462,13 +520,16 @@ export function useMultiModelCaptureAssist({
       // 3. noteDraft (personal_dual_dish only)
       const nextNoteDraft =
         modelId === 'personal_dual_dish' ? (entry.suggestions.noteDraft ?? null) : null;
-      const canTouchNotes =
-        !currentReview.notes.trim() ||
-        (aiAppliedRef.current.noteDraft !== null &&
-          currentReview.notes === aiAppliedRef.current.noteDraft);
+      const isNoteAiOwned =
+        aiAppliedRef.current.noteDraft !== null &&
+        currentReview.notes === aiAppliedRef.current.noteDraft;
+      const canTouchNotes = !currentReview.notes.trim() || isNoteAiOwned;
 
       if (canTouchNotes) {
         if (nextNoteDraft) {
+          if (!isNoteAiOwned) {
+            restoreBeforeAiRef.current.noteDraft = currentReview.notes;
+          }
           if (currentReview.notes !== nextNoteDraft.value) {
             onCaptureReviewChange('notes', nextNoteDraft.value);
           }
@@ -484,14 +545,16 @@ export function useMultiModelCaptureAssist({
           );
         } else {
           if (aiAppliedRef.current.noteDraft !== null) {
-            onCaptureReviewChange('notes', '');
+            onCaptureReviewChange('notes', restoreBeforeAiRef.current.noteDraft ?? '');
             nextTracking.noteDraftRolledBackOnSwitch = true;
           }
           aiAppliedRef.current.noteDraft = null;
+          restoreBeforeAiRef.current.noteDraft = null;
           nextTracking.noteDraftSkippedManual = false;
         }
       } else {
         aiAppliedRef.current.noteDraft = null;
+        restoreBeforeAiRef.current.noteDraft = null;
         if (nextNoteDraft) {
           nextTracking.noteDraftSkippedManual = true;
         }
@@ -524,24 +587,25 @@ export function useMultiModelCaptureAssist({
         aiAppliedRef.current.mealName !== null &&
         currentReview.mealName === aiAppliedRef.current.mealName
       ) {
-        onCaptureReviewChange('mealName', '');
+        onCaptureReviewChange('mealName', restoreBeforeAiRef.current.mealName ?? '');
       }
       if (
         aiAppliedRef.current.cuisineType !== null &&
         currentReview.cuisineType === aiAppliedRef.current.cuisineType
       ) {
-        onCaptureReviewChange('cuisineType', '');
+        onCaptureReviewChange('cuisineType', restoreBeforeAiRef.current.cuisineType ?? '');
       }
       if (
         aiAppliedRef.current.noteDraft !== null &&
         currentReview.notes === aiAppliedRef.current.noteDraft
       ) {
-        onCaptureReviewChange('notes', '');
+        onCaptureReviewChange('notes', restoreBeforeAiRef.current.noteDraft ?? '');
         nextTracking.noteDraftRolledBackOnSwitch = true;
       }
     }
 
     aiAppliedRef.current = { mealName: null, cuisineType: null, noteDraft: null };
+    restoreBeforeAiRef.current = { mealName: null, cuisineType: null, noteDraft: null };
     nextTracking.selectedMealNameRank = null;
     nextTracking.noteDraftSkippedManual = false;
 
@@ -554,9 +618,21 @@ export function useMultiModelCaptureAssist({
 
   const selectMealNameChip = useCallback(
     (suggestion: MealInputAssistTextSuggestion, rank: number) => {
+      const currentReview = captureReviewRef.current;
       const currentSelection = selectionRef.current;
       if (currentSelection.kind !== 'adopted') {
         return;
+      }
+
+      if (currentReview) {
+        const isMealNameAiOwned =
+          aiAppliedRef.current.mealName !== null &&
+          currentReview.mealName === aiAppliedRef.current.mealName;
+        if (!isMealNameAiOwned) {
+          restoreBeforeAiRef.current.mealName = currentReview.mealName;
+        }
+      } else if (restoreBeforeAiRef.current.mealName === null) {
+        restoreBeforeAiRef.current.mealName = '';
       }
 
       onCaptureReviewChange('mealName', suggestion.value);
@@ -585,8 +661,20 @@ export function useMultiModelCaptureAssist({
 
   const selectCuisineChip = useCallback(
     (suggestion: MealInputAssistCuisineSuggestion) => {
+      const currentReview = captureReviewRef.current;
       if (selectionRef.current.kind !== 'adopted') {
         return;
+      }
+
+      if (currentReview) {
+        const isCuisineAiOwned =
+          aiAppliedRef.current.cuisineType !== null &&
+          currentReview.cuisineType === aiAppliedRef.current.cuisineType;
+        if (!isCuisineAiOwned) {
+          restoreBeforeAiRef.current.cuisineType = currentReview.cuisineType;
+        }
+      } else if (restoreBeforeAiRef.current.cuisineType === null) {
+        restoreBeforeAiRef.current.cuisineType = '';
       }
 
       onCaptureReviewChange('cuisineType', suggestion.value);
@@ -665,6 +753,7 @@ export function useMultiModelCaptureAssist({
 
   return {
     availability,
+    hasRun,
     isRunning,
     predictions,
     selection,
@@ -674,6 +763,7 @@ export function useMultiModelCaptureAssist({
     noteDraftManualAppended: draftTracking.noteDraftManualAppended,
     comparisonSnapshot,
     prewarm,
+    run,
     retry,
     adoptModel,
     selectNone,
