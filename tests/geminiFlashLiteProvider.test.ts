@@ -208,7 +208,7 @@ describe('geminiFlashLiteProvider', () => {
       }
     });
 
-    it('includes thinkingConfig low for gemini-4-hydrogen and omits thinkingConfig for gemma- models', async () => {
+    it('includes thinkingConfig low only for supported Gemini models and omits it for Gemma, legacy 2.5, and unknown custom IDs', async () => {
       const mockFetch = jest.fn(async () => ({
         ok: true,
         status: 200,
@@ -232,44 +232,54 @@ describe('geminiFlashLiteProvider', () => {
         }),
       })) as unknown as typeof fetch;
 
-      await classifyWithGeminiFlashLite({
-        photoUri: 'file:///photos/soup.jpg',
-        apiKey: 'AIzaSyFakeKeyThinking123456',
-        modelId: 'gemini-4-hydrogen',
-        preparePhotoBase64: async () => 'base64',
-        fetchFn: mockFetch,
-      });
+      const modelIds = [
+        'gemini-flash-lite-latest',
+        'gemini-flash-latest',
+        'gemini-3.5-flash-lite',
+        'gemini-4-hydrogen',
+        'gemma-4-31b-it',
+        'Gemma-4-27b-it',
+        'gemini-2.5-flash',
+        'custom-food-model',
+      ];
 
-      await classifyWithGeminiFlashLite({
-        photoUri: 'file:///photos/soup.jpg',
-        apiKey: 'AIzaSyFakeKeyThinking123456',
-        modelId: 'gemma-4-31b-it',
-        preparePhotoBase64: async () => 'base64',
-        fetchFn: mockFetch,
-      });
+      for (const modelId of modelIds) {
+        await classifyWithGeminiFlashLite({
+          photoUri: 'file:///photos/soup.jpg',
+          apiKey: 'AIzaSyFakeKeyThinking123456',
+          modelId,
+          preparePhotoBase64: async () => 'base64',
+          fetchFn: mockFetch,
+        });
+      }
 
-      await classifyWithGeminiFlashLite({
-        photoUri: 'file:///photos/soup.jpg',
-        apiKey: 'AIzaSyFakeKeyThinking123456',
-        modelId: 'Gemma-4-27b-it',
-        preparePhotoBase64: async () => 'base64',
-        fetchFn: mockFetch,
-      });
+      expect(mockFetch).toHaveBeenCalledTimes(modelIds.length);
+      const bodiesByModel = new Map<string, Record<string, unknown>>(
+        modelIds.map((modelId, idx) => {
+          const body = JSON.parse(
+            String(((mockFetch as jest.Mock).mock.calls[idx] as [string, RequestInit])[1].body)
+          ) as { generationConfig: Record<string, unknown> };
+          return [modelId, body.generationConfig];
+        })
+      );
 
-      expect(mockFetch).toHaveBeenCalledTimes(3);
-      const hydrogenBody = JSON.parse(
-        String(((mockFetch as jest.Mock).mock.calls[0] as [string, RequestInit])[1].body)
-      ) as { generationConfig: Record<string, unknown> };
-      const gemmaLowerBody = JSON.parse(
-        String(((mockFetch as jest.Mock).mock.calls[1] as [string, RequestInit])[1].body)
-      ) as { generationConfig: Record<string, unknown> };
-      const gemmaUpperBody = JSON.parse(
-        String(((mockFetch as jest.Mock).mock.calls[2] as [string, RequestInit])[1].body)
-      ) as { generationConfig: Record<string, unknown> };
+      for (const supportedId of [
+        'gemini-flash-lite-latest',
+        'gemini-flash-latest',
+        'gemini-3.5-flash-lite',
+        'gemini-4-hydrogen',
+      ]) {
+        expect(bodiesByModel.get(supportedId)?.thinkingConfig).toEqual({ thinkingLevel: 'low' });
+      }
 
-      expect(hydrogenBody.generationConfig.thinkingConfig).toEqual({ thinkingLevel: 'low' });
-      expect('thinkingConfig' in gemmaLowerBody.generationConfig).toBe(false);
-      expect('thinkingConfig' in gemmaUpperBody.generationConfig).toBe(false);
+      for (const unsupportedId of [
+        'gemma-4-31b-it',
+        'Gemma-4-27b-it',
+        'gemini-2.5-flash',
+        'custom-food-model',
+      ]) {
+        expect('thinkingConfig' in (bodiesByModel.get(unsupportedId) ?? {})).toBe(false);
+      }
     });
 
     it('maps HTTP 401/403, 429, 500, offline errors, invalid JSON, timeout, and abort to structured errors', async () => {

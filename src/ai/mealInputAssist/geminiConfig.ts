@@ -94,9 +94,24 @@ export function formatGeminiModelComparisonTitle(modelId?: string | null): strin
   return `${familyPrefix}（${normalized}・クラウド）`;
 }
 
-/** Returns true when `modelId` supports `generationConfig.thinkingConfig` (omitted for `gemma-*`). */
+const THINKING_CONFIG_SUPPORTED_ALIASES = new Set<string>([
+  'gemini-flash-lite-latest',
+  'gemini-flash-latest',
+]);
+
+const THINKING_CONFIG_SUPPORTED_GEMINI_MAJOR_PATTERN = /^gemini-([3-9]|[1-9]\d+)(?:[.-]|$)/;
+
+/**
+ * Returns true only for Gemini models verified to accept `generationConfig.thinkingConfig`
+ * (`gemini-flash-lite-latest`, `gemini-flash-latest`, and `gemini-3+` / `gemini-4+` families).
+ * Omits `thinkingConfig` for Gemma (`gemma-*`), legacy Gemini (`gemini-2.5-*`, etc.), and unknown custom IDs.
+ */
 export function supportsGeminiThinkingConfig(modelId?: string | null): boolean {
-  return !normalizeGeminiModelId(modelId).toLowerCase().startsWith('gemma-');
+  const normalized = normalizeGeminiModelId(modelId).toLowerCase();
+  return (
+    THINKING_CONFIG_SUPPORTED_ALIASES.has(normalized) ||
+    THINKING_CONFIG_SUPPORTED_GEMINI_MAJOR_PATTERN.test(normalized)
+  );
 }
 
 /** Builds the Gemini REST API generateContent endpoint URL without embedding credentials in query params. */
