@@ -505,6 +505,34 @@ describe('CameraView boundaries', () => {
 
     const successPredictions = {
       ...createEmptyMultiModelPredictions('success'),
+      personal_dual_dish: {
+        ...createEmptyMultiModelPredictions('success').personal_dual_dish,
+        suggestions: {
+          source: 'mediapipe-static-image' as const,
+          mealNames: [
+            {
+              value: '鶏の照り焼き',
+              label: '鶏の照り焼き',
+              confidence: 0.8,
+              source: 'mediapipe-static-image' as const,
+            },
+          ],
+          cuisineTypes: [
+            {
+              value: '和食' as const,
+              label: '和食',
+              confidence: 0.8,
+              source: 'mediapipe-static-image' as const,
+            },
+          ],
+          noteDraft: {
+            value: '主菜: 鶏の照り焼き / 副菜: ほうれん草',
+            label: '主菜: 鶏の照り焼き / 副菜: ほうれん草',
+            confidence: 0.8,
+            source: 'mediapipe-static-image' as const,
+          },
+        },
+      },
       gemini_flash_lite: {
         ...createEmptyGeminiPredictionEntry('success'),
         suggestions: {
@@ -555,6 +583,18 @@ describe('CameraView boundaries', () => {
     );
 
     expect(successView.getByText('3モデル＋Geminiを比較・1つ選んで反映')).toBeTruthy();
+    expect(
+      successView.getByTestId('detail-edit-ai-summary-personal_dual_dish').props.children
+    ).toBe('鶏の照り焼き ・ 和食');
+    expect(
+      successView.getByTestId('detail-edit-ai-summary-personal_dual_dish').props.children
+    ).not.toContain('[メモあり]');
+    expect(successView.getByTestId('detail-edit-ai-summary-gemini_flash_lite').props.children).toBe(
+      'カツカレー ・ 洋食'
+    );
+    expect(
+      successView.getByTestId('detail-edit-ai-summary-gemini_flash_lite').props.children
+    ).not.toContain('[メモあり]');
     expect(successView.getByTestId('detail-edit-ai-gemini-model-name').props.children).toBe(
       'Flash-Lite 最新'
     );

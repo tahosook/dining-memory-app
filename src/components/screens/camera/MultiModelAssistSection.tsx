@@ -149,8 +149,7 @@ function formatPredictionSummary(entry: MultiModelPredictionEntry): string {
       if (parts.length === 0 && !hasNoteDraft) {
         return '候補なし';
       }
-      const base = parts.length > 0 ? parts.join(' ・ ') : 'メモ下書き候補あり';
-      return hasNoteDraft && parts.length > 0 ? `${base} [メモあり]` : base;
+      return parts.length > 0 ? parts.join(' ・ ') : 'メモ下書き候補あり';
     }
   }
 }
