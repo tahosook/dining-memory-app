@@ -11,6 +11,7 @@ import {
   GEMINI_IMAGE_QUALITY_PERCENT,
   GEMINI_MAX_OUTPUT_TOKENS,
   GEMINI_NOTE_DRAFT_MAX_LENGTH,
+  supportsGeminiThinkingConfig,
 } from './geminiConfig';
 import { normalizeMealInputAssistResult } from './normalizer';
 import type { MealInputAssistSuggestions } from './types';
@@ -123,7 +124,7 @@ export async function prepareGeminiPhotoBase64(photoUri: string): Promise<string
   }
 }
 
-function buildGeminiRequestBody(base64Jpeg: string) {
+function buildGeminiRequestBody(base64Jpeg: string, modelId: string) {
   return {
     systemInstruction: {
       parts: [{ text: GEMINI_SYSTEM_INSTRUCTION }],
@@ -144,6 +145,9 @@ function buildGeminiRequestBody(base64Jpeg: string) {
     ],
     generationConfig: {
       maxOutputTokens: GEMINI_MAX_OUTPUT_TOKENS,
+      ...(supportsGeminiThinkingConfig(modelId)
+        ? { thinkingConfig: { thinkingLevel: 'low' } }
+        : {}),
       responseMimeType: 'application/json',
       responseJsonSchema: {
         type: 'object',
@@ -466,7 +470,7 @@ export async function classifyWithGeminiFlashLite({
         'Content-Type': 'application/json',
         'x-goog-api-key': trimmedApiKey,
       },
-      body: JSON.stringify(buildGeminiRequestBody(base64Jpeg)),
+      body: JSON.stringify(buildGeminiRequestBody(base64Jpeg, modelVersion)),
       signal: controller.signal,
     });
 

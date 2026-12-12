@@ -5,6 +5,7 @@ import {
   prepareGeminiPhotoBase64,
 } from '../src/ai/mealInputAssist/geminiFlashLiteProvider';
 import {
+  GEMINI_API_TIMEOUT_MS,
   GEMINI_FLASH_LITE_MODEL_ID,
   GEMINI_FLASH_LITE_SOURCE_ID,
   GEMINI_IMAGE_MAX_DIMENSION,
@@ -126,6 +127,7 @@ describe('geminiFlashLiteProvider', () => {
         generationConfig: {
           temperature?: unknown;
           maxOutputTokens?: number;
+          thinkingConfig?: { thinkingLevel?: string };
           responseMimeType?: string;
           responseSchema?: unknown;
           responseJsonSchema?: {
@@ -134,10 +136,12 @@ describe('geminiFlashLiteProvider', () => {
           };
         };
       };
+      expect(GEMINI_API_TIMEOUT_MS).toBe(30_000);
       expect(body.contents[0]?.parts[1]?.inlineData?.data).toBe('base64-jpeg-payload');
       expect(body.generationConfig.temperature).toBeUndefined();
       expect(body.generationConfig.maxOutputTokens).toBe(GEMINI_MAX_OUTPUT_TOKENS);
       expect(GEMINI_MAX_OUTPUT_TOKENS).toBeGreaterThanOrEqual(1024);
+      expect(body.generationConfig.thinkingConfig).toEqual({ thinkingLevel: 'low' });
       expect(body.generationConfig.responseMimeType).toBe('application/json');
       expect(body.generationConfig.responseSchema).toBeUndefined();
       expect(body.generationConfig.responseJsonSchema).toMatchObject({
@@ -201,6 +205,80 @@ describe('geminiFlashLiteProvider', () => {
         ]);
         expect(outcome.suggestions.cuisineTypes).toEqual([]);
         expect(outcome.suggestions.noteDraft).toBeNull();
+      }
+    });
+
+    it('includes thinkingConfig low only for supported Gemini models and omits it for Gemma, legacy 2.5, and unknown custom IDs', async () => {
+      const mockFetch = jest.fn(async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      mealNames: ['味噌汁'],
+                      cuisineType: '和食',
+                      noteDraft: null,
+                      confidence: 0.85,
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+      })) as unknown as typeof fetch;
+
+      const modelIds = [
+        'gemini-flash-lite-latest',
+        'gemini-flash-latest',
+        'gemini-3.5-flash-lite',
+        'gemini-4-hydrogen',
+        'gemma-4-31b-it',
+        'Gemma-4-27b-it',
+        'gemini-2.5-flash',
+        'custom-food-model',
+      ];
+
+      for (const modelId of modelIds) {
+        await classifyWithGeminiFlashLite({
+          photoUri: 'file:///photos/soup.jpg',
+          apiKey: 'AIzaSyFakeKeyThinking123456',
+          modelId,
+          preparePhotoBase64: async () => 'base64',
+          fetchFn: mockFetch,
+        });
+      }
+
+      expect(mockFetch).toHaveBeenCalledTimes(modelIds.length);
+      const bodiesByModel = new Map<string, Record<string, unknown>>(
+        modelIds.map((modelId, idx) => {
+          const body = JSON.parse(
+            String(((mockFetch as jest.Mock).mock.calls[idx] as [string, RequestInit])[1].body)
+          ) as { generationConfig: Record<string, unknown> };
+          return [modelId, body.generationConfig];
+        })
+      );
+
+      for (const supportedId of [
+        'gemini-flash-lite-latest',
+        'gemini-flash-latest',
+        'gemini-3.5-flash-lite',
+        'gemini-4-hydrogen',
+      ]) {
+        expect(bodiesByModel.get(supportedId)?.thinkingConfig).toEqual({ thinkingLevel: 'low' });
+      }
+
+      for (const unsupportedId of [
+        'gemma-4-31b-it',
+        'Gemma-4-27b-it',
+        'gemini-2.5-flash',
+        'custom-food-model',
+      ]) {
+        expect('thinkingConfig' in (bodiesByModel.get(unsupportedId) ?? {})).toBe(false);
       }
     });
 
