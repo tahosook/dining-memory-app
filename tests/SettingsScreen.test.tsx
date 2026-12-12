@@ -1,6 +1,19 @@
 import React from 'react';
-import { Alert } from 'react-native';
+import {
+  ActivityIndicator,
+  Alert,
+  ScrollView,
+  Switch,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
+
+// Pre-resolve React Native's lazy component getters at module load time so cold Jest Babel
+// transforms (e.g., ScrollView/TextInput on CI --coverage) do not consume the first test's 5s timeout.
+void [ActivityIndicator, Alert, ScrollView, Switch, Text, TextInput, TouchableOpacity, View];
 
 const focusCallbacks: Array<() => void> = [];
 
