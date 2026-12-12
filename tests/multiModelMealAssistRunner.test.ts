@@ -155,6 +155,9 @@ describe('multiModelMealAssistRunner', () => {
     expect(runResult.predictions.cooking_method_9class.suggestions.mealNames[0].value).toBe(
       '魚料理'
     );
+    expect(runResult.predictions.cooking_method_9class.suggestions.noteDraft?.value).toBe(
+      '魚料理を中心とした和食の一品です。'
+    );
     expect(runResult.predictions.cooking_method_9class.topRawLabels).toEqual([
       { label: 'fish_dish', score: 0.6543 },
       { label: 'simmered_dish', score: 0.2 },
@@ -163,6 +166,9 @@ describe('multiModelMealAssistRunner', () => {
     expect(runResult.predictions.universal_dining_23class.status).toBe('success');
     expect(runResult.predictions.universal_dining_23class.suggestions.mealNames[0].value).toBe(
       '焼き魚定食'
+    );
+    expect(runResult.predictions.universal_dining_23class.suggestions.noteDraft?.value).toBe(
+      '焼き魚定食を中心とした和食の一品です。'
     );
 
     expect(runResult.predictions.personal_dual_dish.status).toBe('success');

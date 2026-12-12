@@ -879,4 +879,105 @@ describe('aiComparisonOutcome', () => {
     expect(localErrorRecord.predictions.cooking_method_9class.errorMessage).toBeUndefined();
     expect(JSON.stringify(localErrorRecord)).not.toContain('Native exception');
   });
+
+  test('tracks noteDraft outcomes for cooking_method_9class and universal_dining_23class when noteDraft is provided', () => {
+    const predictionsWithSingleDrafts = createPredictions();
+    predictionsWithSingleDrafts.cooking_method_9class = {
+      ...predictionsWithSingleDrafts.cooking_method_9class,
+      suggestions: {
+        ...predictionsWithSingleDrafts.cooking_method_9class.suggestions,
+        noteDraft: {
+          value: '焼き魚を中心とした和食の一品です。',
+          label: '焼き魚を中心とした和食の一品です。',
+          confidence: 0.91,
+          source: 'mediapipe-static-image',
+        },
+      },
+    };
+    predictionsWithSingleDrafts.universal_dining_23class = {
+      ...predictionsWithSingleDrafts.universal_dining_23class,
+      suggestions: {
+        ...predictionsWithSingleDrafts.universal_dining_23class.suggestions,
+        noteDraft: {
+          value: '定食を中心とした和食の一品です。',
+          label: '定食を中心とした和食の一品です。',
+          confidence: 0.85,
+          source: 'mediapipe-static-image',
+        },
+      },
+    };
+
+    const cookingKept = buildAiComparisonLogRecord({
+      id: 'single-draft-1',
+      recordedAt: 1733900003000,
+      mealId: 'meal-single-draft-1',
+      finalReview: {
+        source: 'camera',
+        mealName: '焼き魚',
+        cuisineType: '和食',
+        notes: '焼き魚を中心とした和食の一品です。',
+        isHomemade: true,
+      },
+      snapshot: createSnapshot({
+        predictions: predictionsWithSingleDrafts,
+        selection: {
+          kind: 'adopted',
+          modelId: 'cooking_method_9class',
+          selectedMealNameRank: 1,
+        },
+        draftTracking: {
+          mealNameAutoFilledValue: '焼き魚',
+          mealNameSkippedManual: false,
+          selectedMealNameRank: 1,
+          cuisineAutoFilledValue: '和食',
+          cuisineSkippedManual: false,
+          noteDraftAutoFilledValue: '焼き魚を中心とした和食の一品です。',
+          noteDraftSkippedManual: false,
+          noteDraftManualAppended: false,
+          noteDraftRolledBackOnSwitch: false,
+        },
+      }),
+    });
+    expect(cookingKept.predictions.cooking_method_9class.suggestedNoteDraft).toBe(
+      '焼き魚を中心とした和食の一品です。'
+    );
+    expect(cookingKept.draftOutcomes.noteDraft.status).toBe('kept_as_is');
+    expect(cookingKept.draftOutcomes.noteDraft.similarity).toBe(1);
+
+    const universalAppended = buildAiComparisonLogRecord({
+      id: 'single-draft-2',
+      recordedAt: 1733900004000,
+      mealId: 'meal-single-draft-2',
+      finalReview: {
+        source: 'camera',
+        mealName: '定食',
+        cuisineType: '和食',
+        notes: '既存のメモ\n\n定食を中心とした和食の一品です。',
+        isHomemade: false,
+      },
+      snapshot: createSnapshot({
+        predictions: predictionsWithSingleDrafts,
+        selection: {
+          kind: 'adopted',
+          modelId: 'universal_dining_23class',
+          selectedMealNameRank: 1,
+        },
+        draftTracking: {
+          mealNameAutoFilledValue: '定食',
+          mealNameSkippedManual: false,
+          selectedMealNameRank: 1,
+          cuisineAutoFilledValue: '和食',
+          cuisineSkippedManual: false,
+          noteDraftAutoFilledValue: '定食を中心とした和食の一品です。',
+          noteDraftSkippedManual: false,
+          noteDraftManualAppended: true,
+          noteDraftRolledBackOnSwitch: false,
+        },
+      }),
+    });
+    expect(universalAppended.predictions.universal_dining_23class.suggestedNoteDraft).toBe(
+      '定食を中心とした和食の一品です。'
+    );
+    expect(universalAppended.draftOutcomes.noteDraft.status).toBe('manual_appended_after_skip');
+  });
 });

@@ -713,11 +713,8 @@ export function useMultiModelCaptureAssist({
         }
       }
 
-      // 3. noteDraft (personal_dual_dish or gemini_flash_lite)
-      const nextNoteDraft =
-        modelId === 'personal_dual_dish' || modelId === 'gemini_flash_lite'
-          ? (entry.suggestions.noteDraft ?? null)
-          : null;
+      // 3. noteDraft (all candidates that return noteDraft)
+      const nextNoteDraft = entry.suggestions.noteDraft ?? null;
       const isNoteAiOwned =
         aiAppliedRef.current.noteDraft !== null &&
         currentReview.notes === aiAppliedRef.current.noteDraft;
@@ -894,12 +891,7 @@ export function useMultiModelCaptureAssist({
   const appendSkippedNoteDraft = useCallback(() => {
     const currentReview = captureReviewRef.current;
     const currentSelection = selectionRef.current;
-    if (
-      !currentReview ||
-      currentSelection.kind !== 'adopted' ||
-      (currentSelection.modelId !== 'personal_dual_dish' &&
-        currentSelection.modelId !== 'gemini_flash_lite')
-    ) {
+    if (!currentReview || currentSelection.kind !== 'adopted') {
       return;
     }
 

@@ -635,5 +635,65 @@ describe('CameraView boundaries', () => {
       '採用中: ',
       'Gemma（4 31B・クラウド）',
     ]);
+
+    // Single-classification candidates also surface noteDraft autofill hint and skip-append UI without restoring [メモあり]
+    const cookingDraftPredictions = {
+      ...successPredictions,
+      cooking_method_9class: {
+        modelId: 'cooking_method_9class' as const,
+        modelVersion: 'cm-v1',
+        status: 'success' as const,
+        latencyMs: 25,
+        errorCode: null,
+        errorMessage: null,
+        topRawLabels: [{ label: 'fish_dish', score: 0.9 }],
+        derivedScene: null,
+        suggestions: {
+          source: 'mediapipe-static-image' as const,
+          mealNames: [
+            {
+              value: '魚料理',
+              label: '魚料理',
+              confidence: 0.9,
+              source: 'mediapipe-static-image' as const,
+            },
+          ],
+          cuisineTypes: [
+            {
+              value: '和食' as const,
+              label: '和食',
+              confidence: 0.9,
+              source: 'mediapipe-static-image' as const,
+            },
+          ],
+          noteDraft: {
+            value: '魚料理を中心とした和食の一品です。',
+            label: '魚料理を中心とした和食の一品です。',
+            confidence: 0.9,
+            source: 'mediapipe-static-image' as const,
+          },
+        },
+      },
+    };
+    const cookingDraftView = render(
+      <MultiModelAssistSection
+        {...createMultiModelAssistUiProps({
+          predictions: cookingDraftPredictions,
+          selection: {
+            kind: 'adopted',
+            modelId: 'cooking_method_9class',
+            selectedMealNameRank: 1,
+          },
+          noteDraftSkippedManual: true,
+        })}
+      />
+    );
+    expect(
+      cookingDraftView.getByTestId('multi-model-summary-cooking_method_9class').props.children
+    ).toBe('魚料理 ・ 和食');
+    expect(
+      cookingDraftView.getByTestId('multi-model-summary-cooking_method_9class').props.children
+    ).not.toContain('[メモあり]');
+    expect(cookingDraftView.getByTestId('multi-model-notedraft-append-button')).toBeTruthy();
   });
 });

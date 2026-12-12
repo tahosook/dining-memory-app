@@ -662,6 +662,7 @@ describe('meal input assist runtime availability', () => {
         { value: '飲み物', confidence: 0.31 },
       ],
       cuisineTypes: [{ value: '和食', confidence: 0.87 }],
+      noteDraft: { value: '寿司を中心とした和食の一品です。', confidence: 0.87 },
     });
     expect(rawResult).not.toEqual(
       expect.objectContaining({
@@ -673,6 +674,7 @@ describe('meal input assist runtime availability', () => {
     expect(normalized.source).toBe('mediapipe-static-image');
     expect(normalized.mealNames.map(candidate => candidate.value)).toEqual(['寿司', '飲み物']);
     expect(normalized.cuisineTypes.map(candidate => candidate.value)).toEqual(['和食']);
+    expect(normalized.noteDraft?.value).toBe('寿司を中心とした和食の一品です。');
   });
 
   test('routes to model-specific native bridge methods when modelId is provided', async () => {

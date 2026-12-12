@@ -117,6 +117,7 @@ describe('normalizeMediaPipeStaticImageResult', () => {
         { value: '飲み物', confidence: 0.42 },
       ],
       cuisineTypes: [{ value: '中華', confidence: 0.93 }],
+      noteDraft: { value: 'ラーメンを中心とした中華の一品です。', confidence: 0.93 },
     });
     expect(normalized.metadata).toEqual({
       categoryCount: 3,
@@ -155,6 +156,7 @@ describe('normalizeMediaPipeStaticImageResult', () => {
         { value: 'ラーメン', confidence: 0.88 },
       ],
       cuisineTypes: [{ value: 'その他', confidence: 1 }],
+      noteDraft: { value: '飲み物を中心とした一品です。', confidence: 1 },
     });
     expect(normalized.metadata).toEqual({
       categoryCount: 6,
@@ -183,6 +185,7 @@ describe('normalizeMediaPipeStaticImageResult', () => {
       source: 'mediapipe-static-image',
       mealNames: [{ value: 'カレーライス', confidence: 0.4 }],
       cuisineTypes: [{ value: '洋食', confidence: 0.4 }],
+      noteDraft: { value: 'カレーライスを中心とした洋食の一品です。', confidence: 0.4 },
     });
     expect(normalized.metadata).toEqual({
       categoryCount: 2,
@@ -217,6 +220,7 @@ describe('normalizeMediaPipeStaticImageResult', () => {
         { value: 'ワンプレート・カレー', confidence: 0.72 },
       ],
       cuisineTypes: [{ value: '和食', confidence: 0.85 }],
+      noteDraft: { value: 'おうち定食を中心とした和食の一品です。', confidence: 0.85 },
     });
     expect(normalized.metadata.topCategoryLabel).toBe('non_food_or_exclude');
     expect(reviewSuggestions.mealNames.map(candidate => candidate.value)).toEqual([
@@ -244,6 +248,7 @@ describe('normalizeMediaPipeStaticImageResult', () => {
         { value: '焼き鮭＆納豆の和朝食', confidence: 0.52 },
       ],
       cuisineTypes: [{ value: '洋食', confidence: 0.91 }],
+      noteDraft: { value: '北欧大皿ワンプレートを中心とした洋食の一品です。', confidence: 0.91 },
     });
     expect(reviewSuggestions.mealNames.map(c => c.value)).toEqual([
       '北欧大皿ワンプレート',
@@ -274,6 +279,7 @@ describe('normalizeMediaPipeStaticImageResult', () => {
         { value: 'ラーメン・中華麺', confidence: 0.55 },
       ],
       cuisineTypes: [{ value: '和食', confidence: 0.82 }],
+      noteDraft: { value: '生姜焼き・豚肉炒め定食を中心とした和食の一品です。', confidence: 0.82 },
     });
     expect(normalized.metadata.topCategoryLabel).toBe('non_food_exclude');
     expect(reviewSuggestions.mealNames.map(c => c.value)).toEqual([
@@ -282,6 +288,27 @@ describe('normalizeMediaPipeStaticImageResult', () => {
       'ラーメン・中華麺',
     ]);
     expect(reviewSuggestions.cuisineTypes.map(c => c.value)).toEqual(['和食']);
+    expect(reviewSuggestions.noteDraft?.value).toBe(
+      '生姜焼き・豚肉炒め定食を中心とした和食の一品です。'
+    );
+  });
+
+  test('returns no noteDraft when single classification yields no candidate suggestions', () => {
+    const suppressedOnly = normalizeMediaPipeStaticImageResult({
+      photoUri: 'file:///tmp/non-food.jpg',
+      categories: [
+        { label: 'non_food_exclude', score: 0.98 },
+        { label: 'unknown_label', score: 0.4 },
+      ],
+    });
+    expect(suppressedOnly.providerResult.mealNames).toEqual([]);
+    expect(suppressedOnly.providerResult.cuisineTypes).toEqual([]);
+    expect(suppressedOnly.providerResult.noteDraft).toBeUndefined();
+
+    const reviewSuggestions = normalizeMealInputAssistResult(suppressedOnly.providerResult);
+    expect(reviewSuggestions.mealNames).toEqual([]);
+    expect(reviewSuggestions.cuisineTypes).toEqual([]);
+    expect(reviewSuggestions.noteDraft).toBeNull();
   });
 
   test('normalizes personal 3-axis multi-label categories and synthesizes noteDraft', () => {
