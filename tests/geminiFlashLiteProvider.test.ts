@@ -5,6 +5,7 @@ import {
   prepareGeminiPhotoBase64,
 } from '../src/ai/mealInputAssist/geminiFlashLiteProvider';
 import {
+  GEMINI_API_TIMEOUT_MS,
   GEMINI_FLASH_LITE_MODEL_ID,
   GEMINI_FLASH_LITE_SOURCE_ID,
   GEMINI_IMAGE_MAX_DIMENSION,
@@ -126,6 +127,7 @@ describe('geminiFlashLiteProvider', () => {
         generationConfig: {
           temperature?: unknown;
           maxOutputTokens?: number;
+          thinkingConfig?: { thinkingLevel?: string };
           responseMimeType?: string;
           responseSchema?: unknown;
           responseJsonSchema?: {
@@ -134,10 +136,12 @@ describe('geminiFlashLiteProvider', () => {
           };
         };
       };
+      expect(GEMINI_API_TIMEOUT_MS).toBe(30_000);
       expect(body.contents[0]?.parts[1]?.inlineData?.data).toBe('base64-jpeg-payload');
       expect(body.generationConfig.temperature).toBeUndefined();
       expect(body.generationConfig.maxOutputTokens).toBe(GEMINI_MAX_OUTPUT_TOKENS);
       expect(GEMINI_MAX_OUTPUT_TOKENS).toBeGreaterThanOrEqual(1024);
+      expect(body.generationConfig.thinkingConfig).toEqual({ thinkingLevel: 'low' });
       expect(body.generationConfig.responseMimeType).toBe('application/json');
       expect(body.generationConfig.responseSchema).toBeUndefined();
       expect(body.generationConfig.responseJsonSchema).toMatchObject({
@@ -202,6 +206,70 @@ describe('geminiFlashLiteProvider', () => {
         expect(outcome.suggestions.cuisineTypes).toEqual([]);
         expect(outcome.suggestions.noteDraft).toBeNull();
       }
+    });
+
+    it('includes thinkingConfig low for gemini-4-hydrogen and omits thinkingConfig for gemma- models', async () => {
+      const mockFetch = jest.fn(async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      mealNames: ['味噌汁'],
+                      cuisineType: '和食',
+                      noteDraft: null,
+                      confidence: 0.85,
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+      })) as unknown as typeof fetch;
+
+      await classifyWithGeminiFlashLite({
+        photoUri: 'file:///photos/soup.jpg',
+        apiKey: 'AIzaSyFakeKeyThinking123456',
+        modelId: 'gemini-4-hydrogen',
+        preparePhotoBase64: async () => 'base64',
+        fetchFn: mockFetch,
+      });
+
+      await classifyWithGeminiFlashLite({
+        photoUri: 'file:///photos/soup.jpg',
+        apiKey: 'AIzaSyFakeKeyThinking123456',
+        modelId: 'gemma-4-31b-it',
+        preparePhotoBase64: async () => 'base64',
+        fetchFn: mockFetch,
+      });
+
+      await classifyWithGeminiFlashLite({
+        photoUri: 'file:///photos/soup.jpg',
+        apiKey: 'AIzaSyFakeKeyThinking123456',
+        modelId: 'Gemma-4-27b-it',
+        preparePhotoBase64: async () => 'base64',
+        fetchFn: mockFetch,
+      });
+
+      expect(mockFetch).toHaveBeenCalledTimes(3);
+      const hydrogenBody = JSON.parse(
+        String(((mockFetch as jest.Mock).mock.calls[0] as [string, RequestInit])[1].body)
+      ) as { generationConfig: Record<string, unknown> };
+      const gemmaLowerBody = JSON.parse(
+        String(((mockFetch as jest.Mock).mock.calls[1] as [string, RequestInit])[1].body)
+      ) as { generationConfig: Record<string, unknown> };
+      const gemmaUpperBody = JSON.parse(
+        String(((mockFetch as jest.Mock).mock.calls[2] as [string, RequestInit])[1].body)
+      ) as { generationConfig: Record<string, unknown> };
+
+      expect(hydrogenBody.generationConfig.thinkingConfig).toEqual({ thinkingLevel: 'low' });
+      expect('thinkingConfig' in gemmaLowerBody.generationConfig).toBe(false);
+      expect('thinkingConfig' in gemmaUpperBody.generationConfig).toBe(false);
     });
 
     it('maps HTTP 401/403, 429, 500, offline errors, invalid JSON, timeout, and abort to structured errors', async () => {
