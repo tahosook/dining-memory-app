@@ -346,6 +346,38 @@ export function normalizeMediaPipeStaticImageResult(
 /**
  * Normalization for standard single-label classification (23 classes, 9 classes, 7 classes).
  */
+function composeSingleClassificationNoteDraft(
+  mealNames: MealInputAssistTextProviderCandidate[],
+  cuisineTypes: MealInputAssistTextProviderCandidate[]
+): MealInputAssistTextProviderCandidate | null {
+  const topMeal = mealNames[0];
+  const topCuisine = cuisineTypes[0];
+  if (!topMeal && !topCuisine) {
+    return null;
+  }
+
+  let draftText: string | null = null;
+  if (topMeal && topCuisine) {
+    draftText =
+      topCuisine.value === 'その他'
+        ? `${topMeal.value}を中心とした一品です。`
+        : `${topMeal.value}を中心とした${topCuisine.value}の一品です。`;
+  } else if (topMeal) {
+    draftText = `${topMeal.value}を中心とした一品です。`;
+  } else if (topCuisine && topCuisine.value !== 'その他') {
+    draftText = `${topCuisine.value}の一品です。`;
+  }
+
+  if (!draftText) {
+    return null;
+  }
+
+  return {
+    value: draftText,
+    confidence: topMeal?.confidence ?? topCuisine?.confidence ?? 0,
+  };
+}
+
 function normalizeSingleClassificationResult(
   rawResult: MediaPipeStaticImageRawResult,
   sortableCategories: Array<{ label: string; score: number }>
@@ -393,8 +425,10 @@ function normalizeSingleClassificationResult(
     }
   });
 
+  const noteDraft = composeSingleClassificationNoteDraft(mealNames, cuisineTypes);
+
   return {
-    providerResult: toProviderResult(mealNames, cuisineTypes),
+    providerResult: toProviderResult(mealNames, cuisineTypes, noteDraft),
     metadata: {
       categoryCount: rawResult.categories?.length ?? 0,
       matchedCategoryCount,

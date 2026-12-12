@@ -1208,4 +1208,116 @@ describe('useMultiModelCaptureAssist', () => {
       'gemini-4-hydrogen'
     );
   });
+
+  test('applies, rolls back, protects, and appends noteDraft uniformly for cooking_method_9class and universal_dining_23class', async () => {
+    const ready = createReadyRunResult();
+    const customRunResult: MultiModelRunResult = {
+      ...ready,
+      predictions: {
+        ...ready.predictions,
+        cooking_method_9class: {
+          ...ready.predictions.cooking_method_9class,
+          suggestions: {
+            ...ready.predictions.cooking_method_9class.suggestions,
+            noteDraft: {
+              value: '魚料理を中心とした和食の一品です。',
+              label: '魚料理を中心とした和食の一品です。',
+              confidence: 0.72,
+              source: 'mediapipe-static-image',
+            },
+          },
+        },
+        universal_dining_23class: {
+          ...ready.predictions.universal_dining_23class,
+          suggestions: {
+            ...ready.predictions.universal_dining_23class.suggestions,
+            noteDraft: {
+              value: '焼き魚定食を中心とした和食の一品です。',
+              label: '焼き魚定食を中心とした和食の一品です。',
+              confidence: 0.64,
+              source: 'mediapipe-static-image',
+            },
+          },
+        },
+        personal_dual_dish: {
+          ...ready.predictions.personal_dual_dish,
+          suggestions: {
+            ...ready.predictions.personal_dual_dish.suggestions,
+            noteDraft: null,
+          },
+        },
+      },
+    };
+    const runner = jest.fn().mockResolvedValue(customRunResult);
+
+    let latestReview = createCaptureReview();
+    const onCaptureReviewChange = jest.fn(
+      (field: CaptureReviewEditableField, value: string | boolean) => {
+        latestReview = { ...latestReview, [field]: value };
+      }
+    );
+
+    const { result, rerender } = renderHook(
+      ({ review }: { review: CaptureReviewState }) =>
+        useMultiModelCaptureAssist({
+          captureReview: review,
+          onCaptureReviewChange,
+          runner,
+        }),
+      { initialProps: { review: latestReview } }
+    );
+
+    act(() => {
+      jest.runOnlyPendingTimers();
+    });
+    await waitFor(() => {
+      expect(result.current.predictions.cooking_method_9class.status).toBe('success');
+    });
+
+    // 1. Adopt cooking_method_9class -> fills mealName, cuisineType, and noteDraft
+    act(() => {
+      result.current.adoptModel('cooking_method_9class');
+    });
+    rerender({ review: latestReview });
+    expect(latestReview.mealName).toBe('魚料理');
+    expect(latestReview.notes).toBe('魚料理を中心とした和食の一品です。');
+    expect(result.current.appliedMetadata?.appliedFields).toEqual([
+      'mealName',
+      'cuisineType',
+      'notes',
+    ]);
+
+    // 2. Switch to universal_dining_23class -> updates notes to universal_dining_23class noteDraft
+    act(() => {
+      result.current.adoptModel('universal_dining_23class');
+    });
+    rerender({ review: latestReview });
+    expect(latestReview.mealName).toBe('焼き魚定食');
+    expect(latestReview.notes).toBe('焼き魚定食を中心とした和食の一品です。');
+
+    // 3. Switch to personal_dual_dish (no noteDraft in this fixture) -> rolls back untouched noteDraft
+    act(() => {
+      result.current.adoptModel('personal_dual_dish');
+    });
+    rerender({ review: latestReview });
+    expect(latestReview.notes).toBe('');
+    expect(result.current.comparisonSnapshot?.draftTracking.noteDraftRolledBackOnSwitch).toBe(true);
+
+    // 4. Manual notes present -> protect notes and allow appendSkippedNoteDraft for cooking_method_9class
+    latestReview = { ...latestReview, notes: '手書きメモあり' };
+    rerender({ review: latestReview });
+    act(() => {
+      result.current.adoptModel('cooking_method_9class');
+    });
+    rerender({ review: latestReview });
+    expect(latestReview.notes).toBe('手書きメモあり');
+    expect(result.current.noteDraftSkippedManual).toBe(true);
+
+    act(() => {
+      result.current.appendSkippedNoteDraft();
+    });
+    rerender({ review: latestReview });
+    expect(latestReview.notes).toBe('手書きメモあり\n\n魚料理を中心とした和食の一品です。');
+    expect(result.current.noteDraftManualAppended).toBe(true);
+  });
 });

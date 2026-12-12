@@ -142,15 +142,12 @@ function formatPredictionSummary(entry: MultiModelPredictionEntry): string {
     case 'success': {
       const mealName = entry.suggestions.mealNames[0]?.value;
       const cuisine = entry.suggestions.cuisineTypes[0]?.value;
-      const hasNoteDraft =
-        (entry.modelId === 'personal_dual_dish' || entry.modelId === 'gemini_flash_lite') &&
-        Boolean(entry.suggestions.noteDraft);
+      const hasNoteDraft = Boolean(entry.suggestions.noteDraft);
       const parts = [mealName, cuisine].filter((part): part is string => Boolean(part));
       if (parts.length === 0 && !hasNoteDraft) {
         return '候補なし';
       }
-      const base = parts.length > 0 ? parts.join(' ・ ') : 'メモ下書き候補あり';
-      return hasNoteDraft && parts.length > 0 ? `${base} [メモあり]` : base;
+      return parts.length > 0 ? parts.join(' ・ ') : 'メモ下書き候補あり';
     }
   }
 }
@@ -496,9 +493,7 @@ export const MultiModelAssistSection: React.FC<MultiModelAssistUiProps> = ({
             </View>
           ) : null}
 
-          {(selection.modelId === 'personal_dual_dish' ||
-            selection.modelId === 'gemini_flash_lite') &&
-          adoptedEntry.suggestions.noteDraft ? (
+          {adoptedEntry.suggestions.noteDraft ? (
             noteDraftSkippedManual ? (
               <View
                 style={[styles.noteDraftSkipBox, isLight && lightStyles.noteDraftSkipBox]}

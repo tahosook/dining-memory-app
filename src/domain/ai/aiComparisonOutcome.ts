@@ -366,12 +366,12 @@ export function evaluateNoteDraftOutcome(
   const fallbackSuggestedDraft =
     snapshot.predictions.personal_dual_dish.suggestions.noteDraft?.value.trim() ||
     snapshot.predictions.gemini_flash_lite?.suggestions.noteDraft?.value.trim() ||
+    snapshot.predictions.cooking_method_9class.suggestions.noteDraft?.value.trim() ||
+    snapshot.predictions.universal_dining_23class.suggestions.noteDraft?.value.trim() ||
     null;
   const wasRolledBack = snapshot.draftTracking.noteDraftRolledBackOnSwitch;
-  const supportsNoteDraft =
-    adoptedModelId === 'personal_dual_dish' || adoptedModelId === 'gemini_flash_lite';
   const hasAdoptedNoteDraftContext =
-    supportsNoteDraft &&
+    Boolean(adoptedModelId) &&
     Boolean(
       adoptedSuggestedDraft ||
       (autoFilledDraft && !wasRolledBack) ||
