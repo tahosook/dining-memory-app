@@ -136,7 +136,7 @@ describe('geminiFlashLiteProvider', () => {
           };
         };
       };
-      expect(GEMINI_API_TIMEOUT_MS).toBe(30_000);
+      expect(GEMINI_API_TIMEOUT_MS).toBe(60_000);
       expect(body.contents[0]?.parts[1]?.inlineData?.data).toBe('base64-jpeg-payload');
       expect(body.generationConfig.temperature).toBeUndefined();
       expect(body.generationConfig.maxOutputTokens).toBe(GEMINI_MAX_OUTPUT_TOKENS);

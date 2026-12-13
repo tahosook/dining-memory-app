@@ -1,7 +1,7 @@
 export const DEFAULT_GEMINI_MODEL_ID = 'gemini-flash-lite-latest';
 export const GEMINI_FLASH_LITE_MODEL_ID = DEFAULT_GEMINI_MODEL_ID;
 export const GEMINI_API_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/models';
-export const GEMINI_API_TIMEOUT_MS = 30_000;
+export const GEMINI_API_TIMEOUT_MS = 60_000;
 export const GEMINI_IMAGE_MAX_DIMENSION = 768;
 export const GEMINI_IMAGE_QUALITY_PERCENT = 70;
 export const GEMINI_MAX_OUTPUT_TOKENS = 1024;
