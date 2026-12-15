@@ -2,10 +2,6 @@ import React from 'react';
 import { act, fireEvent, render } from '@testing-library/react-native';
 import type { CameraView as CameraViewType } from 'expo-camera';
 import { PermissionStatus } from 'expo-modules-core';
-import {
-  buildMealInputAssistUiProps,
-  type MealInputAssistHookLike,
-} from '../src/components/common/MealInputAssistSection';
 import CameraView, { type CameraViewProps } from '../src/components/screens/camera/CameraView';
 import { CaptureReview } from '../src/components/screens/camera/CaptureReview';
 import {
@@ -78,75 +74,6 @@ function createMultiModelAssistUiProps(
     ...overrides,
   };
 }
-
-describe('buildMealInputAssistUiProps', () => {
-  test('maps all status fields and handlers into MealInputAssistUiProps', () => {
-    const requestSuggestions = jest.fn().mockResolvedValue(undefined);
-    const applyNoteDraftSuggestion = jest.fn();
-    const applyMealNameSuggestion = jest.fn();
-    const applyCuisineSuggestion = jest.fn();
-
-    const hookResult: MealInputAssistHookLike = {
-      status: 'success',
-      suggestions: {
-        source: 'mediapipe',
-        noteDraft: { value: 'サクサクの天ぷら定食', label: '下書き', source: 'mediapipe' },
-        mealNames: [{ value: '天ぷら定食', label: '天ぷら定食', source: 'mediapipe' }],
-        cuisineTypes: [{ value: '和食', label: '和食', source: 'mediapipe' }],
-      },
-      errorMessage: null,
-      progress: {
-        stage: 'finalizing',
-        message: '仕上げ中',
-        progress: 0.9,
-        elapsedMs: 1200,
-        estimatedRemainingMs: 100,
-      },
-      disabledReason: null,
-      requestSuggestions,
-      applyNoteDraftSuggestion,
-      applyMealNameSuggestion,
-      applyCuisineSuggestion,
-    };
-
-    const uiProps = buildMealInputAssistUiProps(hookResult);
-
-    expect(uiProps).toEqual({
-      status: 'success',
-      suggestions: hookResult.suggestions,
-      errorMessage: null,
-      progress: hookResult.progress,
-      disabledReason: null,
-      onRequestSuggestions: requestSuggestions,
-      onApplyNoteDraftSuggestion: applyNoteDraftSuggestion,
-      onApplyMealNameSuggestion: applyMealNameSuggestion,
-      onApplyCuisineSuggestion: applyCuisineSuggestion,
-    });
-  });
-
-  test('preserves undefined optional meal name and cuisine apply handlers', () => {
-    const hookResult: MealInputAssistHookLike = {
-      status: 'disabled',
-      suggestions: {
-        source: 'disabled',
-        noteDraft: null,
-        mealNames: [],
-        cuisineTypes: [],
-      },
-      errorMessage: null,
-      progress: null,
-      disabledReason: 'モデル未導入',
-      requestSuggestions: jest.fn().mockResolvedValue(undefined),
-      applyNoteDraftSuggestion: jest.fn(),
-    };
-
-    const uiProps = buildMealInputAssistUiProps(hookResult);
-
-    expect(uiProps.disabledReason).toBe('モデル未導入');
-    expect(uiProps.onApplyMealNameSuggestion).toBeUndefined();
-    expect(uiProps.onApplyCuisineSuggestion).toBeUndefined();
-  });
-});
 
 describe('buildMultiModelAssistUiProps', () => {
   test('maps all multi-model state fields and handlers into MultiModelAssistUiProps', () => {

@@ -66,10 +66,8 @@
   - `src/domain/ai/aiComparisonOutcome.ts`, `src/domain/ai/comparisonModelIds.ts`, `src/domain/ai/mediapipeModelIds.ts`, `src/utils/logSanitizer.ts`
   - `src/screens/SettingsScreen/SettingsScreen.tsx`, `src/hooks/settings/useSettingsAiInputAssist.ts`, `src/hooks/settings/useSettingsGeminiAssist.ts`, `src/hooks/settings/useSettingsAiComparisonLogs.ts`, `src/components/screens/SettingsScreen/AiInputAssistSection.tsx`, `src/components/screens/SettingsScreen/GeminiModelSelector.tsx`
   - `scripts/analyze_ai_model_comparison_logs.py` (比較ログ JSONL 集計 CLI)
-- Auxiliary / Legacy boundaries:
-  - 補助非既定ランタイム（GGUF ステータス表示・非既定パス）: `src/ai/runtime/`, `src/ai/mealInputAssist/localRuntimePrototype.ts`, `src/ai/mealInputAssist/installer/`
-  - 旧単一モデル経路（本番非接続のレガシー）: `src/hooks/cameraCapture/useMealInputAssist.ts`, `src/components/common/MealInputAssistSection.tsx`（特記ない限り新規変更対象にしない）
-- Common tests: `tests/useMultiModelCaptureAssist.test.ts`, `tests/multiModelMealAssistRunner.test.ts`, `tests/geminiFlashLiteProvider.test.ts`, `tests/geminiAssistConfigStore.test.ts`, `tests/aiComparisonLogRepository.test.ts`, `tests/aiComparisonOutcome.test.ts`, `tests/mealInputAssistRuntime.test.ts`, `tests/mealInputAssistNormalizer.test.ts`, `tests/localAiRuntimeStatus.test.ts`, `tests/SettingsScreen.test.tsx`, `tests/useMealDetailEdit.test.ts`, `scripts/tests/test_analyze_ai_model_comparison_logs.py`
+  - `src/ai/mealInputAssist/installer/` (MediaPipe モデル配布・クリーンアップ管理)
+- Common tests: `tests/useMultiModelCaptureAssist.test.ts`, `tests/multiModelMealAssistRunner.test.ts`, `tests/geminiFlashLiteProvider.test.ts`, `tests/geminiAssistConfigStore.test.ts`, `tests/aiComparisonLogRepository.test.ts`, `tests/aiComparisonOutcome.test.ts`, `tests/mealInputAssistRuntime.test.ts`, `tests/mealInputAssistNormalizer.test.ts`, `tests/mealInputAssistModelInstaller.test.ts`, `tests/SettingsScreen.test.tsx`, `tests/useMealDetailEdit.test.ts`, `scripts/tests/test_analyze_ai_model_comparison_logs.py`
 - Preserve: AI is optional, never blocks manual save, local 3-model baseline (`mediapipe-static-image`) runs auto on capture review and on-demand in detail edit modal, optional cloud Gemini candidate is strictly opt-in (EXIF-stripped downsized photo only), and user-edited / existing fields are protected from automatic overwrite.
 
 ### Food Labeling / Classification / MediaPipe
@@ -88,7 +86,7 @@
   - 完了済み Issue（`docs/issues/issue-17`〜`22` 等）は初期調査では一律に読まない。仕様決定の経緯や未解決事項を深掘りする場合に限定して該当 Issue を参照する。
   - このファイル自体にはステータス数値を書かず、案内に徹する。
 - Common tests: `npm run test:python:fast`, `npm test -- --testPathPattern=mealInputAssist`
-- Preserve: MediaPipe static-image path (`mediapipe-static-image`) is the current default runtime; keep `llama.rn` / GGUF path separate unless a task explicitly changes runtime selection.
+- Preserve: MediaPipe static-image path (`mediapipe-static-image`) is the current default runtime.
 
 ### Local LLM / Ollama / Batch Labeling
 - Read first: [docs/engineering/mediapipe-labeling-workflow.md](mediapipe-labeling-workflow.md), [docs/notes/local-ai-provider-spike.md](../notes/local-ai-provider-spike.md)
@@ -117,7 +115,7 @@
 ## Doc Sync Targets
 When source changes, check the smallest matching canonical docs before finishing.
 
-- `src/ai/mealInputAssist/`, `src/ai/mealInputAssist/installer/`, `src/ai/runtime/`, `src/domain/ai/`, `src/hooks/cameraCapture/useMultiModelCaptureAssist.ts`, `src/components/screens/camera/MultiModelAssistSection.tsx`, `src/database/services/geminiAssistConfigStore.ts`, `src/database/services/aiComparisonLogRepository.ts`, `src/screens/SettingsScreen/`, `src/hooks/settings/`, `src/components/screens/SettingsScreen/`: [docs/architecture/tech-spec.md](../architecture/tech-spec.md), [docs/ux/screen-designs.md](../ux/screen-designs.md), [docs/ux/user-flows.md](../ux/user-flows.md), [docs/domain/database-design.md](../domain/database-design.md), [docs/product/progress.md](../product/progress.md)
+- `src/ai/mealInputAssist/`, `src/ai/mealInputAssist/installer/`, `src/domain/ai/`, `src/hooks/cameraCapture/useMultiModelCaptureAssist.ts`, `src/components/screens/camera/MultiModelAssistSection.tsx`, `src/database/services/geminiAssistConfigStore.ts`, `src/database/services/aiComparisonLogRepository.ts`, `src/screens/SettingsScreen/`, `src/hooks/settings/`, `src/components/screens/SettingsScreen/`: [docs/architecture/tech-spec.md](../architecture/tech-spec.md), [docs/ux/screen-designs.md](../ux/screen-designs.md), [docs/ux/user-flows.md](../ux/user-flows.md), [docs/domain/database-design.md](../domain/database-design.md), [docs/product/progress.md](../product/progress.md)
 - `src/hooks/cameraCapture/`, `src/components/screens/camera/`, `src/media/`, `src/utils/mealPhotoRotation.ts`, `src/utils/mealImage.ts`: [docs/architecture/tech-spec.md](../architecture/tech-spec.md), [docs/domain/database-design.md](../domain/database-design.md), [docs/ux/user-flows.md](../ux/user-flows.md)
 - `src/navigation/RootNavigator.tsx`, `src/navigation/types.ts`, `src/screens/RecordsScreen/`, `src/screens/SearchScreen/`, `src/hooks/mealDetail/`, `src/components/screens/mealDetail/`, `src/components/common/MealEditModal.tsx`: [docs/ux/screen-designs.md](../ux/screen-designs.md), [docs/ux/user-flows.md](../ux/user-flows.md), [docs/domain/database-design.md](../domain/database-design.md), [docs/product/progress.md](../product/progress.md)
 - `src/screens/StatsScreen/`, stats aggregation in `src/database/services/MealService.ts`: [docs/product/progress.md](../product/progress.md), [docs/ux/screen-designs.md](../ux/screen-designs.md), [docs/domain/database-design.md](../domain/database-design.md)

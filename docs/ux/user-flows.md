@@ -49,13 +49,12 @@
 
 ## Settings Flow
 1. Open Settings.
-2. Review privacy guidance, the AI 入力補助の端末内利用許可, and optionally register an API key + enable `Gemini（Flash-Lite）を候補に追加` in the cloud AI subsection.
-3. Review meal input assist model status, then download or re-download the model from Settings when needed.
-4. Review `Local AI Runtime Status` to confirm ready / unavailable and the expected app-local model paths, and use the single-model radio selector when inspecting individual model status or triggering model re-download.
-5. In the AI comparison log block, check accumulated log count and estimated text size, export standalone lightweight `.jsonl` comparison logs via the OS share sheet (separate from meal ZIP backups), or delete comparison logs with confirmation.
-6. Export meal records and original photos as a single backup ZIP file, or select a backup ZIP to restore data after reviewing the confirmation summary (date, record count, and overwrite warning).
-7. Optionally change the AI setting, optionally delete the model, then optionally delete local data.
-8. Review the remaining feature scope and app info.
+2. Review privacy guidance, confirm MediaPipe availability (`状態: 利用可能` / `未準備`), toggle `AI入力補助を使う`, and optionally register an API key + enable `Gemini（Flash-Lite）を候補に追加` in the cloud AI subsection.
+3. In `__DEV__` builds, optionally inspect, download, or delete the MediaPipe model via the developer section (`MediaPipeDevSection`).
+4. In the AI comparison log block, check accumulated log count and estimated text size, export standalone lightweight `.jsonl` comparison logs via the OS share sheet (separate from meal ZIP backups), or delete comparison logs with confirmation.
+5. Export meal records and original photos as a single backup ZIP file, or select a backup ZIP to restore data after reviewing the confirmation summary (date, record count, and overwrite warning).
+6. Optionally change the AI setting or delete local data.
+7. Review the remaining feature scope and app info.
 
 ## Camera Permission Flow
 1. Open the Camera tab.

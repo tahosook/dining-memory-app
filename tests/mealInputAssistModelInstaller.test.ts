@@ -84,22 +84,16 @@ import {
   cleanupRetiredMediaPipeModels,
   DEFAULT_MEDIAPIPE_CLASSIFIER_MODEL_ID,
   deleteAllDownloadedLocalAiModels,
-  deleteMealInputAssistModel,
   deleteMediaPipeModel,
   deleteMediaPipeModelForModel,
-  getMealInputAssistModelStatus,
   getMediaPipeModelStatus,
   getMediaPipeModelStatusForModel,
-  installMealInputAssistModel,
   installMediaPipeModel,
   installMediaPipeModelForModel,
   MEDIAPIPE_CLASSIFIER_MODELS,
   MEDIAPIPE_MODEL_CONFIG,
-  redownloadMealInputAssistModel,
   redownloadMediaPipeModel,
   resolveMealInputAssistModelDirectoryPath,
-  resolveMealInputAssistModelPath,
-  resolveMealInputAssistProjectorPath,
   resolveMediaPipeModelPath,
   resolveMediaPipeModelPaths,
 } from '../src/ai/mealInputAssist';
@@ -126,145 +120,6 @@ const defaultDeleteAsync = async (path: string) => {
   fileSystemMock.__mock.existingFiles.delete(path);
   fileSystemMock.__mock.downloads.delete(path);
 };
-
-describe('meal input assist model installer', () => {
-  beforeEach(async () => {
-    jest.clearAllMocks();
-    fileSystemMock.__mock.reset();
-    fileSystemMock.moveAsync.mockImplementation(defaultMoveAsync);
-    await AppSettingsService.setMealInputAssistModelStatus('not_installed');
-    await AppSettingsService.setMealInputAssistModelVersion(null);
-    await AppSettingsService.setMealInputAssistModelDownloadedAt(null);
-    await AppSettingsService.setMealInputAssistModelErrorMessage(null);
-  });
-
-  test('reports not_installed when neither fixed-path file exists', async () => {
-    await expect(getMealInputAssistModelStatus()).resolves.toMatchObject({
-      kind: 'not_installed',
-      files: {
-        modelExists: false,
-        projectorExists: false,
-      },
-    });
-  });
-
-  test('installs both files into the fixed paths and becomes ready', async () => {
-    await installMealInputAssistModel();
-
-    expect(fileSystemMock.createDownloadResumable).toHaveBeenCalledTimes(2);
-    expect(fileSystemMock.__mock.existingFiles.has(resolveMealInputAssistModelPath()!)).toBe(true);
-    expect(fileSystemMock.__mock.existingFiles.has(resolveMealInputAssistProjectorPath()!)).toBe(
-      true
-    );
-    await expect(getMealInputAssistModelStatus()).resolves.toMatchObject({
-      kind: 'ready',
-      files: {
-        modelExists: true,
-        projectorExists: true,
-      },
-    });
-  });
-
-  test('reports progress updates with the actual source file names while downloading', async () => {
-    const onProgress = jest.fn();
-
-    await installMealInputAssistModel({ onProgress });
-
-    expect(onProgress).toHaveBeenCalledWith(
-      expect.objectContaining({
-        phase: 'preparing',
-        totalFiles: 2,
-      })
-    );
-    expect(onProgress).toHaveBeenCalledWith(
-      expect.objectContaining({
-        phase: 'downloading',
-        currentFileSourceFileName: 'Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf',
-      })
-    );
-    expect(onProgress).toHaveBeenCalledWith(
-      expect.objectContaining({
-        phase: 'downloading',
-        currentFileSourceFileName: 'mmproj-Qwen2.5-VL-3B-Instruct-Q8_0.gguf',
-      })
-    );
-    expect(onProgress).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        phase: 'installing',
-        completedFiles: 2,
-        totalFiles: 2,
-        overallProgress: 1,
-      })
-    );
-  });
-
-  test('does not report ready when only one fixed-path file exists', async () => {
-    fileSystemMock.__mock.existingFiles.add(resolveMealInputAssistModelPath()!);
-
-    await expect(getMealInputAssistModelStatus()).resolves.toMatchObject({
-      kind: 'error',
-      files: {
-        modelExists: true,
-        projectorExists: false,
-      },
-    });
-  });
-
-  test('returns to not_installed after deleting the model files', async () => {
-    fileSystemMock.__mock.existingFiles.add(resolveMealInputAssistModelPath()!);
-    fileSystemMock.__mock.existingFiles.add(resolveMealInputAssistProjectorPath()!);
-
-    await deleteMealInputAssistModel();
-
-    await expect(getMealInputAssistModelStatus()).resolves.toMatchObject({
-      kind: 'not_installed',
-      files: {
-        modelExists: false,
-        projectorExists: false,
-      },
-    });
-  });
-
-  test('deletes every downloaded local AI model file under ai-models', async () => {
-    const directoryPath = resolveMealInputAssistModelDirectoryPath()!;
-    fileSystemMock.__mock.existingFiles.add(resolveMealInputAssistModelPath()!);
-    fileSystemMock.__mock.existingFiles.add(resolveMealInputAssistProjectorPath()!);
-    fileSystemMock.__mock.existingFiles.add(`${directoryPath}/legacy-debug-model.gguf`);
-
-    await deleteAllDownloadedLocalAiModels();
-
-    expect(fileSystemMock.__mock.existingFiles.size).toBe(0);
-    await expect(getMealInputAssistModelStatus()).resolves.toMatchObject({
-      kind: 'not_installed',
-      files: {
-        modelExists: false,
-        projectorExists: false,
-      },
-    });
-  });
-
-  test('keeps existing ready files when redownload fails before replacement', async () => {
-    fileSystemMock.__mock.existingFiles.add(resolveMealInputAssistModelPath()!);
-    fileSystemMock.__mock.existingFiles.add(resolveMealInputAssistProjectorPath()!);
-    fileSystemMock.createDownloadResumable.mockImplementationOnce(() => ({
-      downloadAsync: jest.fn(async () => {
-        throw new Error('network failed');
-      }),
-    }));
-
-    await expect(redownloadMealInputAssistModel()).rejects.toThrow(
-      'Qwen2.5-VL-3B-Instruct model のダウンロードに失敗しました'
-    );
-
-    expect(fileSystemMock.__mock.existingFiles.has(resolveMealInputAssistModelPath()!)).toBe(true);
-    expect(fileSystemMock.__mock.existingFiles.has(resolveMealInputAssistProjectorPath()!)).toBe(
-      true
-    );
-    await expect(getMealInputAssistModelStatus()).resolves.toMatchObject({
-      kind: 'ready',
-    });
-  });
-});
 
 describe('MediaPipe model installer', () => {
   beforeEach(async () => {

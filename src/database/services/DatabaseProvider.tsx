@@ -1,11 +1,9 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { database } from '../models';
 import { Colors } from '../../constants/Colors';
 
 const DatabaseContext = createContext(database);
-
-export const useDatabase = () => useContext(DatabaseContext);
 
 interface DatabaseProviderProps {
   children: React.ReactNode;

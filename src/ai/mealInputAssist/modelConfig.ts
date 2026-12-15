@@ -1,29 +1,10 @@
 import { documentDirectory } from 'expo-file-system/legacy';
 import {
   DEFAULT_MEDIAPIPE_CLASSIFIER_MODEL_ID,
-  MEDIAPIPE_CLASSIFIER_MODEL_IDS,
   type MediaPipeClassifierModelId,
 } from '../../domain/ai/mediapipeModelIds';
 
 export { DEFAULT_MEDIAPIPE_CLASSIFIER_MODEL_ID };
-
-export const MEAL_INPUT_ASSIST_MODEL_DISPLAY_NAME = 'Qwen2.5-VL-3B-Instruct';
-
-export const MEAL_INPUT_ASSIST_MODEL_CONFIG = {
-  version: 'qwen2.5-vl-3b-instruct-q4km-2026-04-20',
-  files: {
-    model: {
-      fileName: 'meal-input-assist.gguf',
-      sourceFileName: 'Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf',
-      url: 'https://huggingface.co/ggml-org/Qwen2.5-VL-3B-Instruct-GGUF/resolve/main/Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf',
-    },
-    projector: {
-      fileName: 'meal-input-assist.mmproj',
-      sourceFileName: 'mmproj-Qwen2.5-VL-3B-Instruct-Q8_0.gguf',
-      url: 'https://huggingface.co/ggml-org/Qwen2.5-VL-3B-Instruct-GGUF/resolve/main/mmproj-Qwen2.5-VL-3B-Instruct-Q8_0.gguf',
-    },
-  },
-} as const;
 
 export const MEDIAPIPE_MODEL_DISPLAY_NAME = 'MediaPipe Meal Classifier';
 
@@ -120,26 +101,7 @@ export const MEDIAPIPE_MODEL_CONFIG = {
   sha256: defaultMediaPipeModel.sha256,
 } as const;
 
-export const MEDIAPIPE_CLASSIFIER_MODEL_LIST: MediaPipeClassifierModelMeta[] =
-  MEDIAPIPE_CLASSIFIER_MODEL_IDS.map(id => MEDIAPIPE_CLASSIFIER_MODELS[id]);
-
 const LOCAL_MODEL_DIRECTORY = 'ai-models';
-const MANAGED_FILE_ORDER = ['model', 'projector'] as const;
-const MANAGED_FILE_LABELS = {
-  model: 'Model',
-  projector: 'Projector',
-} as const;
-
-export type MealInputAssistManagedFileKey = (typeof MANAGED_FILE_ORDER)[number];
-
-export interface MealInputAssistManagedFile {
-  key: MealInputAssistManagedFileKey;
-  label: (typeof MANAGED_FILE_LABELS)[MealInputAssistManagedFileKey];
-  fileName: string;
-  sourceFileName: string;
-  url: string;
-  localPath: string | null;
-}
 
 export function resolveMealInputAssistFilePath(fileName: string) {
   if (!documentDirectory) {
@@ -155,14 +117,6 @@ export function resolveMealInputAssistModelDirectoryPath() {
   }
 
   return `${documentDirectory}${LOCAL_MODEL_DIRECTORY}`;
-}
-
-export function resolveMealInputAssistModelPath() {
-  return resolveMealInputAssistFilePath(MEAL_INPUT_ASSIST_MODEL_CONFIG.files.model.fileName);
-}
-
-export function resolveMealInputAssistProjectorPath() {
-  return resolveMealInputAssistFilePath(MEAL_INPUT_ASSIST_MODEL_CONFIG.files.projector.fileName);
 }
 
 export function resolveMediaPipeModelPaths(modelId?: MediaPipeClassifierModelId): string[] {
@@ -182,25 +136,4 @@ export function resolveMediaPipeModelPaths(modelId?: MediaPipeClassifierModelId)
 export function resolveMediaPipeModelPath(modelId?: MediaPipeClassifierModelId) {
   const paths = resolveMediaPipeModelPaths(modelId);
   return paths[0] ?? null;
-}
-
-export function getMealInputAssistExpectedPaths() {
-  return [resolveMealInputAssistModelPath(), resolveMealInputAssistProjectorPath()].filter(
-    (path): path is string => Boolean(path)
-  );
-}
-
-export function getMealInputAssistManagedFiles(): MealInputAssistManagedFile[] {
-  return MANAGED_FILE_ORDER.map(key => {
-    const file = MEAL_INPUT_ASSIST_MODEL_CONFIG.files[key];
-
-    return {
-      key,
-      label: MANAGED_FILE_LABELS[key],
-      fileName: file.fileName,
-      sourceFileName: file.sourceFileName,
-      url: file.url,
-      localPath: resolveMealInputAssistFilePath(file.fileName),
-    };
-  });
 }
