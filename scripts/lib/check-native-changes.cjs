@@ -93,10 +93,6 @@ function readHeadFileJson(rootDir, relPath) {
   return JSON.parse(raw);
 }
 
-function isPureDevLockEntry(entry) {
-  return !entry || entry.dev === true;
-}
-
 function haveSameLockMetadata(baseEntry, headEntry) {
   if (!baseEntry || !headEntry) {
     return false;
@@ -110,6 +106,150 @@ function haveSameLockMetadata(baseEntry, headEntry) {
     Boolean(baseEntry.optional) === Boolean(headEntry.optional) &&
     Boolean(baseEntry.link) === Boolean(headEntry.link) &&
     Boolean(baseEntry.hasInstallScript) === Boolean(headEntry.hasInstallScript)
+  );
+}
+
+function matchesPlatformList(list, currentValue) {
+  if (!Array.isArray(list) || list.length === 0) {
+    return true;
+  }
+  if (!currentValue) {
+    return false;
+  }
+  const negated = list.filter(item => item.startsWith('!')).map(item => item.slice(1));
+  const positives = list.filter(item => !item.startsWith('!'));
+  if (negated.includes(currentValue)) {
+    return false;
+  }
+  if (positives.length > 0 && !positives.includes(currentValue)) {
+    return false;
+  }
+  return true;
+}
+
+function getHostLibc(platform) {
+  if (platform !== 'linux') {
+    return null;
+  }
+  try {
+    const report = process.report && process.report.getReport && process.report.getReport();
+    return report && report.header && report.header.glibcVersionRuntime ? 'glibc' : 'musl';
+  } catch {
+    return null;
+  }
+}
+
+function matchesHostEnvironment(entry, hostEnv) {
+  if (!entry) {
+    return false;
+  }
+  if (!matchesPlatformList(entry.os, hostEnv.platform)) {
+    return false;
+  }
+  if (!matchesPlatformList(entry.cpu, hostEnv.arch)) {
+    return false;
+  }
+  if (entry.libc && !matchesPlatformList(entry.libc, hostEnv.libc)) {
+    return false;
+  }
+  return true;
+}
+
+function resolveLockDepKey(headPackages, parentKey, depName) {
+  let prefix = parentKey ? `${parentKey}/node_modules/` : 'node_modules/';
+  while (true) {
+    const candidate = `${prefix}${depName}`;
+    if (Object.prototype.hasOwnProperty.call(headPackages, candidate)) {
+      return candidate;
+    }
+    if (prefix === 'node_modules/') {
+      return null;
+    }
+    const withoutTrailingNm = prefix.slice(0, -'node_modules/'.length - 1);
+    const prevIdx = withoutTrailingNm.lastIndexOf('node_modules/');
+    prefix =
+      prevIdx === -1
+        ? 'node_modules/'
+        : withoutTrailingNm.slice(0, prevIdx + 'node_modules/'.length);
+  }
+}
+
+/**
+ * Walks the lockfile dependency graph from root to determine which entries are reachable
+ * on the current host environment (vs. optional platform-specific branches skipped by npm ci).
+ */
+function computeLockfileReachability(headPackages) {
+  const hostEnv = {
+    platform: process.platform,
+    arch: process.arch,
+    libc: getHostLibc(process.platform),
+  };
+  const reachableFromHost = new Set(['']);
+  const hasAnyImporter = new Set();
+  const queue = [''];
+  let idx = 0;
+
+  // Record every importer edge across the whole lockfile so we can distinguish
+  // packages pulled only under skipped optional parents from orphan synthetic entries.
+  for (const [parentKey, entry] of Object.entries(headPackages)) {
+    if (!entry || typeof entry !== 'object') {
+      continue;
+    }
+    const depMap = {
+      ...(entry.dependencies || {}),
+      ...(entry.optionalDependencies || {}),
+      ...(parentKey === '' ? entry.devDependencies || {} : {}),
+    };
+    for (const depName of Object.keys(depMap)) {
+      const childKey = resolveLockDepKey(headPackages, parentKey, depName);
+      if (childKey) {
+        hasAnyImporter.add(childKey);
+      }
+    }
+  }
+
+  while (idx < queue.length) {
+    const parentKey = queue[idx];
+    idx += 1;
+    const entry = headPackages[parentKey];
+    if (!entry || typeof entry !== 'object') {
+      continue;
+    }
+    const depMap = {
+      ...(entry.dependencies || {}),
+      ...(entry.optionalDependencies || {}),
+      ...(parentKey === '' ? entry.devDependencies || {} : {}),
+    };
+    for (const depName of Object.keys(depMap)) {
+      const childKey = resolveLockDepKey(headPackages, parentKey, depName);
+      if (!childKey || reachableFromHost.has(childKey)) {
+        continue;
+      }
+      const childEntry = headPackages[childKey];
+      if (!childEntry) {
+        continue;
+      }
+      if (childEntry.optional === true && !matchesHostEnvironment(childEntry, hostEnv)) {
+        continue;
+      }
+      reachableFromHost.add(childKey);
+      queue.push(childKey);
+    }
+  }
+
+  return { hostEnv, reachableFromHost, hasAnyImporter };
+}
+
+function isHostSkippedOptionalEntry(headEntry, lockKey, reachability) {
+  if (!headEntry || headEntry.optional !== true) {
+    return false;
+  }
+  if (reachability.reachableFromHost.has(lockKey)) {
+    return false;
+  }
+  return (
+    !matchesHostEnvironment(headEntry, reachability.hostEnv) ||
+    reachability.hasAnyImporter.has(lockKey)
   );
 }
 
@@ -219,7 +359,7 @@ function inspectLockfileChanges({ rootDir, baseRef }) {
   const reasons = [];
   const verifiedPureJsPackages = new Set();
   const devOnlyPackages = new Set();
-  const changedNonDevPackageNames = new Set();
+  const changedPackageNames = new Set();
 
   let baseLock;
   let headLock;
@@ -227,13 +367,25 @@ function inspectLockfileChanges({ rootDir, baseRef }) {
     baseLock = readGitFileJson(rootDir, baseRef, 'package-lock.json');
   } catch (error) {
     reasons.push(`package-lock.json: failed to read at ${baseRef} (${error.message})`);
-    return { safe: false, reasons, verifiedPureJsPackages: [], devOnlyPackages: [], changedNonDevPackageNames };
+    return {
+      safe: false,
+      reasons,
+      verifiedPureJsPackages: [],
+      devOnlyPackages: [],
+      changedPackageNames,
+    };
   }
   try {
     headLock = readHeadFileJson(rootDir, 'package-lock.json');
   } catch (error) {
     reasons.push(`package-lock.json: failed to read HEAD file (${error.message})`);
-    return { safe: false, reasons, verifiedPureJsPackages: [], devOnlyPackages: [], changedNonDevPackageNames };
+    return {
+      safe: false,
+      reasons,
+      verifiedPureJsPackages: [],
+      devOnlyPackages: [],
+      changedPackageNames,
+    };
   }
 
   if (
@@ -247,7 +399,13 @@ function inspectLockfileChanges({ rootDir, baseRef }) {
     !headLock.packages
   ) {
     reasons.push('package-lock.json: unsupported lockfile format (< 2 or missing packages map)');
-    return { safe: false, reasons, verifiedPureJsPackages: [], devOnlyPackages: [], changedNonDevPackageNames };
+    return {
+      safe: false,
+      reasons,
+      verifiedPureJsPackages: [],
+      devOnlyPackages: [],
+      changedPackageNames,
+    };
   }
 
   const baseRootEntry = baseLock.packages[''] || {};
@@ -259,11 +417,12 @@ function inspectLockfileChanges({ rootDir, baseRef }) {
   const basePackages = baseLock.packages;
   const headPackages = headLock.packages;
   const allKeys = new Set([...Object.keys(basePackages), ...Object.keys(headPackages)]);
+  const reachability = computeLockfileReachability(headPackages);
 
-  const nonDevPackagePresenceInHead = new Set();
+  const packagePresenceInHead = new Set();
   for (const [lockKey, entry] of Object.entries(headPackages)) {
-    if (lockKey && entry && entry.dev !== true) {
-      nonDevPackagePresenceInHead.add(extractPackageNameFromLockKey(lockKey));
+    if (lockKey && entry) {
+      packagePresenceInHead.add(extractPackageNameFromLockKey(lockKey));
     }
   }
 
@@ -278,17 +437,12 @@ function inspectLockfileChanges({ rootDir, baseRef }) {
     }
 
     const pkgName = extractPackageNameFromLockKey(lockKey);
+    changedPackageNames.add(pkgName);
 
-    if (isPureDevLockEntry(baseEntry) && isPureDevLockEntry(headEntry)) {
-      if (isBlockedDevNativeTool(pkgName)) {
-        reasons.push(`${pkgName}: native build/CLI/Gradle tooling changed (${lockKey})`);
-      } else {
-        devOnlyPackages.add(pkgName);
-      }
+    if (isBlockedDevNativeTool(pkgName)) {
+      reasons.push(`${pkgName}: native build/CLI/Gradle tooling changed (${lockKey})`);
       continue;
     }
-
-    changedNonDevPackageNames.add(pkgName);
 
     if (isTier1NativePackageName(pkgName)) {
       reasons.push(`${pkgName}: Tier 1 native/runtime package changed (${lockKey})`);
@@ -296,9 +450,9 @@ function inspectLockfileChanges({ rootDir, baseRef }) {
     }
 
     if (!headEntry) {
-      if (!nonDevPackagePresenceInHead.has(pkgName)) {
+      if (!packagePresenceInHead.has(pkgName)) {
         reasons.push(
-          `${pkgName}: removed from production lockfile; cannot verify removed package for native code`
+          `${pkgName}: removed from lockfile; cannot verify removed package for native code`
         );
       }
       continue;
@@ -309,9 +463,21 @@ function inspectLockfileChanges({ rootDir, baseRef }) {
       continue;
     }
 
+    const pkgDir = path.join(rootDir, lockKey);
+    if (!fs.existsSync(pkgDir) && isHostSkippedOptionalEntry(headEntry, lockKey, reachability)) {
+      if (headEntry.dev === true) {
+        devOnlyPackages.add(pkgName);
+      } else {
+        verifiedPureJsPackages.add(pkgName);
+      }
+      continue;
+    }
+
     const inspection = inspectInstalledPackage(rootDir, pkgName, lockKey, headEntry.version);
     if (!inspection.safe) {
       reasons.push(inspection.reason);
+    } else if (headEntry.dev === true) {
+      devOnlyPackages.add(pkgName);
     } else {
       verifiedPureJsPackages.add(pkgName);
     }
@@ -322,7 +488,7 @@ function inspectLockfileChanges({ rootDir, baseRef }) {
     reasons,
     verifiedPureJsPackages: Array.from(verifiedPureJsPackages),
     devOnlyPackages: Array.from(devOnlyPackages),
-    changedNonDevPackageNames,
+    changedPackageNames,
   };
 }
 
@@ -354,17 +520,17 @@ function inspectPackageJsonChanges({ rootDir, baseRef, lockfileResult }) {
     ...collectMapDiffKeys(basePkg.dependencies, headPkg.dependencies),
     ...collectMapDiffKeys(basePkg.optionalDependencies, headPkg.optionalDependencies),
   ]);
-  const changedDevKeys = collectMapDiffKeys(basePkg.devDependencies, headPkg.devDependencies);
+  const changedDevKeys = new Set(collectMapDiffKeys(basePkg.devDependencies, headPkg.devDependencies));
+  const allChangedKeys = new Set([...changedProdKeys, ...changedDevKeys]);
 
-  for (const pkgName of changedDevKeys) {
+  for (const pkgName of allChangedKeys) {
+    const isProdOrOptional = changedProdKeys.has(pkgName);
+
     if (isBlockedDevNativeTool(pkgName)) {
-      reasons.push(`${pkgName}: native build/CLI/Gradle devDependency changed in package.json`);
-    } else {
-      devOnlyPackages.add(pkgName);
+      reasons.push(`${pkgName}: native build/CLI/Gradle tooling changed in package.json`);
+      continue;
     }
-  }
 
-  for (const pkgName of changedProdKeys) {
     if (isTier1NativePackageName(pkgName)) {
       reasons.push(`${pkgName}: Tier 1 native/runtime dependency changed in package.json`);
       continue;
@@ -372,22 +538,25 @@ function inspectPackageJsonChanges({ rootDir, baseRef, lockfileResult }) {
 
     const headHasDep = Boolean(
       (headPkg.dependencies && pkgName in headPkg.dependencies) ||
-      (headPkg.optionalDependencies && pkgName in headPkg.optionalDependencies)
+      (headPkg.optionalDependencies && pkgName in headPkg.optionalDependencies) ||
+      (headPkg.devDependencies && pkgName in headPkg.devDependencies)
     );
     if (!headHasDep) {
       reasons.push(`${pkgName}: removed from package.json dependencies; cannot verify native impact`);
       continue;
     }
 
-    if (lockfileResult && lockfileResult.changedNonDevPackageNames.has(pkgName)) {
+    if (lockfileResult && lockfileResult.changedPackageNames.has(pkgName)) {
       continue;
     }
 
     const inspection = inspectInstalledPackage(rootDir, pkgName, path.join('node_modules', pkgName));
     if (!inspection.safe) {
       reasons.push(inspection.reason);
-    } else {
+    } else if (isProdOrOptional) {
       verifiedPureJsPackages.add(pkgName);
+    } else {
+      devOnlyPackages.add(pkgName);
     }
   }
 
@@ -401,10 +570,10 @@ function inspectPackageJsonChanges({ rootDir, baseRef, lockfileResult }) {
 
 /**
  * Evaluates whether repository changes between `baseRef` / `diffTarget` and HEAD/working-tree
- * are safe for OTA delivery (JS-only / dev-only / verified pure-JS dependencies) or require a
- * native APK rebuild.
+ * are safe for OTA delivery (pure-JS / inspected dev tooling without native structure) or require
+ * a native APK rebuild.
  */
-function evaluateNativeChanges({ rootDir, baseRef, diffTarget }) {
+function evaluateNativeChanges({ rootDir, baseRef, diffTarget, mode = 'ota' }) {
   const resolvedDiffTarget = diffTarget || baseRef;
 
   try {
@@ -415,6 +584,7 @@ function evaluateNativeChanges({ rootDir, baseRef, diffTarget }) {
   } catch (error) {
     return {
       nativeChanged: true,
+      needsInstall: false,
       staticNativeMatches: [],
       dependencyReasons: [`git: invalid or unresolved base ref '${baseRef}' (${error.message})`],
       verifiedPureJsPackages: [],
@@ -432,6 +602,7 @@ function evaluateNativeChanges({ rootDir, baseRef, diffTarget }) {
   } catch (error) {
     return {
       nativeChanged: true,
+      needsInstall: false,
       staticNativeMatches: [],
       dependencyReasons: [
         `git: failed to diff against '${resolvedDiffTarget}' (${error.message})`,
@@ -449,6 +620,7 @@ function evaluateNativeChanges({ rootDir, baseRef, diffTarget }) {
   if (changedFiles.length === 0) {
     return {
       nativeChanged: false,
+      needsInstall: false,
       staticNativeMatches: [],
       dependencyReasons: [],
       verifiedPureJsPackages: [],
@@ -462,6 +634,7 @@ function evaluateNativeChanges({ rootDir, baseRef, diffTarget }) {
   if (staticNativeMatches.length > 0) {
     return {
       nativeChanged: true,
+      needsInstall: false,
       staticNativeMatches,
       dependencyReasons: [],
       verifiedPureJsPackages: [],
@@ -471,6 +644,17 @@ function evaluateNativeChanges({ rootDir, baseRef, diffTarget }) {
 
   const lockfileChanged = changedFiles.includes('package-lock.json');
   const packageJsonChanged = changedFiles.includes('package.json');
+
+  if (mode === 'ci-preflight') {
+    return {
+      nativeChanged: false,
+      needsInstall: lockfileChanged || packageJsonChanged,
+      staticNativeMatches: [],
+      dependencyReasons: [],
+      verifiedPureJsPackages: [],
+      devOnlyPackages: [],
+    };
+  }
 
   const dependencyReasons = [];
   const verifiedPureJs = new Set();
@@ -493,6 +677,7 @@ function evaluateNativeChanges({ rootDir, baseRef, diffTarget }) {
 
   return {
     nativeChanged: dependencyReasons.length > 0,
+    needsInstall: false,
     staticNativeMatches: [],
     dependencyReasons,
     verifiedPureJsPackages: Array.from(verifiedPureJs),
@@ -529,6 +714,10 @@ function parseCliArgs(argv) {
     throw new Error('--base <git-ref> is required');
   }
 
+  if (!['ota', 'ci', 'ci-preflight'].includes(mode)) {
+    throw new Error(`Unsupported --mode '${mode}' (expected ota, ci, or ci-preflight)`);
+  }
+
   return { rootDir, baseRef, diffTarget: diffTarget || baseRef, mode };
 }
 
@@ -561,9 +750,14 @@ function main() {
     process.exit(2);
   }
 
+  if (options.mode === 'ci-preflight' && result.needsInstall) {
+    console.log('  ℹ Dependency manifest/lockfile changed; npm ci required before final verification.');
+    process.exit(3);
+  }
+
   if (result.devOnlyPackages.length > 0) {
     console.log(
-      `  ✓ Verified dev-only dependency changes (${result.devOnlyPackages.join(', ')}).`
+      `  ✓ Verified dev-only dependency changes on disk (${result.devOnlyPackages.join(', ')}).`
     );
   }
   if (result.verifiedPureJsPackages.length > 0) {

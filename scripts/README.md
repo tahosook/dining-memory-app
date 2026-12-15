@@ -98,7 +98,7 @@
 |---|---|---|---|
 | `verify-pr-gates.sh` | PR 作成時の機械的ガバナンス（差分ゼロ拒否、テスト削除拒否、Evidence Gate 等）を検証する。 | CI / ローカル PR 事前検査 | `bash ./scripts/verify-pr-gates.sh` |
 | `verify-ota-compatibility.sh` | OTA (EAS Update) 配信前に `lib/check-native-changes.cjs` を使ってネイティブファイル変更やパッケージ単位の依存差分を検査し、不適合または判定不能な更新を遮断する。 | CI / OTA 配信事前検査 (`npm run update:check`) | `bash ./scripts/verify-ota-compatibility.sh` |
-| `lib/check-native-changes.cjs` | `package.json` / `package-lock.json` の変更をパッケージ単位（dev 判定＋`node_modules` ネイティブ構造検査＋fail-closed）で検証する共通判定モジュール。 | OTA ゲート・CI `native-build` フィルタ共用 | `node ./scripts/lib/check-native-changes.cjs --mode ota --base origin/main` |
+| `lib/check-native-changes.cjs` | `package.json` / `package-lock.json` の変更を依存スコープにかかわらずパッケージ単位（Tier 1／ビルドツール判定＋`node_modules` ネイティブ構造検査＋fail-closed）で検証する共通判定モジュール。 | OTA ゲート・CI `native-build` フィルタ（preflight／install 後判定）共用 | `node ./scripts/lib/check-native-changes.cjs --mode ota --base origin/main` |
 | `check-docs.cjs` | ドキュメントのリンク切れ、メタ情報、Canonical docs 整合性を機械的検査する。 | CI (`npm run check:docs`) | `node ./scripts/check-docs.cjs` |
 | `check-react-versions.cjs` | `react` と `react-dom` のバージョン一致を機械的検査する。 | CI (`npm run check:react-versions`) | `node ./scripts/check-react-versions.cjs` |
 | `build-android-release.sh` | Android リリース APK のビルドと同梱モデル検証を行う。 | ローカル / CI ビルド (`npm run build:android:release`) | `bash ./scripts/build-android-release.sh` |
