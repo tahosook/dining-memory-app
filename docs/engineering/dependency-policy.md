@@ -233,20 +233,23 @@ npm run build:android:debug
 ## 5. CI Quality Gates & Verification (CI・検証ゲート)
 
 ### CI ワークフロー (`.github/workflows/ci.yml`) の構成
+- **同時実行制御 (`concurrency`)**: `pull_request` は PR 単位で進行中の古いランを自動キャンセルし（`main` push は非キャンセル）、連続 push や本文編集時の浪費を防止。
 - **`static-analysis` ジョブ**:
-  - `bash ./scripts/verify-pr-gates.sh`（PR 時のみ）
-  - `npm ci`
-  - `npm run check:react-versions` (**必須ゲート**: React と React Native のバージョン乖離を水際で防止)
-  - `npm run check:deps`
-  - `npm run check:docs`
-  - `npm run type-check`
-  - `npm run lint`
-  - `npm run format:check`
-  - `npm run check:expo-doctor` (**実質的CIゲート**: Expo プロジェクト健全性とバージョン整合性を検証。Expo Doctor の exit code を直接 CI の成否として扱い、問題検出時は CI を失敗させる)
+  - `bash ./scripts/verify-pr-gates.sh`（PR 時のみ、docs-only PR でも必須実行）
+  - `npm run check:docs`（Node.js 組み込みモジュールのみで実行されるため docs-only PR でも `npm ci` なしで実行）
+  - 以下は `main` push 時および非 docs-only PR で実行（docs-only PR では `npm ci` ごと安全にスキップし、Ruleset の必須チェック自体は常に完了させる）：
+    - `npm ci`
+    - `npm run check:react-versions` (**必須ゲート**: React と React Native のバージョン乖離を水際で防止)
+    - `npm run check:deps`
+    - `npm run type-check`
+    - `npm run lint`
+    - `npm run format:check`
+    - `npm run check:expo-doctor` (**条件付き実質的CIゲート**: `main` push 時、または `package.json` / `package-lock.json` / `app.json` / `app.config.*` / `eas.json` / `babel.config.*` / `metro.config.*` / `android/**` / `.github/workflows/ci.yml` 変更時に実行）
 - **`test` ジョブ**:
-  - `npm ci`
-  - `npm run test:coverage`
-  - `npm run test:python:fast`
+  - docs-only PR では JS/Python スイートおよび `npm ci` を安全にスキップ（`main` push 時・非 docs-only PR で実行）：
+    - `npm ci`
+    - `npm run test:coverage`
+    - `npm run test:python:fast`（`main` push 時、または `scripts/**` / `config/**` / `prompts/**` / `requirements*.txt` / `package.json` / `.github/workflows/ci.yml` 変更時に実行）
 - **`native-build` ジョブ** (**条件付きネイティブビルドゲート**):
   - 以下のいずれかのネイティブ影響ファイル・依存関係が変更された場合のみ、Ubuntu runner 上で Java 17 環境（Gradle キャッシュ有効）をセットアップし `npm run build:android:debug` を実行:
     - `android/**`

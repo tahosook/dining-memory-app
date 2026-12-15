@@ -32,6 +32,7 @@
     "format": "prettier --write \"App.tsx\" \"index.ts\" \"src/**/*.{ts,tsx}\" \"tests/**/*.{ts,tsx}\"",
     "format:check": "prettier --check \"App.tsx\" \"index.ts\" \"src/**/*.{ts,tsx}\" \"tests/**/*.{ts,tsx}\"",
     "type-check": "tsc --noEmit",
+    "verify:docs": "npm run check:docs",
     "verify:quick": "npm run type-check && npm run lint && jest --onlyChanged --passWithNoTests",
     "verify:pr-gates": "bash ./scripts/verify-pr-gates.sh",
     "verify": "npm run verify:pr-gates && npm run check:react-versions && npm run check:deps && npm run check:docs && npm run format:check && npm run lint && npm run type-check && npm run check:expo-doctor && npm test && npm run test:python:fast",
