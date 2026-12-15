@@ -9,7 +9,7 @@ import {
   MultiModelAssistSection,
   type MultiModelAssistUiProps,
   type MultiModelCaptureAssistHookLike,
-} from '../src/components/screens/camera/MultiModelAssistSection';
+} from '../src/components/common/MultiModelAssistSection';
 import {
   createEmptyGeminiPredictionEntry,
   createEmptyMultiModelPredictions,
@@ -75,35 +75,92 @@ function createMultiModelAssistUiProps(
   };
 }
 
+function createMultiModelHookResult(
+  overrides: Partial<MultiModelCaptureAssistHookLike> = {}
+): MultiModelCaptureAssistHookLike {
+  return {
+    availability: { kind: 'enabled' },
+    isRunning: false,
+    predictions: createEmptyMultiModelPredictions('idle'),
+    selection: { kind: 'unselected' },
+    noteDraftSkippedManual: false,
+    noteDraftManualAppended: false,
+    retry: jest.fn().mockResolvedValue(undefined),
+    adoptModel: jest.fn(),
+    selectNone: jest.fn(),
+    selectMealNameChip: jest.fn(),
+    selectCuisineChip: jest.fn(),
+    appendSkippedNoteDraft: jest.fn(),
+    ...overrides,
+  };
+}
+
 describe('buildMultiModelAssistUiProps', () => {
-  test('maps all multi-model state fields and handlers into MultiModelAssistUiProps', () => {
-    const hookResult: MultiModelCaptureAssistHookLike = createMultiModelAssistUiProps({
+  test('maps hook state and callbacks plus display options into MultiModelAssistUiProps', () => {
+    const run = jest.fn().mockResolvedValue(undefined);
+    const retryGemini = jest.fn().mockResolvedValue(undefined);
+    const hookResult = createMultiModelHookResult({
+      geminiEnabled: true,
+      geminiModelId: 'gemini-flash-latest',
       isRunning: true,
+      hasRun: true,
       selection: { kind: 'adopted', modelId: 'personal_dual_dish', selectedMealNameRank: 1 },
       noteDraftSkippedManual: true,
+      run,
+      retryGemini,
     });
 
-    const uiProps = buildMultiModelAssistUiProps(hookResult);
+    const uiProps = buildMultiModelAssistUiProps(hookResult, {
+      variant: 'light',
+      mode: 'manual',
+      testIDPrefix: 'meal-edit',
+    });
 
     expect(uiProps).toEqual({
       availability: hookResult.availability,
+      geminiEnabled: true,
+      geminiModelId: 'gemini-flash-latest',
       isRunning: true,
+      hasRun: true,
       predictions: hookResult.predictions,
       selection: { kind: 'adopted', modelId: 'personal_dual_dish', selectedMealNameRank: 1 },
       noteDraftSkippedManual: true,
       noteDraftManualAppended: false,
-      onRetry: hookResult.onRetry,
-      onAdoptModel: hookResult.onAdoptModel,
-      onSelectNone: hookResult.onSelectNone,
-      onSelectMealNameChip: hookResult.onSelectMealNameChip,
-      onSelectCuisineChip: hookResult.onSelectCuisineChip,
-      onAppendSkippedNoteDraft: hookResult.onAppendSkippedNoteDraft,
+      variant: 'light',
+      mode: 'manual',
+      testIDPrefix: 'meal-edit',
+      onRun: run,
+      onRetry: hookResult.retry,
+      onRetryGemini: retryGemini,
+      onAdoptModel: hookResult.adoptModel,
+      onSelectNone: hookResult.selectNone,
+      onSelectMealNameChip: hookResult.selectMealNameChip,
+      onSelectCuisineChip: hookResult.selectCuisineChip,
+      onAppendSkippedNoteDraft: hookResult.appendSkippedNoteDraft,
     });
+  });
 
-    const onRetryGemini = jest.fn().mockResolvedValue(undefined);
-    expect(buildMultiModelAssistUiProps({ ...hookResult, onRetryGemini }).onRetryGemini).toBe(
-      onRetryGemini
-    );
+  test('omits optional fields when absent on the hook result and options', () => {
+    const hookResult = createMultiModelHookResult();
+    const uiProps = buildMultiModelAssistUiProps(hookResult);
+
+    expect(uiProps).toEqual({
+      availability: hookResult.availability,
+      isRunning: false,
+      predictions: hookResult.predictions,
+      selection: { kind: 'unselected' },
+      noteDraftSkippedManual: false,
+      noteDraftManualAppended: false,
+      onRetry: hookResult.retry,
+      onAdoptModel: hookResult.adoptModel,
+      onSelectNone: hookResult.selectNone,
+      onSelectMealNameChip: hookResult.selectMealNameChip,
+      onSelectCuisineChip: hookResult.selectCuisineChip,
+      onAppendSkippedNoteDraft: hookResult.appendSkippedNoteDraft,
+    });
+    expect('onRun' in uiProps).toBe(false);
+    expect('onRetryGemini' in uiProps).toBe(false);
+    expect('variant' in uiProps).toBe(false);
   });
 });
 

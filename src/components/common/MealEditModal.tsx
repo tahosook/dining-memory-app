@@ -12,10 +12,7 @@ import {
 } from 'react-native';
 import { Colors } from '../../constants/Colors';
 import { CuisineTypeSelector } from './CuisineTypeSelector';
-import {
-  MultiModelAssistSection,
-  type MultiModelAssistUiProps,
-} from '../screens/camera/MultiModelAssistSection';
+import { MultiModelAssistSection, type MultiModelAssistUiProps } from './MultiModelAssistSection';
 import type { CookingLevel } from '../../types/MealTypes';
 import { formatCookingLevel } from '../../utils/cookingLevel';
 

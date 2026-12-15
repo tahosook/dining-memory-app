@@ -58,7 +58,7 @@
 - Read first: [docs/architecture/tech-spec.md](../architecture/tech-spec.md), [docs/ux/screen-designs.md](../ux/screen-designs.md), [docs/domain/database-design.md](../domain/database-design.md)
 - Common source (Current 3+1 comparison production path):
   - `src/hooks/cameraCapture/useMultiModelCaptureAssist.ts` (capture 自動実行 / edit 手動実行の本体フック)
-  - `src/components/screens/camera/MultiModelAssistSection.tsx` (3+1 モデル比較 UI / 経過秒 / Gemini 単独再試行)
+  - `src/components/common/MultiModelAssistSection.tsx` (3+1 モデル比較 UI / 経過秒 / Gemini 単独再試行)
   - `src/ai/mealInputAssist/multiModelMealAssistRunner.ts` (ローカル 3 モデル一括実行＋任意 Gemini 並行実行)
   - `src/ai/mealInputAssist/mediapipeStaticImageProvider.ts`, `src/ai/mealInputAssist/mediapipeStaticImageNormalizer.ts`, `src/ai/mealInputAssist/mediapipeLabelMappings.ts`, `src/ai/mealInputAssist/modelConfig.ts`
   - `src/ai/mealInputAssist/geminiFlashLiteProvider.ts`, `src/ai/mealInputAssist/geminiConfig.ts`
@@ -115,7 +115,7 @@
 ## Doc Sync Targets
 When source changes, check the smallest matching canonical docs before finishing.
 
-- `src/ai/mealInputAssist/`, `src/ai/mealInputAssist/installer/`, `src/domain/ai/`, `src/hooks/cameraCapture/useMultiModelCaptureAssist.ts`, `src/components/screens/camera/MultiModelAssistSection.tsx`, `src/database/services/geminiAssistConfigStore.ts`, `src/database/services/aiComparisonLogRepository.ts`, `src/screens/SettingsScreen/`, `src/hooks/settings/`, `src/components/screens/SettingsScreen/`: [docs/architecture/tech-spec.md](../architecture/tech-spec.md), [docs/ux/screen-designs.md](../ux/screen-designs.md), [docs/ux/user-flows.md](../ux/user-flows.md), [docs/domain/database-design.md](../domain/database-design.md), [docs/product/progress.md](../product/progress.md)
+- `src/ai/mealInputAssist/`, `src/ai/mealInputAssist/installer/`, `src/domain/ai/`, `src/hooks/cameraCapture/useMultiModelCaptureAssist.ts`, `src/components/common/MultiModelAssistSection.tsx`, `src/database/services/geminiAssistConfigStore.ts`, `src/database/services/aiComparisonLogRepository.ts`, `src/screens/SettingsScreen/`, `src/hooks/settings/`, `src/components/screens/SettingsScreen/`: [docs/architecture/tech-spec.md](../architecture/tech-spec.md), [docs/ux/screen-designs.md](../ux/screen-designs.md), [docs/ux/user-flows.md](../ux/user-flows.md), [docs/domain/database-design.md](../domain/database-design.md), [docs/product/progress.md](../product/progress.md)
 - `src/hooks/cameraCapture/`, `src/components/screens/camera/`, `src/media/`, `src/utils/mealPhotoRotation.ts`, `src/utils/mealImage.ts`: [docs/architecture/tech-spec.md](../architecture/tech-spec.md), [docs/domain/database-design.md](../domain/database-design.md), [docs/ux/user-flows.md](../ux/user-flows.md)
 - `src/navigation/RootNavigator.tsx`, `src/navigation/types.ts`, `src/screens/RecordsScreen/`, `src/screens/SearchScreen/`, `src/hooks/mealDetail/`, `src/components/screens/mealDetail/`, `src/components/common/MealEditModal.tsx`: [docs/ux/screen-designs.md](../ux/screen-designs.md), [docs/ux/user-flows.md](../ux/user-flows.md), [docs/domain/database-design.md](../domain/database-design.md), [docs/product/progress.md](../product/progress.md)
 - `src/screens/StatsScreen/`, stats aggregation in `src/database/services/MealService.ts`: [docs/product/progress.md](../product/progress.md), [docs/ux/screen-designs.md](../ux/screen-designs.md), [docs/domain/database-design.md](../domain/database-design.md)

@@ -1,6 +1,7 @@
 import {
   sanitizeUriForLog,
   sanitizeTextForLog,
+  sanitizeSingleLineTextForLog,
   sanitizeLogObject,
 } from '../src/utils/logSanitizer';
 
@@ -341,6 +342,20 @@ describe('logSanitizer', () => {
           clientSecret: '[MASKED_SECRET]',
         },
       });
+    });
+  });
+
+  describe('sanitizeSingleLineTextForLog', () => {
+    it('normalizes whitespace, masks paths and secrets, and truncates cleanly', () => {
+      const secret = 'AIzaSyTestSecretKey1234567890';
+      const raw = `  Error\n  at /Users/dev/app/file.ts with ${secret}  `;
+      expect(sanitizeSingleLineTextForLog(raw, { secretToMask: secret })).toBe(
+        'Error at [MASKED_PATH]/file.ts with [MASKED_SECRET]'
+      );
+
+      expect(sanitizeSingleLineTextForLog('   ')).toBe('');
+      expect(sanitizeSingleLineTextForLog(null)).toBe('');
+      expect(sanitizeSingleLineTextForLog('1234567890', { maxLength: 6 })).toBe('12345…');
     });
   });
 });

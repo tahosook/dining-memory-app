@@ -5,7 +5,7 @@ import { CameraView as ExpoCameraView, CameraView as CameraViewType } from 'expo
 import { Colors } from '../../../constants/Colors';
 import { PLATFORM_CONFIGS } from '../../../constants/CameraConstants';
 import { ErrorBoundary } from '../../../components/common/ErrorBoundary';
-import type { MultiModelAssistUiProps } from './MultiModelAssistSection';
+import type { MultiModelAssistUiProps } from '../../common/MultiModelAssistSection';
 import type { CameraPermissionState } from '../../../hooks/cameraCapture';
 import type {
   CaptureReviewEditableField,

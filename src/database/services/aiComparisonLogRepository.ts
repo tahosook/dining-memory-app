@@ -13,7 +13,7 @@ import {
   type ComparisonSnapshotInput,
 } from '../../domain/ai/aiComparisonOutcome';
 import { ensureTrailingSlash } from '../../domain/backup';
-import type { CaptureReviewState } from '../../hooks/cameraCapture/captureReviewState';
+import type { CaptureReviewState } from '../../domain/ai/multiModelAssistTypes';
 import { sanitizeLogObject } from '../../utils/logSanitizer';
 
 const AI_COMPARISON_DB_NAME = 'DiningMemoryAiComparison.db';

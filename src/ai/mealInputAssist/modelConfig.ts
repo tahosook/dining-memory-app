@@ -19,6 +19,8 @@ export interface MediaPipeClassifierModelMeta {
   id: MediaPipeClassifierModelId;
   label: string;
   shortLabel: string;
+  comparisonBadge: string;
+  comparisonTitle: string;
   description: string;
   version: string;
   fileName: string;
@@ -41,6 +43,8 @@ export const MEDIAPIPE_CLASSIFIER_MODELS: Record<
     id: 'cooking_method_9class',
     label: '標準（調理法・9クラス）',
     shortLabel: '調理法',
+    comparisonBadge: '調理法 (9)',
+    comparisonTitle: '標準（調理法・9クラス）',
     description: 'カレー・麺類・魚料理・肉料理・揚げ物・煮物・炒め物など調理法で分類',
     version: 'mediapipe-model-v0.2.0',
     fileName: 'meal-input-assist.task',
@@ -53,6 +57,8 @@ export const MEDIAPIPE_CLASSIFIER_MODELS: Record<
     id: 'universal_dining_23class',
     label: '汎用（定番料理・23クラス）',
     shortLabel: '定番料理',
+    comparisonBadge: '定番料理 (23)',
+    comparisonTitle: '汎用（定番料理・23クラス）',
     description:
       '焼き魚・生姜焼き・ハンバーグ・ラーメン・うどん・カレーなど日本の定番料理で分類（高精度Lite2版）',
     version: 'mediapipe-model-v0.2.0',
@@ -66,6 +72,8 @@ export const MEDIAPIPE_CLASSIFIER_MODELS: Record<
     id: 'personal_dual_dish',
     label: 'わたし専用（主菜＋副菜ペア）',
     shortLabel: '主菜・副菜',
+    comparisonBadge: 'わたし専用',
+    comparisonTitle: 'わたし専用（主菜＋副菜）',
     description:
       '主菜（16種）と副菜（14種）を高精度に分離推論し、シーン導出とメモ下書きまで自動生成',
     version: 'mediapipe-model-v0.2.0',

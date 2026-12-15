@@ -79,6 +79,38 @@ export function sanitizeTextForLog(text: string): string {
 }
 
 /**
+ * Sanitizes, normalizes whitespace to single spaces, masks an optional API secret,
+ * and optionally truncates text to `maxLength` for single-line logs/error summaries.
+ */
+export function sanitizeSingleLineTextForLog(
+  rawText: string | null | undefined,
+  options: { maxLength?: number; secretToMask?: string } = {}
+): string {
+  if (typeof rawText !== 'string' || !rawText) {
+    return '';
+  }
+
+  let text = rawText;
+  const trimmedSecret = typeof options.secretToMask === 'string' ? options.secretToMask.trim() : '';
+  if (trimmedSecret.length >= 4) {
+    text = text.split(trimmedSecret).join(SECRET_MASK);
+  }
+
+  const normalized = sanitizeTextForLog(text).replace(/\s+/g, ' ').trim();
+  const maxLength = options.maxLength;
+  if (
+    !normalized ||
+    typeof maxLength !== 'number' ||
+    maxLength <= 0 ||
+    normalized.length <= maxLength
+  ) {
+    return normalized;
+  }
+
+  return `${normalized.slice(0, maxLength - 1)}…`;
+}
+
+/**
  * Checks if a given key is likely to contain a URI or file path based on its name.
  */
 function isUriKey(key: string): boolean {

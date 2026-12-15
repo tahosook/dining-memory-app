@@ -3,6 +3,11 @@ import {
   GEMINI_COMPARISON_MODEL_ID,
   type ComparisonModelId,
 } from '../../domain/ai/comparisonModelIds';
+import type {
+  MultiModelPredictionEntry,
+  MultiModelPredictionsMap,
+  MultiModelSlotStatus,
+} from '../../domain/ai/multiModelAssistTypes';
 import {
   MEDIAPIPE_CLASSIFIER_MODEL_IDS,
   PERSONAL_DUAL_DISH_SUBMODEL_IDS,
@@ -18,7 +23,6 @@ import {
 import {
   extractMultiModelPredictionInsights,
   normalizeMediaPipeStaticImageResult,
-  type MultiModelTopRawLabels,
 } from './mediapipeStaticImageNormalizer';
 import {
   getMediaPipeMealInputAssistNativeModule,
@@ -29,32 +33,9 @@ import {
 import { MEDIAPIPE_CLASSIFIER_MODELS } from './modelConfig';
 import { normalizeMealInputAssistResult } from './normalizer';
 import { prepareMealInputAssistRequest } from './preparedPhoto';
-import {
-  EMPTY_MEAL_INPUT_ASSIST_SUGGESTIONS,
-  type MealInputAssistRequest,
-  type MealInputAssistSuggestions,
-} from './types';
+import { EMPTY_MEAL_INPUT_ASSIST_SUGGESTIONS, type MealInputAssistRequest } from './types';
 
-export type MultiModelSlotStatus = 'idle' | 'running' | 'success' | 'not_installed' | 'error';
-
-export interface MultiModelPredictionEntry {
-  modelId: ComparisonModelId;
-  modelVersion: string;
-  status: MultiModelSlotStatus;
-  latencyMs: number | null;
-  errorCode: string | null;
-  errorMessage: string | null;
-  suggestions: MealInputAssistSuggestions;
-  topRawLabels: MultiModelTopRawLabels | null;
-  derivedScene: string | null;
-}
-
-export type MultiModelPredictionsMap = Record<
-  MediaPipeClassifierModelId,
-  MultiModelPredictionEntry
-> & {
-  gemini_flash_lite?: MultiModelPredictionEntry;
-};
+export type { MultiModelPredictionEntry, MultiModelPredictionsMap, MultiModelSlotStatus };
 
 export interface GeminiComparisonRunnerInput {
   photoUri: string;

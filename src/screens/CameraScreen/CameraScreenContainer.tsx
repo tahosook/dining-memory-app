@@ -1,6 +1,6 @@
 import React from 'react';
 import { CameraView } from '../../components/screens/camera';
-import { buildMultiModelAssistUiProps } from '../../components/screens/camera/MultiModelAssistSection';
+import { useMultiModelAssistUiProps } from '../../components/common/MultiModelAssistSection';
 import {
   useCameraCapture,
   useCameraPermission,
@@ -94,47 +94,7 @@ const CameraScreenContainer: React.FC = () => {
     onCaptureReviewCancel();
   }, [abortGemini, onCaptureReviewCancel]);
 
-  const aiAssist = React.useMemo(
-    () =>
-      buildMultiModelAssistUiProps({
-        availability: multiModelAssist.availability,
-        ...(multiModelAssist.geminiEnabled !== undefined
-          ? { geminiEnabled: multiModelAssist.geminiEnabled }
-          : {}),
-        ...(multiModelAssist.geminiModelId !== undefined
-          ? { geminiModelId: multiModelAssist.geminiModelId }
-          : {}),
-        isRunning: multiModelAssist.isRunning,
-        predictions: multiModelAssist.predictions,
-        selection: multiModelAssist.selection,
-        noteDraftSkippedManual: multiModelAssist.noteDraftSkippedManual,
-        noteDraftManualAppended: multiModelAssist.noteDraftManualAppended,
-        onRetry: multiModelAssist.retry,
-        onRetryGemini: multiModelAssist.retryGemini,
-        onAdoptModel: multiModelAssist.adoptModel,
-        onSelectNone: multiModelAssist.selectNone,
-        onSelectMealNameChip: multiModelAssist.selectMealNameChip,
-        onSelectCuisineChip: multiModelAssist.selectCuisineChip,
-        onAppendSkippedNoteDraft: multiModelAssist.appendSkippedNoteDraft,
-      }),
-    [
-      multiModelAssist.availability,
-      multiModelAssist.geminiEnabled,
-      multiModelAssist.geminiModelId,
-      multiModelAssist.isRunning,
-      multiModelAssist.predictions,
-      multiModelAssist.selection,
-      multiModelAssist.noteDraftSkippedManual,
-      multiModelAssist.noteDraftManualAppended,
-      multiModelAssist.retry,
-      multiModelAssist.retryGemini,
-      multiModelAssist.adoptModel,
-      multiModelAssist.selectNone,
-      multiModelAssist.selectMealNameChip,
-      multiModelAssist.selectCuisineChip,
-      multiModelAssist.appendSkippedNoteDraft,
-    ]
-  );
+  const aiAssist = useMultiModelAssistUiProps(multiModelAssist);
 
   // Presentational層にデータを渡すのみ
   return (
