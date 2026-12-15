@@ -1,46 +1,41 @@
-import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Text, TouchableOpacity, View } from 'react-native';
 import {
   formatGeminiModelComparisonTitle,
   formatGeminiModelShortName,
   normalizeGeminiModelId,
-} from '../../../ai/mealInputAssist/geminiConfig';
-import type {
-  MealInputAssistCuisineSuggestion,
-  MealInputAssistTextSuggestion,
-  MultiModelPredictionEntry,
-  MultiModelPredictionsMap,
-} from '../../../ai/mealInputAssist';
-import { Colors } from '../../../constants/Colors';
+} from '../../ai/mealInputAssist/geminiConfig';
+import { MEDIAPIPE_CLASSIFIER_MODELS } from '../../ai/mealInputAssist/modelConfig';
+import { Colors } from '../../constants/Colors';
+import { COMPARISON_MODEL_IDS, type ComparisonModelId } from '../../domain/ai/comparisonModelIds';
+import { MEDIAPIPE_CLASSIFIER_MODEL_IDS } from '../../domain/ai/mediapipeModelIds';
 import {
-  COMPARISON_MODEL_IDS,
-  type ComparisonModelId,
-} from '../../../domain/ai/comparisonModelIds';
-import { MEDIAPIPE_CLASSIFIER_MODEL_IDS } from '../../../domain/ai/mediapipeModelIds';
-import type {
-  MultiModelAssistAvailability,
-  MultiModelSelectionState,
-} from '../../../hooks/cameraCapture/useMultiModelCaptureAssist';
-import { sanitizeTextForLog } from '../../../utils/logSanitizer';
+  hasAdoptableSuggestions,
+  type MealInputAssistCuisineSuggestion,
+  type MealInputAssistTextSuggestion,
+  type MultiModelAssistAvailability,
+  type MultiModelPredictionEntry,
+  type MultiModelPredictionsMap,
+  type MultiModelSelectionState,
+} from '../../domain/ai/multiModelAssistTypes';
+import { sanitizeSingleLineTextForLog } from '../../utils/logSanitizer';
+import {
+  multiModelAssistLightStyles as lightStyles,
+  multiModelAssistStyles as styles,
+} from './MultiModelAssistSection.styles';
 
-const MODEL_BADGES: Record<ComparisonModelId, string> = {
-  cooking_method_9class: '調理法 (9)',
-  universal_dining_23class: '定番料理 (23)',
-  personal_dual_dish: 'わたし専用',
-  gemini_flash_lite: 'Gemini',
-};
-
-const LOCAL_MODEL_TITLES: Record<Exclude<ComparisonModelId, 'gemini_flash_lite'>, string> = {
-  cooking_method_9class: '標準（調理法・9クラス）',
-  universal_dining_23class: '汎用（定番料理・23クラス）',
-  personal_dual_dish: 'わたし専用（主菜＋副菜）',
-};
+function getComparisonModelBadge(modelId: ComparisonModelId): string {
+  if (modelId === 'gemini_flash_lite') {
+    return 'Gemini';
+  }
+  return MEDIAPIPE_CLASSIFIER_MODELS[modelId].comparisonBadge;
+}
 
 function getComparisonModelTitle(modelId: ComparisonModelId, geminiModelId: string): string {
   if (modelId === 'gemini_flash_lite') {
     return formatGeminiModelComparisonTitle(geminiModelId);
   }
-  return LOCAL_MODEL_TITLES[modelId];
+  return MEDIAPIPE_CLASSIFIER_MODELS[modelId].comparisonTitle;
 }
 
 export type MultiModelAssistVariant = 'dark' | 'light';
@@ -69,10 +64,39 @@ export interface MultiModelAssistUiProps {
   onAppendSkippedNoteDraft: () => void;
 }
 
-export interface MultiModelCaptureAssistHookLike extends MultiModelAssistUiProps {}
+export interface MultiModelCaptureAssistHookLike {
+  availability: MultiModelAssistAvailability;
+  geminiEnabled?: boolean;
+  geminiModelId?: string;
+  isRunning: boolean;
+  hasRun?: boolean;
+  predictions: MultiModelPredictionsMap;
+  selection: MultiModelSelectionState;
+  noteDraftSkippedManual: boolean;
+  noteDraftManualAppended: boolean;
+  run?: () => Promise<void>;
+  retry: () => Promise<void>;
+  retryGemini?: () => Promise<void>;
+  adoptModel: (modelId: ComparisonModelId) => void;
+  selectNone: () => void;
+  selectMealNameChip: (suggestion: MealInputAssistTextSuggestion, rank: number) => void;
+  selectCuisineChip: (suggestion: MealInputAssistCuisineSuggestion) => void;
+  appendSkippedNoteDraft: () => void;
+}
 
+export interface BuildMultiModelAssistUiPropsOptions {
+  variant?: MultiModelAssistVariant;
+  mode?: MultiModelAssistMode;
+  testIDPrefix?: string;
+}
+
+/**
+ * Adapts the `useMultiModelCaptureAssist` hook return shape and display options
+ * into `MultiModelAssistUiProps` for `MultiModelAssistSection`.
+ */
 export function buildMultiModelAssistUiProps(
-  assist: MultiModelCaptureAssistHookLike
+  assist: MultiModelCaptureAssistHookLike,
+  options: BuildMultiModelAssistUiPropsOptions = {}
 ): MultiModelAssistUiProps {
   return {
     availability: assist.availability,
@@ -84,36 +108,104 @@ export function buildMultiModelAssistUiProps(
     selection: assist.selection,
     noteDraftSkippedManual: assist.noteDraftSkippedManual,
     noteDraftManualAppended: assist.noteDraftManualAppended,
-    ...(assist.variant !== undefined ? { variant: assist.variant } : {}),
-    ...(assist.mode !== undefined ? { mode: assist.mode } : {}),
-    ...(assist.testIDPrefix !== undefined ? { testIDPrefix: assist.testIDPrefix } : {}),
-    ...(assist.onRun !== undefined ? { onRun: assist.onRun } : {}),
-    onRetry: assist.onRetry,
-    ...(assist.onRetryGemini !== undefined ? { onRetryGemini: assist.onRetryGemini } : {}),
-    onAdoptModel: assist.onAdoptModel,
-    onSelectNone: assist.onSelectNone,
-    onSelectMealNameChip: assist.onSelectMealNameChip,
-    onSelectCuisineChip: assist.onSelectCuisineChip,
-    onAppendSkippedNoteDraft: assist.onAppendSkippedNoteDraft,
+    ...(options.variant !== undefined ? { variant: options.variant } : {}),
+    ...(options.mode !== undefined ? { mode: options.mode } : {}),
+    ...(options.testIDPrefix !== undefined ? { testIDPrefix: options.testIDPrefix } : {}),
+    ...(assist.run !== undefined ? { onRun: assist.run } : {}),
+    onRetry: assist.retry,
+    ...(assist.retryGemini !== undefined ? { onRetryGemini: assist.retryGemini } : {}),
+    onAdoptModel: assist.adoptModel,
+    onSelectNone: assist.selectNone,
+    onSelectMealNameChip: assist.selectMealNameChip,
+    onSelectCuisineChip: assist.selectCuisineChip,
+    onAppendSkippedNoteDraft: assist.appendSkippedNoteDraft,
   };
 }
 
-function isModelAdoptable(entry: MultiModelPredictionEntry): boolean {
-  if (entry.status !== 'success') {
-    return false;
-  }
-  return (
-    entry.suggestions.mealNames.length > 0 ||
-    entry.suggestions.cuisineTypes.length > 0 ||
-    Boolean(entry.suggestions.noteDraft)
+/**
+ * Memoizes `buildMultiModelAssistUiProps` across screen containers and edit hooks so callers do
+ * not duplicate manual field mapping or `useMemo` dependency arrays.
+ */
+export function useMultiModelAssistUiProps(
+  assist: MultiModelCaptureAssistHookLike,
+  options: BuildMultiModelAssistUiPropsOptions = {}
+): MultiModelAssistUiProps {
+  const {
+    availability,
+    geminiEnabled,
+    geminiModelId,
+    isRunning,
+    hasRun,
+    predictions,
+    selection,
+    noteDraftSkippedManual,
+    noteDraftManualAppended,
+    run,
+    retry,
+    retryGemini,
+    adoptModel,
+    selectNone,
+    selectMealNameChip,
+    selectCuisineChip,
+    appendSkippedNoteDraft,
+  } = assist;
+  const { variant, mode, testIDPrefix } = options;
+
+  return useMemo(
+    () =>
+      buildMultiModelAssistUiProps(
+        {
+          availability,
+          ...(geminiEnabled !== undefined ? { geminiEnabled } : {}),
+          ...(geminiModelId !== undefined ? { geminiModelId } : {}),
+          isRunning,
+          ...(hasRun !== undefined ? { hasRun } : {}),
+          predictions,
+          selection,
+          noteDraftSkippedManual,
+          noteDraftManualAppended,
+          ...(run !== undefined ? { run } : {}),
+          retry,
+          ...(retryGemini !== undefined ? { retryGemini } : {}),
+          adoptModel,
+          selectNone,
+          selectMealNameChip,
+          selectCuisineChip,
+          appendSkippedNoteDraft,
+        },
+        {
+          ...(variant !== undefined ? { variant } : {}),
+          ...(mode !== undefined ? { mode } : {}),
+          ...(testIDPrefix !== undefined ? { testIDPrefix } : {}),
+        }
+      ),
+    [
+      availability,
+      geminiEnabled,
+      geminiModelId,
+      isRunning,
+      hasRun,
+      predictions,
+      selection,
+      noteDraftSkippedManual,
+      noteDraftManualAppended,
+      run,
+      retry,
+      retryGemini,
+      adoptModel,
+      selectNone,
+      selectMealNameChip,
+      selectCuisineChip,
+      appendSkippedNoteDraft,
+      variant,
+      mode,
+      testIDPrefix,
+    ]
   );
 }
 
 function formatGeminiErrorSummary(errorCode: string | null, errorMessage: string | null): string {
-  const sanitizedDetail =
-    typeof errorMessage === 'string'
-      ? sanitizeTextForLog(errorMessage).replace(/\s+/g, ' ').trim()
-      : '';
+  const sanitizedDetail = sanitizeSingleLineTextForLog(errorMessage);
 
   switch (errorCode) {
     case 'E_GEMINI_OFFLINE':
@@ -317,7 +409,7 @@ export const MultiModelAssistSection: React.FC<MultiModelAssistUiProps> = ({
           if (!entry) {
             return null;
           }
-          const adoptable = isModelAdoptable(entry);
+          const adoptable = hasAdoptableSuggestions(entry);
           const isAdopted = selection.kind === 'adopted' && selection.modelId === modelId;
           const summary = formatPredictionSummary(
             entry,
@@ -333,7 +425,7 @@ export const MultiModelAssistSection: React.FC<MultiModelAssistUiProps> = ({
                   style={[styles.modelBadgeText, isLight && lightStyles.modelBadgeText]}
                   testID={`${testIDPrefix}-badge-${modelId}`}
                 >
-                  {MODEL_BADGES[modelId]}
+                  {getComparisonModelBadge(modelId)}
                 </Text>
               </View>
               <View style={styles.summaryContainer}>
@@ -605,366 +697,3 @@ export const MultiModelAssistSection: React.FC<MultiModelAssistUiProps> = ({
     </View>
   );
 };
-
-const styles = StyleSheet.create({
-  section: {
-    borderRadius: 12,
-    padding: 12,
-    gap: 10,
-    borderWidth: 1,
-    backgroundColor: 'rgba(255,255,255,0.08)',
-    borderColor: 'rgba(255,255,255,0.12)',
-  },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: 8,
-  },
-  headerTitles: {
-    flex: 1,
-    gap: 2,
-  },
-  title: {
-    color: Colors.white,
-    fontSize: 16,
-    fontWeight: '700',
-  },
-  subtitle: {
-    color: '#c7d4dd',
-    fontSize: 12,
-  },
-  badgeDisabled: {
-    backgroundColor: 'rgba(108,117,125,0.35)',
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-  },
-  badgeText: {
-    color: Colors.white,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  disabledText: {
-    color: '#d7dce1',
-    fontSize: 13,
-    lineHeight: 18,
-  },
-  retryButton: {
-    backgroundColor: 'rgba(255,255,255,0.16)',
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-  },
-  retryButtonText: {
-    color: Colors.white,
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  buttonDisabled: {
-    opacity: 0.55,
-  },
-  rowsContainer: {
-    gap: 8,
-  },
-  modelRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 9,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.16)',
-    backgroundColor: 'rgba(255,255,255,0.06)',
-  },
-  modelRowAdopted: {
-    borderColor: Colors.primary,
-    backgroundColor: 'rgba(33,150,243,0.18)',
-  },
-  modelRowInactive: {
-    opacity: 0.72,
-  },
-  modelRowContent: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  modelBadge: {
-    backgroundColor: 'rgba(255,255,255,0.14)',
-    borderRadius: 6,
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-  },
-  modelBadgeText: {
-    color: Colors.white,
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  summaryContainer: {
-    flex: 1,
-  },
-  runningInline: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  summaryText: {
-    color: Colors.white,
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  summaryMuted: {
-    color: '#b8c4ce',
-    fontSize: 12,
-    fontWeight: '500',
-  },
-  adoptPill: {
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    backgroundColor: 'rgba(255,255,255,0.18)',
-  },
-  adoptPillSelected: {
-    backgroundColor: Colors.primary,
-  },
-  adoptPillDisabled: {
-    opacity: 0.4,
-  },
-  adoptPillText: {
-    color: Colors.white,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  adoptPillTextSelected: {
-    color: Colors.white,
-  },
-  hintText: {
-    color: '#d7dce1',
-    fontSize: 12,
-    lineHeight: 17,
-  },
-  selectNoneButton: {
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.22)',
-    backgroundColor: 'rgba(255,255,255,0.06)',
-    paddingVertical: 9,
-    alignItems: 'center',
-  },
-  selectNoneButtonSelected: {
-    borderColor: Colors.white,
-    backgroundColor: 'rgba(255,255,255,0.2)',
-  },
-  selectNoneButtonText: {
-    color: '#d7dce1',
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  selectNoneButtonTextSelected: {
-    color: Colors.white,
-  },
-  adoptedPanel: {
-    borderRadius: 10,
-    padding: 10,
-    gap: 8,
-    backgroundColor: 'rgba(255,255,255,0.09)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.14)',
-  },
-  adoptedLabel: {
-    color: Colors.white,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  chipsGroup: {
-    gap: 6,
-  },
-  chipsGroupLabel: {
-    color: 'rgba(255,255,255,0.75)',
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  chipsWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  chip: {
-    paddingVertical: 6,
-    paddingHorizontal: 11,
-    borderRadius: 16,
-    borderWidth: 1,
-    backgroundColor: 'rgba(255,255,255,0.12)',
-    borderColor: 'rgba(255,255,255,0.25)',
-  },
-  chipSelected: {
-    backgroundColor: Colors.primary,
-    borderColor: Colors.primary,
-  },
-  chipText: {
-    color: Colors.white,
-    fontSize: 13,
-    fontWeight: '500',
-  },
-  chipTextSelected: {
-    color: Colors.white,
-  },
-  runButton: {
-    borderRadius: 8,
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-    backgroundColor: Colors.primary,
-    alignItems: 'center',
-  },
-  runButtonText: {
-    color: Colors.white,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  noteDraftAutoHint: {
-    color: '#bde4c8',
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  noteDraftSkipBox: {
-    gap: 6,
-    padding: 8,
-    borderRadius: 8,
-    backgroundColor: 'rgba(255,255,255,0.08)',
-  },
-  noteDraftPreviewText: {
-    color: Colors.white,
-    fontSize: 12,
-    lineHeight: 17,
-  },
-  noteDraftAppendButton: {
-    alignSelf: 'flex-start',
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    backgroundColor: Colors.white,
-  },
-  noteDraftAppendButtonText: {
-    color: Colors.primary,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  geminiModelTag: {
-    color: '#9fb3c8',
-    fontSize: 11,
-    fontWeight: '600',
-    marginBottom: 2,
-  },
-});
-
-const lightStyles = StyleSheet.create({
-  section: {
-    backgroundColor: '#f8f9fa',
-    borderColor: '#dee2e6',
-  },
-  title: {
-    color: Colors.text,
-  },
-  subtitle: {
-    color: Colors.gray,
-  },
-  badgeDisabled: {
-    backgroundColor: '#e9ecef',
-  },
-  badgeText: {
-    color: Colors.text,
-  },
-  disabledText: {
-    color: Colors.gray,
-  },
-  retryButton: {
-    backgroundColor: '#e9ecef',
-  },
-  retryButtonText: {
-    color: Colors.text,
-  },
-  runButton: {
-    backgroundColor: Colors.primary,
-  },
-  modelRow: {
-    borderColor: '#dee2e6',
-    backgroundColor: Colors.white,
-  },
-  modelRowAdopted: {
-    borderColor: Colors.primary,
-    backgroundColor: '#eef6ff',
-  },
-  modelBadge: {
-    backgroundColor: '#e9ecef',
-  },
-  modelBadgeText: {
-    color: Colors.text,
-  },
-  summaryText: {
-    color: Colors.text,
-  },
-  summaryMuted: {
-    color: Colors.gray,
-  },
-  adoptPill: {
-    backgroundColor: '#e9ecef',
-  },
-  adoptPillText: {
-    color: Colors.text,
-  },
-  hintText: {
-    color: Colors.gray,
-  },
-  selectNoneButton: {
-    borderColor: '#ced4da',
-    backgroundColor: Colors.white,
-  },
-  selectNoneButtonSelected: {
-    borderColor: Colors.text,
-    backgroundColor: '#e9ecef',
-  },
-  selectNoneButtonText: {
-    color: Colors.text,
-  },
-  selectNoneButtonTextSelected: {
-    color: Colors.text,
-  },
-  adoptedPanel: {
-    backgroundColor: Colors.white,
-    borderColor: '#dee2e6',
-  },
-  adoptedLabel: {
-    color: Colors.text,
-  },
-  chipsGroupLabel: {
-    color: Colors.gray,
-  },
-  chip: {
-    backgroundColor: '#f1f3f5',
-    borderColor: '#ced4da',
-  },
-  chipText: {
-    color: Colors.text,
-  },
-  noteDraftAutoHint: {
-    color: '#1b6e35',
-  },
-  noteDraftSkipBox: {
-    backgroundColor: '#f1f3f5',
-  },
-  noteDraftPreviewText: {
-    color: Colors.text,
-  },
-  noteDraftAppendButton: {
-    backgroundColor: Colors.primary,
-  },
-  noteDraftAppendButtonText: {
-    color: Colors.white,
-  },
-  geminiModelTag: {
-    color: Colors.gray,
-  },
-});

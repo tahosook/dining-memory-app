@@ -2,7 +2,7 @@ import type React from 'react';
 import { useCallback, useMemo, useState } from 'react';
 import { Alert } from 'react-native';
 import type { MealEditDraft } from '../../components/common/MealEditModal';
-import { buildMultiModelAssistUiProps } from '../../components/screens/camera/MultiModelAssistSection';
+import { useMultiModelAssistUiProps } from '../../components/common/MultiModelAssistSection';
 import { aiComparisonLogRepository } from '../../database/services/aiComparisonLogRepository';
 import { MealService } from '../../database/services/MealService';
 import type {
@@ -102,53 +102,10 @@ export function useMealDetailEdit({
     autoRun: false,
   });
 
-  const editAiAssist = useMemo(
-    () =>
-      buildMultiModelAssistUiProps({
-        availability: editMultiModelAssist.availability,
-        ...(editMultiModelAssist.geminiEnabled !== undefined
-          ? { geminiEnabled: editMultiModelAssist.geminiEnabled }
-          : {}),
-        ...(editMultiModelAssist.geminiModelId !== undefined
-          ? { geminiModelId: editMultiModelAssist.geminiModelId }
-          : {}),
-        hasRun: editMultiModelAssist.hasRun,
-        isRunning: editMultiModelAssist.isRunning,
-        predictions: editMultiModelAssist.predictions,
-        selection: editMultiModelAssist.selection,
-        noteDraftSkippedManual: editMultiModelAssist.noteDraftSkippedManual,
-        noteDraftManualAppended: editMultiModelAssist.noteDraftManualAppended,
-        variant: 'light',
-        mode: 'manual',
-        onRun: editMultiModelAssist.run,
-        onRetry: editMultiModelAssist.retry,
-        onRetryGemini: editMultiModelAssist.retryGemini,
-        onAdoptModel: editMultiModelAssist.adoptModel,
-        onSelectNone: editMultiModelAssist.selectNone,
-        onSelectMealNameChip: editMultiModelAssist.selectMealNameChip,
-        onSelectCuisineChip: editMultiModelAssist.selectCuisineChip,
-        onAppendSkippedNoteDraft: editMultiModelAssist.appendSkippedNoteDraft,
-      }),
-    [
-      editMultiModelAssist.availability,
-      editMultiModelAssist.geminiEnabled,
-      editMultiModelAssist.geminiModelId,
-      editMultiModelAssist.hasRun,
-      editMultiModelAssist.isRunning,
-      editMultiModelAssist.predictions,
-      editMultiModelAssist.selection,
-      editMultiModelAssist.noteDraftSkippedManual,
-      editMultiModelAssist.noteDraftManualAppended,
-      editMultiModelAssist.run,
-      editMultiModelAssist.retry,
-      editMultiModelAssist.retryGemini,
-      editMultiModelAssist.adoptModel,
-      editMultiModelAssist.selectNone,
-      editMultiModelAssist.selectMealNameChip,
-      editMultiModelAssist.selectCuisineChip,
-      editMultiModelAssist.appendSkippedNoteDraft,
-    ]
-  );
+  const editAiAssist = useMultiModelAssistUiProps(editMultiModelAssist, {
+    variant: 'light',
+    mode: 'manual',
+  });
 
   const {
     abortGemini: abortEditGemini,

@@ -13,7 +13,6 @@ import {
   runMultiModelMealInputAssist,
   type GeminiComparisonRunner,
   type MultiModelMealAssistRunner,
-  type MultiModelPredictionEntry,
   type MultiModelPredictionsMap,
 } from '../../ai/mealInputAssist/multiModelMealAssistRunner';
 import { buildMealInputAssistRequest } from '../../ai/mealInputAssist/request';
@@ -23,7 +22,19 @@ import type {
   MealInputAssistPrewarmStatus,
   MealInputAssistTextSuggestion,
 } from '../../ai/mealInputAssist/types';
-import type { ComparisonModelId } from '../../domain/ai/comparisonModelIds';
+import {
+  LOCAL_COMPARISON_MODEL_IDS,
+  type ComparisonModelId,
+} from '../../domain/ai/comparisonModelIds';
+import {
+  hasAdoptableSuggestions,
+  type CaptureReviewEditableField,
+  type CaptureReviewState,
+  type MultiModelAssistAvailability,
+  type MultiModelComparisonSnapshot,
+  type MultiModelDraftTracking,
+  type MultiModelSelectionState,
+} from '../../domain/ai/multiModelAssistTypes';
 import type { CuisineTypeOption } from '../../constants/MealOptions';
 import { AppSettingsService } from '../../database/services/AppSettingsService';
 import {
@@ -31,47 +42,13 @@ import {
   type GeminiAssistConfig,
 } from '../../database/services/geminiAssistConfigStore';
 import { sanitizeLogObject } from '../../utils/logSanitizer';
-import type {
-  CaptureReviewEditableField,
-  CaptureReviewSource,
-  CaptureReviewState,
-} from './captureReviewState';
 
-export type MultiModelAssistAvailability =
-  | { kind: 'enabled' }
-  | {
-      kind: 'disabled';
-      reasonCode: 'missing_photo' | 'setting_disabled' | 'runtime_unavailable';
-      reason: string;
-    };
-
-export type MultiModelSelectionState =
-  | { kind: 'unselected' }
-  | { kind: 'adopted'; modelId: ComparisonModelId; selectedMealNameRank: number | null }
-  | { kind: 'explicit_none' };
-
-export interface MultiModelDraftTracking {
-  mealNameAutoFilledValue: string | null;
-  mealNameSkippedManual: boolean;
-  selectedMealNameRank: number | null;
-  cuisineAutoFilledValue: CuisineTypeOption | null;
-  cuisineSkippedManual: boolean;
-  noteDraftAutoFilledValue: string | null;
-  noteDraftSkippedManual: boolean;
-  noteDraftManualAppended: boolean;
-  noteDraftRolledBackOnSwitch: boolean;
-}
-
-export interface MultiModelComparisonSnapshot {
-  captureSource: CaptureReviewSource;
-  photoTimestampMs: number | null;
-  availability: MultiModelAssistAvailability;
-  predictions: MultiModelPredictionsMap;
-  selection: MultiModelSelectionState;
-  selectionChangesCount: number;
-  visitedModels: ComparisonModelId[];
-  draftTracking: MultiModelDraftTracking;
-}
+export type {
+  MultiModelAssistAvailability,
+  MultiModelComparisonSnapshot,
+  MultiModelDraftTracking,
+  MultiModelSelectionState,
+};
 
 interface AiAppliedDraftSnapshot {
   mealName: string | null;
@@ -90,17 +67,6 @@ const INITIAL_DRAFT_TRACKING: MultiModelDraftTracking = {
   noteDraftManualAppended: false,
   noteDraftRolledBackOnSwitch: false,
 };
-
-function hasAdoptableSuggestions(entry: MultiModelPredictionEntry): boolean {
-  if (entry.status !== 'success') {
-    return false;
-  }
-  return (
-    entry.suggestions.mealNames.length > 0 ||
-    entry.suggestions.cuisineTypes.length > 0 ||
-    Boolean(entry.suggestions.noteDraft)
-  );
-}
 
 interface UseMultiModelCaptureAssistParams {
   captureReview: CaptureReviewState | null;
@@ -509,11 +475,7 @@ export function useMultiModelCaptureAssist({
           console.warn('Multi-model meal input assist failed:', sanitizeLogObject(error));
           const message = error instanceof Error ? error.message : '端末内解析に失敗しました。';
           const errorPredictions = createEmptyMultiModelPredictions('error');
-          for (const localId of [
-            'cooking_method_9class',
-            'universal_dining_23class',
-            'personal_dual_dish',
-          ] as const) {
+          for (const localId of LOCAL_COMPARISON_MODEL_IDS) {
             errorPredictions[localId].errorCode = 'E_RUN_FAILED';
             errorPredictions[localId].errorMessage = message;
           }

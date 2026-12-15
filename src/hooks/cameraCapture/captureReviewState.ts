@@ -1,25 +1,11 @@
 import type { CameraCapturedPicture } from 'expo-camera';
-import type { CuisineTypeOption } from '../../constants/MealOptions';
-
-export type CaptureReviewSource = 'camera' | 'library';
-
-export interface CaptureReviewState {
-  source: CaptureReviewSource;
-  photoUri: string;
-  width: number;
-  height: number;
-  capturedAtMs: number;
-  mealName: string;
-  cuisineType: CuisineTypeOption | '';
-  notes: string;
-  locationName: string;
-  isHomemade: boolean;
-}
-
-export type CaptureReviewEditableField = keyof Omit<
+import type {
+  CaptureReviewEditableField,
+  CaptureReviewSource,
   CaptureReviewState,
-  'source' | 'photoUri' | 'width' | 'height' | 'capturedAtMs'
->;
+} from '../../domain/ai/multiModelAssistTypes';
+
+export type { CaptureReviewEditableField, CaptureReviewSource, CaptureReviewState };
 
 export type ReviewablePhoto = Pick<CameraCapturedPicture, 'uri' | 'width' | 'height'>;
 

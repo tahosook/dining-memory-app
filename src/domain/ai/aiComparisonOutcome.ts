@@ -3,22 +3,18 @@ import {
   type MediaPipeClassifierModelId,
 } from './mediapipeModelIds';
 import { GEMINI_COMPARISON_MODEL_ID, type ComparisonModelId } from './comparisonModelIds';
-import type { MultiModelTopRawLabels } from '../../ai/mealInputAssist/mediapipeStaticImageNormalizer';
-import type {
-  MultiModelPredictionEntry,
-  MultiModelSlotStatus,
-} from '../../ai/mealInputAssist/multiModelMealAssistRunner';
-import type { MealInputAssistSuggestions } from '../../ai/mealInputAssist/types';
-import type { CuisineTypeOption } from '../../constants/MealOptions';
 import type {
   CaptureReviewSource,
   CaptureReviewState,
-} from '../../hooks/cameraCapture/captureReviewState';
-import type {
+  MealInputAssistSuggestions,
   MultiModelAssistAvailability,
   MultiModelDraftTracking,
-} from '../../hooks/cameraCapture/useMultiModelCaptureAssist';
-import { sanitizeTextForLog } from '../../utils/logSanitizer';
+  MultiModelPredictionEntry,
+  MultiModelSlotStatus,
+  MultiModelTopRawLabels,
+} from './multiModelAssistTypes';
+import type { CuisineTypeOption } from '../../constants/MealOptions';
+import { sanitizeSingleLineTextForLog } from '../../utils/logSanitizer';
 
 export const AI_COMPARISON_LOG_SCHEMA_VERSION = 1;
 
@@ -476,17 +472,9 @@ export function evaluateNoteDraftOutcome(
 const MAX_LOG_ERROR_MESSAGE_LENGTH = 240;
 
 function sanitizeComparisonErrorMessage(rawMessage: string | null | undefined): string | null {
-  if (typeof rawMessage !== 'string') {
-    return null;
-  }
-  const sanitized = sanitizeTextForLog(rawMessage).replace(/\s+/g, ' ').trim();
-  if (!sanitized) {
-    return null;
-  }
-  if (sanitized.length <= MAX_LOG_ERROR_MESSAGE_LENGTH) {
-    return sanitized;
-  }
-  return `${sanitized.slice(0, MAX_LOG_ERROR_MESSAGE_LENGTH - 1)}…`;
+  return (
+    sanitizeSingleLineTextForLog(rawMessage, { maxLength: MAX_LOG_ERROR_MESSAGE_LENGTH }) || null
+  );
 }
 
 function serializePredictionEntry(entry: ComparisonPredictionEntryLike): SerializedModelPrediction {

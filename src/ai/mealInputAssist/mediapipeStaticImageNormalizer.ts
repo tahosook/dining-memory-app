@@ -1,4 +1,8 @@
 import type { CuisineTypeOption } from '../../constants/MealOptions';
+import type {
+  MultiModelRawLabelScore,
+  MultiModelTopRawLabels,
+} from '../../domain/ai/multiModelAssistTypes';
 import type { MealInputAssistProviderResult, MealInputAssistTextProviderCandidate } from './types';
 import { LABEL_MAPPING } from './mediapipeLabelMappings';
 import type {
@@ -208,17 +212,7 @@ export function deriveSceneFromDishes(input: SceneDerivationInput): string | nul
   return null;
 }
 
-export interface MultiModelRawLabelScore {
-  label: string;
-  score: number;
-}
-
-export type MultiModelTopRawLabels =
-  | MultiModelRawLabelScore[]
-  | {
-      main: MultiModelRawLabelScore[];
-      side: MultiModelRawLabelScore[];
-    };
+export type { MultiModelRawLabelScore, MultiModelTopRawLabels };
 
 export interface MultiModelPredictionInsights {
   topRawLabels: MultiModelTopRawLabels | null;

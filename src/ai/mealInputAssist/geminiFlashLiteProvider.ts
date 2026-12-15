@@ -1,7 +1,7 @@
 import ImageResizer from '@bam.tech/react-native-image-resizer';
 import { EncodingType, deleteAsync, readAsStringAsync } from 'expo-file-system/legacy';
 import { CUISINE_TYPE_OPTIONS } from '../../constants/MealOptions';
-import { sanitizeLogObject, sanitizeTextForLog } from '../../utils/logSanitizer';
+import { sanitizeLogObject, sanitizeSingleLineTextForLog } from '../../utils/logSanitizer';
 import {
   buildGeminiGenerateContentUrl,
   GEMINI_API_TIMEOUT_MS,
@@ -257,20 +257,10 @@ function parseGeminiStructuredOutput(responseJson: unknown): MealInputAssistSugg
 const MAX_HTTP_ERROR_DETAIL_LENGTH = 200;
 
 function sanitizeGeminiErrorText(rawText: string, apiKey: string): string {
-  if (!rawText || typeof rawText !== 'string') {
-    return '';
-  }
-
-  let sanitized = rawText;
-  const trimmedKey = apiKey.trim();
-  if (trimmedKey.length >= 4) {
-    sanitized = sanitized.split(trimmedKey).join('[MASKED_SECRET]');
-  }
-  sanitized = sanitizeTextForLog(sanitized).replace(/\s+/g, ' ').trim();
-  if (sanitized.length <= MAX_HTTP_ERROR_DETAIL_LENGTH) {
-    return sanitized;
-  }
-  return `${sanitized.slice(0, MAX_HTTP_ERROR_DETAIL_LENGTH - 1)}…`;
+  return sanitizeSingleLineTextForLog(rawText, {
+    maxLength: MAX_HTTP_ERROR_DETAIL_LENGTH,
+    secretToMask: apiKey,
+  });
 }
 
 function extractApiErrorDetailFromPayload(payload: unknown): string {

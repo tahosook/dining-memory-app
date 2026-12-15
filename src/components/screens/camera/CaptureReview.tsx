@@ -15,7 +15,10 @@ import {
 import { Colors } from '../../../constants/Colors';
 import { GlobalStyles } from '../../../constants/Styles';
 import { CuisineTypeSelector } from '../../../components/common/CuisineTypeSelector';
-import { MultiModelAssistSection, type MultiModelAssistUiProps } from './MultiModelAssistSection';
+import {
+  MultiModelAssistSection,
+  type MultiModelAssistUiProps,
+} from '../../common/MultiModelAssistSection';
 import type {
   CaptureReviewEditableField,
   CaptureReviewState,

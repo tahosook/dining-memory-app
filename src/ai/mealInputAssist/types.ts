@@ -1,5 +1,10 @@
 import type { CuisineTypeOption } from '../../constants/MealOptions';
 import type {
+  MealInputAssistCuisineSuggestion,
+  MealInputAssistSuggestions,
+  MealInputAssistTextSuggestion,
+} from '../../domain/ai/multiModelAssistTypes';
+import type {
   LegacyMediaPipeClassifierModelId,
   LocalAiModelStatusKind,
   MediaPipeClassifierModelId,
@@ -30,21 +35,11 @@ export interface MealInputAssistProviderResult {
   cuisineTypes?: Array<string | MealInputAssistTextProviderCandidate | null | undefined>;
 }
 
-export interface MealInputAssistTextSuggestion<TValue extends string = string> {
-  value: TValue;
-  label: string;
-  confidence?: number;
-  source: string;
-}
-
-export type MealInputAssistCuisineSuggestion = MealInputAssistTextSuggestion<CuisineTypeOption>;
-
-export interface MealInputAssistSuggestions {
-  source: string;
-  noteDraft: MealInputAssistTextSuggestion | null;
-  mealNames: MealInputAssistTextSuggestion[];
-  cuisineTypes: MealInputAssistCuisineSuggestion[];
-}
+export type {
+  MealInputAssistCuisineSuggestion,
+  MealInputAssistSuggestions,
+  MealInputAssistTextSuggestion,
+};
 
 export interface AppliedMealInputAssistMetadata {
   aiSource: string;
