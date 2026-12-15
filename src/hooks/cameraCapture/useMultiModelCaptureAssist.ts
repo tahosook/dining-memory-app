@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { mergeAppliedMetadata } from '../../ai/mealInputAssist/appliedMetadata';
 import {
   DEFAULT_GEMINI_MODEL_ID,
   normalizeGeminiModelId,
@@ -27,7 +26,6 @@ import {
   type ComparisonModelId,
 } from '../../domain/ai/comparisonModelIds';
 import {
-  hasAdoptableSuggestions,
   type CaptureReviewEditableField,
   type CaptureReviewState,
   type MultiModelAssistAvailability,
@@ -35,7 +33,18 @@ import {
   type MultiModelDraftTracking,
   type MultiModelSelectionState,
 } from '../../domain/ai/multiModelAssistTypes';
-import type { CuisineTypeOption } from '../../constants/MealOptions';
+import {
+  createEmptyAiAppliedSnapshot,
+  INITIAL_DRAFT_TRACKING,
+  transitionAdoptModel,
+  transitionAppendSkippedNoteDraft,
+  transitionSelectCuisineChip,
+  transitionSelectMealNameChip,
+  transitionSelectNone,
+  type AiAppliedDraftSnapshot,
+  type MultiModelDraftSessionState,
+  type MultiModelDraftTransitionResult,
+} from '../../domain/ai/multiModelDraftState';
 import { AppSettingsService } from '../../database/services/AppSettingsService';
 import {
   geminiAssistConfigStore,
@@ -48,24 +57,6 @@ export type {
   MultiModelComparisonSnapshot,
   MultiModelDraftTracking,
   MultiModelSelectionState,
-};
-
-interface AiAppliedDraftSnapshot {
-  mealName: string | null;
-  cuisineType: CuisineTypeOption | '' | null;
-  noteDraft: string | null;
-}
-
-const INITIAL_DRAFT_TRACKING: MultiModelDraftTracking = {
-  mealNameAutoFilledValue: null,
-  mealNameSkippedManual: false,
-  selectedMealNameRank: null,
-  cuisineAutoFilledValue: null,
-  cuisineSkippedManual: false,
-  noteDraftAutoFilledValue: null,
-  noteDraftSkippedManual: false,
-  noteDraftManualAppended: false,
-  noteDraftRolledBackOnSwitch: false,
 };
 
 interface UseMultiModelCaptureAssistParams {
@@ -134,17 +125,15 @@ export function useMultiModelCaptureAssist({
   const selectionRef = useRef<MultiModelSelectionState>(selection);
   selectionRef.current = selection;
 
-  const aiAppliedRef = useRef<AiAppliedDraftSnapshot>({
-    mealName: null,
-    cuisineType: null,
-    noteDraft: null,
-  });
-  const restoreBeforeAiRef = useRef<AiAppliedDraftSnapshot>({
-    mealName: null,
-    cuisineType: null,
-    noteDraft: null,
-  });
+  const aiAppliedRef = useRef<AiAppliedDraftSnapshot>(createEmptyAiAppliedSnapshot());
+  const restoreBeforeAiRef = useRef<AiAppliedDraftSnapshot>(createEmptyAiAppliedSnapshot());
   const draftTrackingRef = useRef<MultiModelDraftTracking>(INITIAL_DRAFT_TRACKING);
+  const appliedMetadataRef = useRef<AppliedMealInputAssistMetadata | null>(appliedMetadata);
+  appliedMetadataRef.current = appliedMetadata;
+  const selectionChangesCountRef = useRef<number>(selectionChangesCount);
+  selectionChangesCountRef.current = selectionChangesCount;
+  const visitedModelsRef = useRef<ComparisonModelId[]>(visitedModels);
+  visitedModelsRef.current = visitedModels;
 
   const reviewKey = captureReview
     ? `${captureReview.photoUri}::${captureReview.capturedAtMs}`
@@ -201,7 +190,7 @@ export function useMultiModelCaptureAssist({
     }
   }, []);
 
-  const resetSessionState = useCallback(() => {
+  const cancelActiveRequests = useCallback(() => {
     abortGemini();
     requestIdRef.current += 1;
     geminiRequestIdRef.current += 1;
@@ -209,6 +198,10 @@ export function useMultiModelCaptureAssist({
     geminiRunningRef.current = false;
     geminiAttemptPendingRef.current = false;
     isRunningRef.current = false;
+  }, [abortGemini]);
+
+  const resetSessionState = useCallback(() => {
+    cancelActiveRequests();
     setIsRunning(false);
     setHasRun(false);
     setGeminiEnabled(false);
@@ -220,14 +213,17 @@ export function useMultiModelCaptureAssist({
     const initialSelection: MultiModelSelectionState = { kind: 'unselected' };
     selectionRef.current = initialSelection;
     setSelection(initialSelection);
+    appliedMetadataRef.current = null;
     setAppliedMetadata(null);
+    selectionChangesCountRef.current = 0;
     setSelectionChangesCount(0);
+    visitedModelsRef.current = [];
     setVisitedModels([]);
-    aiAppliedRef.current = { mealName: null, cuisineType: null, noteDraft: null };
-    restoreBeforeAiRef.current = { mealName: null, cuisineType: null, noteDraft: null };
+    aiAppliedRef.current = createEmptyAiAppliedSnapshot();
+    restoreBeforeAiRef.current = createEmptyAiAppliedSnapshot();
     draftTrackingRef.current = INITIAL_DRAFT_TRACKING;
     setDraftTracking(INITIAL_DRAFT_TRACKING);
-  }, [abortGemini]);
+  }, [cancelActiveRequests]);
 
   const resolveAssistAvailability = useCallback(
     async (
@@ -548,13 +544,7 @@ export function useMultiModelCaptureAssist({
 
       return () => {
         cancelled = true;
-        abortGemini();
-        requestIdRef.current += 1;
-        geminiRequestIdRef.current += 1;
-        localRunningRef.current = false;
-        geminiRunningRef.current = false;
-        geminiAttemptPendingRef.current = false;
-        isRunningRef.current = false;
+        cancelActiveRequests();
       };
     }
 
@@ -568,17 +558,11 @@ export function useMultiModelCaptureAssist({
     return () => {
       cancelled = true;
       clearTimeout(timer);
-      abortGemini();
-      requestIdRef.current += 1;
-      geminiRequestIdRef.current += 1;
-      localRunningRef.current = false;
-      geminiRunningRef.current = false;
-      geminiAttemptPendingRef.current = false;
-      isRunningRef.current = false;
+      cancelActiveRequests();
     };
   }, [
-    abortGemini,
     autoRun,
+    cancelActiveRequests,
     loadGeminiConfigSafe,
     resetSessionState,
     resolveAssistAvailability,
@@ -655,317 +639,109 @@ export function useMultiModelCaptureAssist({
     }
   }, []);
 
-  const commitDraftTracking = useCallback((next: MultiModelDraftTracking) => {
-    draftTrackingRef.current = next;
-    setDraftTracking(next);
-  }, []);
+  const getDraftSessionState = useCallback(
+    (): MultiModelDraftSessionState => ({
+      selection: selectionRef.current,
+      draftTracking: draftTrackingRef.current,
+      aiApplied: aiAppliedRef.current,
+      restoreBeforeAi: restoreBeforeAiRef.current,
+      appliedMetadata: appliedMetadataRef.current,
+      selectionChangesCount: selectionChangesCountRef.current,
+      visitedModels: visitedModelsRef.current,
+    }),
+    []
+  );
+
+  const commitDraftTransition = useCallback(
+    (next: MultiModelDraftTransitionResult | null) => {
+      if (!next) {
+        return;
+      }
+
+      for (const change of next.changes) {
+        onCaptureReviewChange(change.field, change.value);
+      }
+
+      aiAppliedRef.current = next.aiApplied;
+      restoreBeforeAiRef.current = next.restoreBeforeAi;
+      selectionRef.current = next.selection;
+      setSelection(next.selection);
+      draftTrackingRef.current = next.draftTracking;
+      setDraftTracking(next.draftTracking);
+      appliedMetadataRef.current = next.appliedMetadata;
+      setAppliedMetadata(next.appliedMetadata);
+
+      if (next.selectionChangesCount !== selectionChangesCountRef.current) {
+        selectionChangesCountRef.current = next.selectionChangesCount;
+        setSelectionChangesCount(next.selectionChangesCount);
+      }
+      if (next.visitedModels !== visitedModelsRef.current) {
+        visitedModelsRef.current = next.visitedModels;
+        setVisitedModels(next.visitedModels);
+      }
+    },
+    [onCaptureReviewChange]
+  );
 
   const adoptModel = useCallback(
     (modelId: ComparisonModelId) => {
-      const currentReview = captureReviewRef.current;
-      const entry = predictionsRef.current[modelId];
-      if (!currentReview || !entry || !hasAdoptableSuggestions(entry)) {
-        return;
-      }
-
-      const previousSelection = selectionRef.current;
-      const isDifferentSelection =
-        previousSelection.kind !== 'adopted' || previousSelection.modelId !== modelId;
-      if (isDifferentSelection) {
-        setSelectionChangesCount(count => count + 1);
-      }
-      setVisitedModels(current => (current.includes(modelId) ? current : [...current, modelId]));
-
-      const nextTracking: MultiModelDraftTracking = { ...draftTrackingRef.current };
-      let nextAppliedMetadata: AppliedMealInputAssistMetadata | null = null;
-
-      // 1. Meal Name (Top-1)
-      const topMealName = entry.suggestions.mealNames[0] ?? null;
-      const isMealNameAiOwned =
-        aiAppliedRef.current.mealName !== null &&
-        currentReview.mealName === aiAppliedRef.current.mealName;
-      const canTouchMealName = !currentReview.mealName.trim() || isMealNameAiOwned;
-
-      let selectedMealNameRank: number | null = null;
-      if (canTouchMealName) {
-        if (topMealName) {
-          if (!isMealNameAiOwned) {
-            restoreBeforeAiRef.current.mealName = currentReview.mealName;
-          }
-          if (currentReview.mealName !== topMealName.value) {
-            onCaptureReviewChange('mealName', topMealName.value);
-          }
-          aiAppliedRef.current.mealName = topMealName.value;
-          nextTracking.mealNameAutoFilledValue = topMealName.value;
-          nextTracking.mealNameSkippedManual = false;
-          nextTracking.selectedMealNameRank = 1;
-          selectedMealNameRank = 1;
-          nextAppliedMetadata = mergeAppliedMetadata(
-            nextAppliedMetadata,
-            'mealName',
-            topMealName.source,
-            topMealName.confidence
-          );
-        } else {
-          if (aiAppliedRef.current.mealName !== null) {
-            onCaptureReviewChange('mealName', restoreBeforeAiRef.current.mealName ?? '');
-          }
-          aiAppliedRef.current.mealName = null;
-          restoreBeforeAiRef.current.mealName = null;
-          nextTracking.selectedMealNameRank = null;
-        }
-      } else {
-        aiAppliedRef.current.mealName = null;
-        restoreBeforeAiRef.current.mealName = null;
-        if (topMealName) {
-          nextTracking.mealNameSkippedManual = true;
-        }
-        nextTracking.selectedMealNameRank = null;
-      }
-
-      // 2. Cuisine Type (Top-1)
-      const topCuisine = entry.suggestions.cuisineTypes[0] ?? null;
-      const isCuisineAiOwned =
-        aiAppliedRef.current.cuisineType !== null &&
-        currentReview.cuisineType === aiAppliedRef.current.cuisineType;
-      const canTouchCuisine = !currentReview.cuisineType || isCuisineAiOwned;
-
-      if (canTouchCuisine) {
-        if (topCuisine) {
-          if (!isCuisineAiOwned) {
-            restoreBeforeAiRef.current.cuisineType = currentReview.cuisineType;
-          }
-          if (currentReview.cuisineType !== topCuisine.value) {
-            onCaptureReviewChange('cuisineType', topCuisine.value);
-          }
-          aiAppliedRef.current.cuisineType = topCuisine.value;
-          nextTracking.cuisineAutoFilledValue = topCuisine.value;
-          nextTracking.cuisineSkippedManual = false;
-          nextAppliedMetadata = mergeAppliedMetadata(
-            nextAppliedMetadata,
-            'cuisineType',
-            topCuisine.source,
-            topCuisine.confidence
-          );
-        } else {
-          if (aiAppliedRef.current.cuisineType !== null) {
-            onCaptureReviewChange('cuisineType', restoreBeforeAiRef.current.cuisineType ?? '');
-          }
-          aiAppliedRef.current.cuisineType = null;
-          restoreBeforeAiRef.current.cuisineType = null;
-        }
-      } else {
-        aiAppliedRef.current.cuisineType = null;
-        restoreBeforeAiRef.current.cuisineType = null;
-        if (topCuisine) {
-          nextTracking.cuisineSkippedManual = true;
-        }
-      }
-
-      // 3. noteDraft (all candidates that return noteDraft)
-      const nextNoteDraft = entry.suggestions.noteDraft ?? null;
-      const isNoteAiOwned =
-        aiAppliedRef.current.noteDraft !== null &&
-        currentReview.notes === aiAppliedRef.current.noteDraft;
-      const canTouchNotes = !currentReview.notes.trim() || isNoteAiOwned;
-
-      if (canTouchNotes) {
-        if (nextNoteDraft) {
-          if (!isNoteAiOwned) {
-            restoreBeforeAiRef.current.noteDraft = currentReview.notes;
-          }
-          if (currentReview.notes !== nextNoteDraft.value) {
-            onCaptureReviewChange('notes', nextNoteDraft.value);
-          }
-          aiAppliedRef.current.noteDraft = nextNoteDraft.value;
-          nextTracking.noteDraftAutoFilledValue = nextNoteDraft.value;
-          nextTracking.noteDraftSkippedManual = false;
-          nextTracking.noteDraftRolledBackOnSwitch = false;
-          nextAppliedMetadata = mergeAppliedMetadata(
-            nextAppliedMetadata,
-            'notes',
-            nextNoteDraft.source,
-            nextNoteDraft.confidence
-          );
-        } else {
-          if (aiAppliedRef.current.noteDraft !== null) {
-            onCaptureReviewChange('notes', restoreBeforeAiRef.current.noteDraft ?? '');
-            nextTracking.noteDraftRolledBackOnSwitch = true;
-          }
-          aiAppliedRef.current.noteDraft = null;
-          restoreBeforeAiRef.current.noteDraft = null;
-          nextTracking.noteDraftSkippedManual = false;
-        }
-      } else {
-        aiAppliedRef.current.noteDraft = null;
-        restoreBeforeAiRef.current.noteDraft = null;
-        if (nextNoteDraft) {
-          nextTracking.noteDraftSkippedManual = true;
-        }
-      }
-
-      const nextSelection: MultiModelSelectionState = {
-        kind: 'adopted',
-        modelId,
-        selectedMealNameRank,
-      };
-      selectionRef.current = nextSelection;
-      setSelection(nextSelection);
-      commitDraftTracking(nextTracking);
-      setAppliedMetadata(nextAppliedMetadata);
+      commitDraftTransition(
+        transitionAdoptModel({
+          modelId,
+          captureReview: captureReviewRef.current,
+          predictions: predictionsRef.current,
+          state: getDraftSessionState(),
+        })
+      );
     },
-    [commitDraftTracking, onCaptureReviewChange]
+    [commitDraftTransition, getDraftSessionState]
   );
 
   const selectNone = useCallback(() => {
-    const currentReview = captureReviewRef.current;
-    const previousSelection = selectionRef.current;
-    if (previousSelection.kind !== 'explicit_none') {
-      setSelectionChangesCount(count => count + 1);
-    }
-
-    const nextTracking: MultiModelDraftTracking = { ...draftTrackingRef.current };
-
-    if (currentReview) {
-      if (
-        aiAppliedRef.current.mealName !== null &&
-        currentReview.mealName === aiAppliedRef.current.mealName
-      ) {
-        onCaptureReviewChange('mealName', restoreBeforeAiRef.current.mealName ?? '');
-      }
-      if (
-        aiAppliedRef.current.cuisineType !== null &&
-        currentReview.cuisineType === aiAppliedRef.current.cuisineType
-      ) {
-        onCaptureReviewChange('cuisineType', restoreBeforeAiRef.current.cuisineType ?? '');
-      }
-      if (
-        aiAppliedRef.current.noteDraft !== null &&
-        currentReview.notes === aiAppliedRef.current.noteDraft
-      ) {
-        onCaptureReviewChange('notes', restoreBeforeAiRef.current.noteDraft ?? '');
-        nextTracking.noteDraftRolledBackOnSwitch = true;
-      }
-    }
-
-    aiAppliedRef.current = { mealName: null, cuisineType: null, noteDraft: null };
-    restoreBeforeAiRef.current = { mealName: null, cuisineType: null, noteDraft: null };
-    nextTracking.selectedMealNameRank = null;
-    nextTracking.noteDraftSkippedManual = false;
-
-    const nextSelection: MultiModelSelectionState = { kind: 'explicit_none' };
-    selectionRef.current = nextSelection;
-    setSelection(nextSelection);
-    commitDraftTracking(nextTracking);
-    setAppliedMetadata(null);
-  }, [commitDraftTracking, onCaptureReviewChange]);
+    commitDraftTransition(
+      transitionSelectNone({
+        captureReview: captureReviewRef.current,
+        state: getDraftSessionState(),
+      })
+    );
+  }, [commitDraftTransition, getDraftSessionState]);
 
   const selectMealNameChip = useCallback(
     (suggestion: MealInputAssistTextSuggestion, rank: number) => {
-      const currentReview = captureReviewRef.current;
-      const currentSelection = selectionRef.current;
-      if (currentSelection.kind !== 'adopted') {
-        return;
-      }
-
-      if (currentReview) {
-        const isMealNameAiOwned =
-          aiAppliedRef.current.mealName !== null &&
-          currentReview.mealName === aiAppliedRef.current.mealName;
-        if (!isMealNameAiOwned) {
-          restoreBeforeAiRef.current.mealName = currentReview.mealName;
-        }
-      } else if (restoreBeforeAiRef.current.mealName === null) {
-        restoreBeforeAiRef.current.mealName = '';
-      }
-
-      onCaptureReviewChange('mealName', suggestion.value);
-      aiAppliedRef.current.mealName = suggestion.value;
-
-      const nextSelection: MultiModelSelectionState = {
-        ...currentSelection,
-        selectedMealNameRank: rank,
-      };
-      selectionRef.current = nextSelection;
-      setSelection(nextSelection);
-
-      commitDraftTracking({
-        ...draftTrackingRef.current,
-        mealNameAutoFilledValue: suggestion.value,
-        mealNameSkippedManual: false,
-        selectedMealNameRank: rank,
-      });
-
-      setAppliedMetadata(current =>
-        mergeAppliedMetadata(current, 'mealName', suggestion.source, suggestion.confidence)
+      commitDraftTransition(
+        transitionSelectMealNameChip({
+          suggestion,
+          rank,
+          captureReview: captureReviewRef.current,
+          state: getDraftSessionState(),
+        })
       );
     },
-    [commitDraftTracking, onCaptureReviewChange]
+    [commitDraftTransition, getDraftSessionState]
   );
 
   const selectCuisineChip = useCallback(
     (suggestion: MealInputAssistCuisineSuggestion) => {
-      const currentReview = captureReviewRef.current;
-      if (selectionRef.current.kind !== 'adopted') {
-        return;
-      }
-
-      if (currentReview) {
-        const isCuisineAiOwned =
-          aiAppliedRef.current.cuisineType !== null &&
-          currentReview.cuisineType === aiAppliedRef.current.cuisineType;
-        if (!isCuisineAiOwned) {
-          restoreBeforeAiRef.current.cuisineType = currentReview.cuisineType;
-        }
-      } else if (restoreBeforeAiRef.current.cuisineType === null) {
-        restoreBeforeAiRef.current.cuisineType = '';
-      }
-
-      onCaptureReviewChange('cuisineType', suggestion.value);
-      aiAppliedRef.current.cuisineType = suggestion.value;
-
-      commitDraftTracking({
-        ...draftTrackingRef.current,
-        cuisineAutoFilledValue: suggestion.value,
-        cuisineSkippedManual: false,
-      });
-
-      setAppliedMetadata(current =>
-        mergeAppliedMetadata(current, 'cuisineType', suggestion.source, suggestion.confidence)
+      commitDraftTransition(
+        transitionSelectCuisineChip({
+          suggestion,
+          captureReview: captureReviewRef.current,
+          state: getDraftSessionState(),
+        })
       );
     },
-    [commitDraftTracking, onCaptureReviewChange]
+    [commitDraftTransition, getDraftSessionState]
   );
 
   const appendSkippedNoteDraft = useCallback(() => {
-    const currentReview = captureReviewRef.current;
-    const currentSelection = selectionRef.current;
-    if (!currentReview || currentSelection.kind !== 'adopted') {
-      return;
-    }
-
-    const noteDraft = predictionsRef.current[currentSelection.modelId]?.suggestions.noteDraft;
-    const draftValue = noteDraft?.value.trim();
-    if (!noteDraft || !draftValue) {
-      return;
-    }
-
-    const currentNotes = currentReview.notes.trim();
-    if (!currentNotes.includes(draftValue)) {
-      const nextNotes = currentNotes ? `${currentNotes}\n\n${draftValue}` : draftValue;
-      onCaptureReviewChange('notes', nextNotes);
-    }
-
-    commitDraftTracking({
-      ...draftTrackingRef.current,
-      noteDraftAutoFilledValue: draftValue,
-      noteDraftManualAppended: true,
-    });
-
-    setAppliedMetadata(current =>
-      mergeAppliedMetadata(current, 'notes', noteDraft.source, noteDraft.confidence)
+    commitDraftTransition(
+      transitionAppendSkippedNoteDraft({
+        captureReview: captureReviewRef.current,
+        predictions: predictionsRef.current,
+        state: getDraftSessionState(),
+      })
     );
-  }, [commitDraftTracking, onCaptureReviewChange]);
+  }, [commitDraftTransition, getDraftSessionState]);
 
   const comparisonSnapshot = useMemo<MultiModelComparisonSnapshot | null>(() => {
     if (!captureReview) {
