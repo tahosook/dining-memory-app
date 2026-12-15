@@ -90,12 +90,13 @@
 
 ---
 
-## 3. プロジェクト共通 / ガバナンス / ビルド / ツール関連スクリプト (参考・13 本)
+## 3. プロジェクト共通 / ガバナンス / ビルド / ツール関連スクリプト (参考・14 本)
 
 | スクリプト名 | 役割 / 責務 | 主要な用途 | 実行コマンド例 |
 |---|---|---|---|
 | `analyze_ai_model_comparison_logs.py` | 設定画面から書き出した AI モデル比較ログ（JSONL）を集計し、`mealId` 単位の上書き統合・由来区分（`capture_only` / `capture_overwritten_by_edit` / `edit_only_no_capture_log`）・ローカル3モデル＋任意 Gemini 候補別の採用率（全件比/実行内比）・最終確定値一致率・遅延 p50/p95・下書き残存/編集率・改善ギャップを Markdown/JSON 出力する。 | PC でのモデル精度比較・語彙ギャップ分析 (`test_analyze_ai_model_comparison_logs.py` 対応) | `python3 scripts/analyze_ai_model_comparison_logs.py dining-memory-ai-comparison-*.jsonl` |
 | `verify-pr-gates.sh` | PR 作成時の機械的ガバナンス（差分ゼロ拒否、テスト削除拒否、Evidence Gate 等）を検証する。 | CI / ローカル PR 事前検査 | `bash ./scripts/verify-pr-gates.sh` |
+| `lib/check-pr-label-actor.cjs` | GitHub issues timeline API をページネーション走査し、`allow-test-deletion` ラベルの直近の `labeled` イベントの `actor` がリポジトリオーナーか検証する（失敗時は fail-closed で `false`）。 | CI `Verify Machine PR Gates` のテスト削除許可判定 (`checkPrLabelActor.test.ts` 対応) | `node ./scripts/lib/check-pr-label-actor.cjs` |
 | `verify-ota-compatibility.sh` | OTA (EAS Update) 配信前に `lib/check-native-changes.cjs` を使ってネイティブファイル変更やパッケージ単位の依存差分を検査し、不適合または判定不能な更新を遮断する。 | CI / OTA 配信事前検査 (`npm run update:check`) | `bash ./scripts/verify-ota-compatibility.sh` |
 | `lib/check-native-changes.cjs` | `package.json` / `package-lock.json` の変更を依存スコープにかかわらずパッケージ単位（Tier 1／ビルドツール判定＋`node_modules` ネイティブ構造検査＋fail-closed）で検証する共通判定モジュール。 | OTA ゲート・CI `native-build` フィルタ（preflight／install 後判定）共用 | `node ./scripts/lib/check-native-changes.cjs --mode ota --base origin/main` |
 | `check-docs.cjs` | Canonical docs 実在確認、内部相対リンク切れ、退役仕様語・ツール中立性違反を機械的検査する。 | CI (`npm run check:docs`) | `node ./scripts/check-docs.cjs` |
