@@ -1320,4 +1320,128 @@ describe('useMultiModelCaptureAssist', () => {
     expect(latestReview.notes).toBe('手書きメモあり\n\n魚料理を中心とした和食の一品です。');
     expect(result.current.noteDraftManualAppended).toBe(true);
   });
+
+  test('retryGemini retries only Gemini after timeout/error without re-running local 3 models or clearing selection', async () => {
+    const localRunner = jest.fn().mockResolvedValue(createReadyRunResult());
+    const retryDeferred = createDeferred<MultiModelPredictionEntry>();
+    const geminiRunner = jest
+      .fn()
+      .mockResolvedValueOnce({
+        ...createEmptyGeminiPredictionEntry('error', 'gemini-4-hydrogen'),
+        latencyMs: 60000,
+        errorCode: 'E_GEMINI_TIMEOUT',
+        errorMessage: '応答がタイムアウトしました。',
+      })
+      .mockImplementationOnce(() => retryDeferred.promise);
+
+    let latestReview = createCaptureReview();
+    const onCaptureReviewChange = jest.fn(
+      (field: CaptureReviewEditableField, value: string | boolean) => {
+        latestReview = { ...latestReview, [field]: value };
+      }
+    );
+
+    const { result, rerender } = renderHook(
+      ({ review }: { review: CaptureReviewState }) =>
+        useMultiModelCaptureAssist({
+          captureReview: review,
+          onCaptureReviewChange,
+          loadGeminiConfig: async () => ({
+            enabled: true,
+            apiKey: 'AIzaSyRetryTestKey',
+            modelId: 'gemini-4-hydrogen',
+          }),
+          runner: localRunner,
+          geminiRunner,
+        }),
+      { initialProps: { review: latestReview } }
+    );
+
+    act(() => {
+      jest.runOnlyPendingTimers();
+    });
+
+    await waitFor(() => {
+      expect(result.current.predictions.cooking_method_9class.status).toBe('success');
+      expect(result.current.predictions.gemini_flash_lite?.status).toBe('error');
+      expect(result.current.isRunning).toBe(false);
+    });
+    expect(localRunner).toHaveBeenCalledTimes(1);
+    expect(geminiRunner).toHaveBeenCalledTimes(1);
+
+    // User adopts a local model first while Gemini failed
+    act(() => {
+      result.current.adoptModel('cooking_method_9class');
+    });
+    rerender({ review: latestReview });
+    expect(result.current.selection).toEqual({
+      kind: 'adopted',
+      modelId: 'cooking_method_9class',
+      selectedMealNameRank: 1,
+    });
+    expect(latestReview.mealName).toBe('魚料理');
+
+    // Retry Gemini only
+    let retryPromise!: Promise<void>;
+    act(() => {
+      retryPromise = result.current.retryGemini();
+    });
+
+    await waitFor(() => {
+      expect(geminiRunner).toHaveBeenCalledTimes(2);
+    });
+    // Local 3 models were NOT re-run and existing adoption stays intact
+    expect(localRunner).toHaveBeenCalledTimes(1);
+    expect(result.current.isRunning).toBe(true);
+    expect(result.current.predictions.gemini_flash_lite?.status).toBe('running');
+    expect(result.current.predictions.cooking_method_9class.status).toBe('success');
+    expect(result.current.selection).toEqual({
+      kind: 'adopted',
+      modelId: 'cooking_method_9class',
+      selectedMealNameRank: 1,
+    });
+
+    // Double-calling retryGemini while in flight is ignored (no auto/duplicate retry)
+    await act(async () => {
+      await result.current.retryGemini();
+    });
+    expect(geminiRunner).toHaveBeenCalledTimes(2);
+
+    // Resolve retry with success
+    await act(async () => {
+      retryDeferred.resolve({
+        ...createEmptyGeminiPredictionEntry('success', 'gemini-4-hydrogen'),
+        latencyMs: 4200,
+        suggestions: {
+          source: 'gemini-flash-lite',
+          mealNames: [
+            {
+              value: '焼きサバ定食',
+              label: '焼きサバ定食',
+              confidence: 0.93,
+              source: 'gemini-flash-lite',
+            },
+          ],
+          cuisineTypes: [
+            { value: '和食', label: '和食', confidence: 0.93, source: 'gemini-flash-lite' },
+          ],
+          noteDraft: {
+            value: '焼きサバと小鉢の和定食です。',
+            label: '焼きサバと小鉢の和定食です。',
+            confidence: 0.93,
+            source: 'gemini-flash-lite',
+          },
+        },
+      });
+      await retryPromise;
+    });
+
+    expect(result.current.isRunning).toBe(false);
+    expect(result.current.predictions.gemini_flash_lite?.status).toBe('success');
+    expect(result.current.predictions.gemini_flash_lite?.suggestions.mealNames[0]?.value).toBe(
+      '焼きサバ定食'
+    );
+    expect(localRunner).toHaveBeenCalledTimes(1);
+    expect(geminiRunner).toHaveBeenCalledTimes(2);
+  });
 });
