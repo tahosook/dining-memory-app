@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render } from '@testing-library/react-native';
+import { act, fireEvent, render } from '@testing-library/react-native';
 import type { CameraView as CameraViewType } from 'expo-camera';
 import { PermissionStatus } from 'expo-modules-core';
 import {
@@ -172,6 +172,11 @@ describe('buildMultiModelAssistUiProps', () => {
       onSelectCuisineChip: hookResult.onSelectCuisineChip,
       onAppendSkippedNoteDraft: hookResult.onAppendSkippedNoteDraft,
     });
+
+    const onRetryGemini = jest.fn().mockResolvedValue(undefined);
+    expect(buildMultiModelAssistUiProps({ ...hookResult, onRetryGemini }).onRetryGemini).toBe(
+      onRetryGemini
+    );
   });
 });
 
@@ -695,5 +700,75 @@ describe('CameraView boundaries', () => {
       cookingDraftView.getByTestId('multi-model-summary-cooking_method_9class').props.children
     ).not.toContain('[メモあり]');
     expect(cookingDraftView.getByTestId('multi-model-notedraft-append-button')).toBeTruthy();
+  });
+
+  test('displays elapsed seconds while Gemini is running and exposes Gemini-only retry button on error', () => {
+    jest.useFakeTimers();
+    try {
+      const onRetryGemini = jest.fn().mockResolvedValue(undefined);
+      const runningPredictions = {
+        ...createEmptyMultiModelPredictions('success'),
+        gemini_flash_lite: createEmptyGeminiPredictionEntry('running', 'gemini-4-hydrogen'),
+      };
+
+      const view = render(
+        <MultiModelAssistSection
+          {...createMultiModelAssistUiProps({
+            geminiEnabled: true,
+            geminiModelId: 'gemini-4-hydrogen',
+            isRunning: true,
+            predictions: runningPredictions,
+            onRetryGemini,
+          })}
+        />
+      );
+
+      expect(view.getByTestId('multi-model-summary-gemini_flash_lite').props.children).toBe(
+        '解析中... (0秒)'
+      );
+      expect(view.queryByTestId('multi-model-gemini-retry-button')).toBeNull();
+
+      act(() => {
+        jest.advanceTimersByTime(5000);
+      });
+
+      expect(view.getByTestId('multi-model-summary-gemini_flash_lite').props.children).toBe(
+        '解析中... (5秒)'
+      );
+
+      const errorPredictions = {
+        ...createEmptyMultiModelPredictions('success'),
+        cooking_method_9class: {
+          ...createEmptyMultiModelPredictions('error').cooking_method_9class,
+          errorCode: 'E_RUN_FAILED',
+          errorMessage: 'local failed',
+        },
+        gemini_flash_lite: {
+          ...createEmptyGeminiPredictionEntry('error', 'gemini-4-hydrogen'),
+          errorCode: 'E_GEMINI_TIMEOUT',
+          errorMessage: '応答がタイムアウトしました。',
+        },
+      };
+
+      view.rerender(
+        <MultiModelAssistSection
+          {...createMultiModelAssistUiProps({
+            geminiEnabled: true,
+            geminiModelId: 'gemini-4-hydrogen',
+            isRunning: false,
+            predictions: errorPredictions,
+            onRetryGemini,
+          })}
+        />
+      );
+
+      expect(view.getByTestId('multi-model-summary-gemini_flash_lite').props.children).toBe(
+        'タイムアウトのためスキップ'
+      );
+      fireEvent.press(view.getByTestId('multi-model-gemini-retry-button'));
+      expect(onRetryGemini).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

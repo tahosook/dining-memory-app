@@ -140,7 +140,7 @@ describe('geminiFlashLiteProvider', () => {
       expect(body.contents[0]?.parts[1]?.inlineData?.data).toBe('base64-jpeg-payload');
       expect(body.generationConfig.temperature).toBeUndefined();
       expect(body.generationConfig.maxOutputTokens).toBe(GEMINI_MAX_OUTPUT_TOKENS);
-      expect(GEMINI_MAX_OUTPUT_TOKENS).toBeGreaterThanOrEqual(1024);
+      expect(GEMINI_MAX_OUTPUT_TOKENS).toBe(2048);
       expect(body.generationConfig.thinkingConfig).toEqual({ thinkingLevel: 'low' });
       expect(body.generationConfig.responseMimeType).toBe('application/json');
       expect(body.generationConfig.responseSchema).toBeUndefined();
