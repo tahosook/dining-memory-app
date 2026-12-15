@@ -107,6 +107,38 @@ export interface MultiModelComparisonSnapshot {
   draftTracking: MultiModelDraftTracking;
 }
 
+export type MealInputAssistField = 'mealName' | 'cuisineType' | 'notes';
+
+export interface AppliedMealInputAssistMetadata {
+  aiSource: string;
+  aiConfidence?: number;
+  appliedFields: MealInputAssistField[];
+}
+
+export function mergeAppliedMetadata(
+  current: AppliedMealInputAssistMetadata | null,
+  field: MealInputAssistField,
+  source: string,
+  confidence?: number
+): AppliedMealInputAssistMetadata {
+  const appliedFields = current?.appliedFields.includes(field)
+    ? current.appliedFields
+    : [...(current?.appliedFields ?? []), field];
+
+  const nextConfidence =
+    typeof confidence === 'number'
+      ? typeof current?.aiConfidence === 'number'
+        ? Math.max(current.aiConfidence, confidence)
+        : confidence
+      : current?.aiConfidence;
+
+  return {
+    aiSource: source,
+    aiConfidence: nextConfidence,
+    appliedFields,
+  };
+}
+
 /**
  * Returns true when a comparison prediction succeeded and holds at least one adoptable suggestion.
  */

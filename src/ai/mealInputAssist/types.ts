@@ -1,6 +1,8 @@
 import type { CuisineTypeOption } from '../../constants/MealOptions';
 import type {
+  AppliedMealInputAssistMetadata,
   MealInputAssistCuisineSuggestion,
+  MealInputAssistField,
   MealInputAssistSuggestions,
   MealInputAssistTextSuggestion,
 } from '../../domain/ai/multiModelAssistTypes';
@@ -11,8 +13,6 @@ import type {
 } from '../../domain/ai/mediapipeModelIds';
 
 export type MealInputAssistPrewarmStatus = 'idle' | 'running' | 'success' | 'error';
-
-export type MealInputAssistField = 'mealName' | 'cuisineType' | 'notes';
 
 export interface MealInputAssistRequest {
   photoUri: string;
@@ -36,16 +36,12 @@ export interface MealInputAssistProviderResult {
 }
 
 export type {
+  AppliedMealInputAssistMetadata,
   MealInputAssistCuisineSuggestion,
+  MealInputAssistField,
   MealInputAssistSuggestions,
   MealInputAssistTextSuggestion,
 };
-
-export interface AppliedMealInputAssistMetadata {
-  aiSource: string;
-  aiConfidence?: number;
-  appliedFields: MealInputAssistField[];
-}
 
 export interface MealInputAssistProvider {
   suggest: (request: MealInputAssistRequest) => Promise<MealInputAssistProviderResult>;
