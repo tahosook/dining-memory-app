@@ -9,6 +9,11 @@ on:
     branches:
       - main
 
+# Cancel superseded CI runs on the same PR while keeping main pushes non-cancellable.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
@@ -35,28 +40,71 @@ jobs:
           ALLOW_JULES_CHANGE: ${{ (contains(github.event.pull_request.labels.*.name, 'governance') && github.event.pull_request.user.login == github.repository_owner) && 'true' || 'false' }}
         run: bash ./scripts/verify-pr-gates.sh "origin/${{ github.base_ref }}...HEAD"
 
+      - name: Classify PR scope (fail-closed)
+        id: scope
+        run: |
+          # Note: Do NOT skip code checks solely on pull_request edited/labeled events,
+          # because GitHub Ruleset checks bind to the latest commit and skipping on edited
+          # would let a PR body edit turn a failing code check green.
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            echo "run_expo_doctor=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          DIFF_TARGET="origin/${{ github.base_ref }}...HEAD"
+          CHANGED_FILES=$(git diff --name-only "$DIFF_TARGET" || true)
+          if [ -z "$CHANGED_FILES" ]; then
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            echo "run_expo_doctor=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          DOCS_ONLY="true"
+          RUN_EXPO_DOCTOR="false"
+          while IFS= read -r file; do
+            [ -z "$file" ] && continue
+            if ! echo "$file" | grep -Eq '^(docs/.*\.md|(README|AGENTS|TASKS|PLANS)\.md|scripts/README\.md|\.github/pull_request_template\.md|\.rgignore)$'; then
+              DOCS_ONLY="false"
+            fi
+            if echo "$file" | grep -Eq '^(package\.json|package-lock\.json|app\.json|eas\.json|\.github/workflows/ci\.yml)$|^(app\.config\.|babel\.config\.|metro\.config\.|android/)'; then
+              RUN_EXPO_DOCTOR="true"
+            fi
+          done <<< "$CHANGED_FILES"
+
+          echo "docs_only=$DOCS_ONLY" >> "$GITHUB_OUTPUT"
+          echo "run_expo_doctor=$RUN_EXPO_DOCTOR" >> "$GITHUB_OUTPUT"
+          echo "Classified PR scope: docs_only=$DOCS_ONLY, run_expo_doctor=$RUN_EXPO_DOCTOR"
+
       - name: Install dependencies
+        if: steps.scope.outputs.docs_only != 'true'
         run: npm ci
 
       - name: Check React version compatibility
+        if: steps.scope.outputs.docs_only != 'true'
         run: npm run check:react-versions
 
       - name: Check dependencies
+        if: steps.scope.outputs.docs_only != 'true'
         run: npm run check:deps
 
       - name: Check documentation integrity
         run: npm run check:docs
 
       - name: Type check
+        if: steps.scope.outputs.docs_only != 'true'
         run: npm run type-check
 
       - name: Lint
+        if: steps.scope.outputs.docs_only != 'true'
         run: npm run lint
 
       - name: Format check
+        if: steps.scope.outputs.docs_only != 'true'
         run: npm run format:check
 
       - name: Run Expo Doctor
+        if: steps.scope.outputs.docs_only != 'true' && steps.scope.outputs.run_expo_doctor == 'true'
         run: npm run check:expo-doctor
 
   test:
@@ -65,26 +113,70 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Classify PR scope (fail-closed)
+        id: scope
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            echo "run_python=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          DIFF_TARGET="origin/${{ github.base_ref }}...HEAD"
+          CHANGED_FILES=$(git diff --name-only "$DIFF_TARGET" || true)
+          if [ -z "$CHANGED_FILES" ]; then
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            echo "run_python=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          DOCS_ONLY="true"
+          RUN_PYTHON="false"
+          while IFS= read -r file; do
+            [ -z "$file" ] && continue
+            if ! echo "$file" | grep -Eq '^(docs/.*\.md|(README|AGENTS|TASKS|PLANS)\.md|scripts/README\.md|\.github/pull_request_template\.md|\.rgignore)$'; then
+              DOCS_ONLY="false"
+            fi
+            if echo "$file" | grep -Eq '^(scripts/|config/|prompts/)|^(requirements.*\.txt|package\.json|\.github/workflows/ci\.yml)$'; then
+              RUN_PYTHON="true"
+            fi
+          done <<< "$CHANGED_FILES"
+
+          echo "docs_only=$DOCS_ONLY" >> "$GITHUB_OUTPUT"
+          echo "run_python=$RUN_PYTHON" >> "$GITHUB_OUTPUT"
+          echo "Classified test scope: docs_only=$DOCS_ONLY, run_python=$RUN_PYTHON"
 
       - name: Setup Node.js
+        if: steps.scope.outputs.docs_only != 'true'
         uses: actions/setup-node@v7
         with:
           node-version: 26.x
           cache: npm
 
       - name: Install dependencies
+        if: steps.scope.outputs.docs_only != 'true'
         run: npm ci
 
       - name: Test
+        if: steps.scope.outputs.docs_only != 'true'
         run: npm run test:coverage
 
       - name: Setup Python
+        if: steps.scope.outputs.docs_only != 'true' && steps.scope.outputs.run_python == 'true'
         uses: actions/setup-python@v7
         with:
           python-version: '3.11'
 
       - name: Run Python unit tests
+        if: steps.scope.outputs.docs_only != 'true' && steps.scope.outputs.run_python == 'true'
         run: npm run test:python:fast
+
+      - name: Docs-only PR notice
+        if: steps.scope.outputs.docs_only == 'true'
+        run: echo "Docs-only PR detected. Skipping JS/Python test suites."
 
   native-build:
     runs-on: ubuntu-latest

@@ -16,6 +16,7 @@ set -euo pipefail
 TARGET_REF=""
 PR_BODY_INPUT="${PR_BODY:-}"
 PR_BODY_FILE="${PR_BODY_FILE:-}"
+WORKING_TREE=false
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -27,6 +28,10 @@ while [[ $# -gt 0 ]]; do
       PR_BODY_FILE="$2"
       shift 2
       ;;
+    --working-tree)
+      WORKING_TREE=true
+      shift
+      ;;
     *)
       if [ -z "$TARGET_REF" ]; then
         TARGET_REF="$1"
@@ -36,7 +41,18 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-if [ -z "$TARGET_REF" ]; then
+if [ "$WORKING_TREE" = "true" ]; then
+  if [ -z "$TARGET_REF" ]; then
+    if git rev-parse --verify origin/main >/dev/null 2>&1; then
+      BASE_REF="origin/main"
+    elif git rev-parse --verify main >/dev/null 2>&1; then
+      BASE_REF="main"
+    else
+      BASE_REF="HEAD"
+    fi
+    TARGET_REF="$(git merge-base "$BASE_REF" HEAD 2>/dev/null || echo "$BASE_REF")"
+  fi
+elif [ -z "$TARGET_REF" ]; then
   if git rev-parse --verify origin/main >/dev/null 2>&1; then
     TARGET_REF="origin/main...HEAD"
   elif git rev-parse --verify main >/dev/null 2>&1; then
@@ -46,7 +62,7 @@ if [ -z "$TARGET_REF" ]; then
   fi
 fi
 
-echo "🔍 Verifying PR machine gates for target: $TARGET_REF"
+echo "🔍 Verifying PR machine gates for target: $TARGET_REF$([ "$WORKING_TREE" = "true" ] && echo ' (working tree)' || true)"
 
 # 1. Zero diff check
 # In git diff, --quiet exits with 0 if no diff, 1 if diff exists.
@@ -54,15 +70,18 @@ if git diff --quiet "$TARGET_REF" 2>/dev/null; then
   echo "❌ [GATE FAIL] Zero diff detected in $TARGET_REF."
   echo "   Core Principle: 'No actionable finding, stop'."
   echo "   Do not manufacture changes or submit empty PRs when no safe action is required."
+  if [ "$WORKING_TREE" != "true" ]; then
+    echo "   Hint: If you have uncommitted local edits, commit them first or pass --working-tree."
+  fi
   exit 1
 fi
 echo "  ✓ Non-zero diff verified."
 
 # 2. Escape hatch check (eslint-disable)
-# Restrict to code files (*.ts, *.tsx, *.js, *.jsx) to allow documentation references.
+# Restrict to code files (*.ts, *.tsx, *.js, *.jsx, *.cjs, *.mjs) to allow documentation references.
 # Note: Type safety ('any', '@ts-ignore', '@ts-nocheck') is enforced via ESLint in static-analysis.
 # 'eslint-disable' comments are blocked here to prevent suppressing ESLint itself.
-CODE_ADDED_LINES=$(git diff -U0 "$TARGET_REF" -- '*.ts' '*.tsx' '*.js' '*.jsx' 2>/dev/null \
+CODE_ADDED_LINES=$(git diff -U0 "$TARGET_REF" -- '*.ts' '*.tsx' '*.js' '*.jsx' '*.cjs' '*.mjs' 2>/dev/null \
   | grep '^\+[^+]' || true)
 
 ESCAPE_HATCH_MATCHES=$(echo "$CODE_ADDED_LINES" \

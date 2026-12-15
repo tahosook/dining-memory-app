@@ -58,7 +58,8 @@ AI エージェントがこの repo で自律的に活動しつつ品質とガ�
      - 動作確認前の段階で、全件テスト（`npm test` / `test:python:fast`）や `TASKS.md` / `docs/issues/` の台帳更新、PR Gate を毎回回してユーザーを待たせない。
   2. **コミット・PR作成時 (Commit / PR Gate)**:
      - ユーザーが動作を確認し、コミットや PR 作成へ進む段階（または最初から PR 作成まで明示指示された場合）で、**本リポジトリの標準検証コマンド `npm run verify`（フルゲート: 詳細は [development-workflow.md](docs/engineering/development-workflow.md#review-gate) を参照）** を実行して全件通過を確認する。ネイティブ依存や Expo SDK 変更時は加えて `npm run build:android:debug` を実行する。
-     - ドキュメント単独変更（docs-only）の場合も、リンク・構文整合は `npm run check:docs` で確認し、PR 作成前には同基準（CI 上の全ゲート整合）を確認する。
+     - ドキュメント単独変更（docs-only）の場合も、リンク・構文整合は `npm run verify:docs`（`npm run check:docs`）で確認し、PR 作成前には同基準（CI 上の全ゲート整合）を確認する。
+     - 未コミット状態で PR ゲートだけ事前確認したい場合は `npm run verify:pr-gates -- --working-tree` を使い、`npm run verify` 本体はコミット後に実行する。
      - 対応する `TASKS.md` や canonical doc の更新、および PR 本文の必須 4 セクション＋設計条件チェックリストを同じ PR で整備する（[docs/engineering/development-workflow.md](docs/engineering/development-workflow.md) 参照）。
 - product / UX / data / engineering convention が変わる場合は、対応する canonical doc も同じタスクで更新する。
 - タスク完了時は、対応する `TASKS.md` や `docs/issues/` のステータス・受入基準を同じ PR/コミットで更新する（[docs/engineering/development-workflow.md](docs/engineering/development-workflow.md) 参照）。

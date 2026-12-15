@@ -284,6 +284,7 @@ describe('verify-pr-gates.sh Machine Gates and Evidence Gate', () => {
       const res = runGate(['HEAD...HEAD', '--pr-body', fullValidBody]);
       expect(res.status).toBe(1);
       expect(res.stdout).toContain('Zero diff detected');
+      expect(res.stdout).toContain('--working-tree');
     });
 
     it('any および @ts-ignore の混入は ESLint (static-analysis) でブロックされる', () => {
@@ -293,7 +294,8 @@ describe('verify-pr-gates.sh Machine Gates and Evidence Gate', () => {
         'export const badAny: any = 1;\n// @ts-ignore\nexport const badIgnore = 2;\n'
       );
       try {
-        const res = spawnSync('npx', ['eslint', tempSrc], {
+        const eslintBin = path.resolve(__dirname, '../node_modules/eslint/bin/eslint.js');
+        const res = spawnSync(process.execPath, [eslintBin, tempSrc], {
           cwd: path.resolve(__dirname, '..'),
           encoding: 'utf-8',
         });
@@ -323,6 +325,40 @@ describe('verify-pr-gates.sh Machine Gates and Evidence Gate', () => {
 
         execGit('git reset --hard HEAD~1');
       }
+    });
+
+    it('エスケープハッチ検知: .cjs ファイルの eslint-disable コメントもブロックする', () => {
+      const cjsEscape = '// ' + 'eslint-disable-next-line\nmodule.exports = {};\n';
+      fs.writeFileSync(path.join(testRepoDir, 'script.cjs'), cjsEscape);
+      execGit('git add script.cjs');
+      execGit('git commit -m "add cjs escape hatch"');
+
+      const res = runGate(['HEAD~1...HEAD', '--pr-body', fullValidBody]);
+      expect(res.status).toBe(1);
+      expect(res.stdout).toContain('Escape hatch comment detected');
+    });
+
+    it('--working-tree: 未コミットのローカル変更（正常変更・違反の両方）を検査できる', () => {
+      // Uncommitted clean change relative to HEAD (main)
+      fs.writeFileSync(
+        path.join(testRepoDir, 'src_file.ts'),
+        'export const initial = 1;\nexport const uncommitted = 2;\n'
+      );
+      const okRes = runGate(['--working-tree', '--pr-body', fullValidBody]);
+      expect(okRes.status).toBe(0);
+      expect(okRes.stdout).toContain('(working tree)');
+
+      // Uncommitted eslint-disable in tracked .cjs file
+      fs.writeFileSync(path.join(testRepoDir, 'script.cjs'), 'module.exports = {};\n');
+      execGit('git add script.cjs');
+      execGit('git commit -m "add clean cjs"');
+      fs.writeFileSync(
+        path.join(testRepoDir, 'script.cjs'),
+        '// ' + 'eslint-disable-next-line\nmodule.exports = {};\n'
+      );
+      const failRes = runGate(['--working-tree', 'HEAD', '--pr-body', fullValidBody]);
+      expect(failRes.status).toBe(1);
+      expect(failRes.stdout).toContain('Escape hatch comment detected');
     });
 
     it('テスト保護: tests/ および scripts/tests/ 配下のテストファイル削除をブロックする', () => {

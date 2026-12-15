@@ -188,6 +188,8 @@ PR を起票する際は、CI の Evidence Gate（`verify:pr-gates`）で検査�
 ```
 
 ## Verification Rules
+- **ドキュメント単独変更（docs-only）の運用**: リンク・構文・整合確認には `npm run verify:docs`（`npm run check:docs`）を使用し、PR 作成前には `npm run verify:pr-gates`（または全ゲート `npm run verify`）を確認する。
+- **コミット前の未コミット差分に対する PR ゲート事前確認**: `npm run verify` 内の `verify:pr-gates` は既定で `origin/main...HEAD` を比較するため、ローカル変更が未コミットだと Zero diff で失敗する。未コミット作業ツリーのまま事前確認したい場合は `npm run verify:pr-gates -- --working-tree` を使用し、最終確認の `npm run verify` はコミット後に実行する。
 - **2段階検証運用 (Two-Phase Verification)**:
   1. **対話的な実装・動作確認時 (Quick Loop — Default)**:
      - ユーザーからの機能変更・UI修正指示に対しては、コード変更後に直結する単一テスト（`npx jest <target.test.ts>`）および型検査（`npm run type-check` または補助検証 `npm run verify:quick`）を確認し、即座に完了報告する。
@@ -200,7 +202,7 @@ PR を起票する際は、CI の Evidence Gate（`verify:pr-gates`）で検査�
 - Run the most relevant checks for the change.
 - For behavior changes, verify the affected path with tests.
 - For type or interface changes, run type checking or the narrowest equivalent validation.
-- For docs-only changes, verify links, filenames, and spec drift with `npm run check:docs` (and `npm run verify:pr-gates` / `npm run verify` before PR creation so CI status checks remain green).
+- For docs-only changes, verify links, filenames, and spec drift with `npm run verify:docs` (`npm run check:docs`), plus `npm run verify:pr-gates` / `npm run verify` before PR creation so CI status checks remain green.
 
 ## Review Gate
 - **PR 作成時の標準検証コマンド (Standard PR Gate)**: **`npm run verify`**
@@ -216,8 +218,8 @@ PR を起票する際は、CI の Evidence Gate（`verify:pr-gates`）で検査�
     9. `npm test`（Jest フルテストスイート）
     10. `npm run test:python:fast`（Python 単体テスト）
 - Test-only PR gate: PRs that add or update tests must pass the full test suite (`npm test`) across the entire repository. Running only the single targeted test file (e.g. `npx jest tests/myTest.test.ts`) is strictly insufficient to prevent Jest global mock collisions and cross-suite regressions.
-- Machine gate for PRs: `npm run verify:pr-gates` (`bash scripts/verify-pr-gates.sh`). Automatically enforced in CI for pull requests (zero diff check, test protection, and PR body Evidence Gate).
-- The same standard gate should stay mirrored in GitHub Actions CI for `main` pushes and pull requests.
+- Machine gate for PRs: `npm run verify:pr-gates` (`bash scripts/verify-pr-gates.sh`). Automatically enforced in CI for pull requests (zero diff check, `eslint-disable` escape-hatch check across `*.ts`/`*.tsx`/`*.js`/`*.jsx`/`*.cjs`/`*.mjs`, test protection, `.jules/` protection, and PR body Evidence Gate). Supports `--working-tree` for pre-commit local validation.
+- The same standard gate runs in GitHub Actions CI for `main` pushes and pull requests (`pull_request` では変更ファイルに基づき fail-closed で docs-only 時の不要ジョブスキップ、および未変更時の `check:expo-doctor` / `test:python:fast` スキップを行う。`main` push 時は全項目を実行し、コード変更 PR の `edited`/`labeled` でもコード検査は省略しない)。
 - Add `npm run check:deps` and `npm run check:react-versions` when dependencies are added, removed, or reorganized. Follow [docs/engineering/dependency-policy.md](dependency-policy.md).
 - If native dependencies (Tier 1) or Expo SDK change, run `npm run build:android:debug` locally (Jest tests pass via mocks and do not guarantee native compatibility). In CI, the `native-build` job automatically runs `build:android:debug` when native-sensitive files change.
 - If `package.json`, `package-lock.json`, or `.github/workflows/ci.yml` changes, run `npm ci` before finishing the task.

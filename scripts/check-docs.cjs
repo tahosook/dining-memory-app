@@ -173,8 +173,8 @@ function findMarkdownFiles(dirPath, fileList = []) {
 function getActiveMarkdownFiles() {
   const files = [];
 
-  // Root canonical / guidance markdown files
-  for (const rootFile of ['AGENTS.md', 'README.md', 'TASKS.md', 'PLANS.md']) {
+  // Root canonical / guidance markdown files and script catalog
+  for (const rootFile of ['AGENTS.md', 'README.md', 'TASKS.md', 'PLANS.md', 'scripts/README.md']) {
     const fullPath = path.join(ROOT_DIR, rootFile);
     if (fs.existsSync(fullPath)) {
       files.push(fullPath);
