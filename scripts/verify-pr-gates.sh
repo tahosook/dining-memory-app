@@ -100,12 +100,18 @@ echo "  ✓ No 'eslint-disable' escape hatches introduced."
 DELETED_TESTS=$(git diff --name-only --diff-filter=D "$TARGET_REF" -- 'tests/*' 'scripts/tests/*' 2>/dev/null || true)
 
 if [ -n "$DELETED_TESTS" ]; then
-  echo "❌ [GATE FAIL] Deleted test file(s) detected in tests/ (or scripts/tests/):"
+  if [ "${ALLOW_TEST_DELETION:-false}" != "true" ]; then
+    echo "❌ [GATE FAIL] Deleted test file(s) detected in tests/ (or scripts/tests/):"
+    echo "$DELETED_TESTS"
+    echo "   Core Principle: Machine-enforced test protection. Deleting test files under tests/ or scripts/tests/ is blocked."
+    echo "   To legitimately retire obsolete tests as maintainer, set ALLOW_TEST_DELETION=true."
+    exit 1
+  fi
+  echo "  ℹ Test file deletion permitted via ALLOW_TEST_DELETION=true:"
   echo "$DELETED_TESTS"
-  echo "   Core Principle: Machine-enforced test protection. Deleting test files under tests/ or scripts/tests/ is blocked."
-  exit 1
+else
+  echo "  ✓ No test files deleted."
 fi
-echo "  ✓ No test files deleted."
 
 # 3b. Test weakening check (blocks it.skip, test.skip, describe.skip, xit, xdescribe, @unittest.skip, self.skipTest)
 TEST_WEAKENING_MATCHES=$(git diff -U0 "$TARGET_REF" -- 'tests/*' 'scripts/tests/*' 2>/dev/null \

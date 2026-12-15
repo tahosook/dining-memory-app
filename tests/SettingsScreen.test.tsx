@@ -29,28 +29,20 @@ import { AppSettingsService } from '../src/database/services/AppSettingsService'
 import { BackupService } from '../src/database/services/BackupService';
 import { aiComparisonLogRepository } from '../src/database/services/aiComparisonLogRepository';
 import { geminiAssistConfigStore } from '../src/database/services/geminiAssistConfigStore';
-import { getLocalAiRuntimeStatusSnapshot } from '../src/ai/runtime';
 import {
   cleanupOrphanedDualMediaPipeModel,
   cleanupRetiredMediaPipeModels,
-  deleteAllDownloadedLocalAiModels,
-  deleteMealInputAssistModel,
   deleteMediaPipeModel,
-  getMealInputAssistModelStatus,
   getMediaPipeModelStatus,
   getMediaPipeModelStatusForModel,
-  installMealInputAssistModel,
   installMediaPipeModel,
-  redownloadMealInputAssistModel,
   redownloadMediaPipeModel,
 } from '../src/ai/mealInputAssist/modelInstaller';
 import {
-  MEDIAPIPE_CLASSIFIER_MODELS,
   MEDIAPIPE_MODEL_DISPLAY_NAME,
   resolveMediaPipeModelPath,
 } from '../src/ai/mealInputAssist/modelConfig';
 import { getMediaPipeStaticImageAvailability } from '../src/ai/mealInputAssist/mediapipeStaticImageProvider';
-import { getMealInputAssistEnvironmentRevision } from '../src/ai/mealInputAssist/environment';
 import {
   checkAndApplyOtaUpdate,
   isUpdatesEnabled,
@@ -71,8 +63,6 @@ jest.mock('../src/database/services/AppSettingsService', () => ({
   AppSettingsService: {
     getAiInputAssistEnabled: jest.fn(),
     setAiInputAssistEnabled: jest.fn(),
-    getMediaPipeClassifierModelId: jest.fn(),
-    setMediaPipeClassifierModelId: jest.fn(),
     migrateLegacyMediaPipeModelSettings: jest.fn(),
   },
 }));
@@ -104,10 +94,6 @@ jest.mock('../src/database/services/geminiAssistConfigStore', () => ({
   },
 }));
 
-jest.mock('../src/ai/runtime', () => ({
-  getLocalAiRuntimeStatusSnapshot: jest.fn(),
-}));
-
 jest.mock('../src/ai/mealInputAssist/mediapipeStaticImageProvider', () => ({
   getMediaPipeStaticImageAvailability: jest.fn(),
 }));
@@ -115,11 +101,6 @@ jest.mock('../src/ai/mealInputAssist/mediapipeStaticImageProvider', () => ({
 jest.mock('../src/ai/mealInputAssist/modelInstaller', () => ({
   cleanupOrphanedDualMediaPipeModel: jest.fn(),
   cleanupRetiredMediaPipeModels: jest.fn(),
-  deleteAllDownloadedLocalAiModels: jest.fn(),
-  getMealInputAssistModelStatus: jest.fn(),
-  installMealInputAssistModel: jest.fn(),
-  redownloadMealInputAssistModel: jest.fn(),
-  deleteMealInputAssistModel: jest.fn(),
   getMediaPipeModelStatus: jest.fn(),
   getMediaPipeModelStatusForModel: jest.fn(),
   installMediaPipeModel: jest.fn(),
@@ -158,24 +139,6 @@ async function triggerLatestFocus() {
   });
 }
 
-function createModelStatus(kind: 'not_installed' | 'ready' | 'error') {
-  return {
-    kind,
-    version: kind === 'not_installed' ? null : 'qwen2.5-vl-3b-instruct-q4km-2026-04-20',
-    downloadedAt: kind === 'ready' ? 1713590400000 : null,
-    errorMessage:
-      kind === 'error' ? 'meal input assist model のダウンロードに失敗しました。' : null,
-    expectedPaths: [
-      'file:///documents/ai-models/meal-input-assist.gguf',
-      'file:///documents/ai-models/meal-input-assist.mmproj',
-    ],
-    files: {
-      modelExists: kind === 'ready',
-      projectorExists: kind === 'ready',
-    },
-  };
-}
-
 function createMediaPipeModelStatus(kind: 'not_installed' | 'ready' | 'error') {
   return {
     kind,
@@ -188,51 +151,6 @@ function createMediaPipeModelStatus(kind: 'not_installed' | 'ready' | 'error') {
   };
 }
 
-function createRuntimeStatus(kind: 'ready' | 'unavailable') {
-  return {
-    mealInputAssist:
-      kind === 'ready'
-        ? {
-            capability: 'meal-input-assist' as const,
-            kind: 'ready' as const,
-            mode: 'local-runtime-prototype' as const,
-            reason: '端末内 AI 入力補助 runtime を利用できます。',
-            expectedPaths: [
-              'file:///documents/ai-models/meal-input-assist.gguf',
-              'file:///documents/ai-models/meal-input-assist.mmproj',
-            ],
-          }
-        : {
-            capability: 'meal-input-assist' as const,
-            kind: 'unavailable' as const,
-            mode: 'local-runtime-prototype' as const,
-            code: 'model_unavailable' as const,
-            reason:
-              'meal input assist projector が見つかりません: file:///documents/ai-models/meal-input-assist.mmproj',
-            expectedPaths: [
-              'file:///documents/ai-models/meal-input-assist.gguf',
-              'file:///documents/ai-models/meal-input-assist.mmproj',
-            ],
-          },
-  };
-}
-
-function createDownloadProgress() {
-  return {
-    phase: 'downloading' as const,
-    completedFiles: 0,
-    totalFiles: 2,
-    overallProgress: 0.25,
-    currentFileKey: 'model' as const,
-    currentFileLabel: 'Model',
-    currentFileFileName: 'meal-input-assist.gguf',
-    currentFileSourceFileName: 'Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf',
-    currentFileBytesWritten: 256,
-    currentFileBytesExpected: 1024,
-    currentFileProgress: 0.25,
-  };
-}
-
 describe('SettingsScreen', () => {
   beforeEach(() => {
     focusCallbacks.length = 0;
@@ -241,27 +159,13 @@ describe('SettingsScreen', () => {
     jest.spyOn(Alert, 'alert').mockImplementation(jest.fn());
     (AppSettingsService.getAiInputAssistEnabled as jest.Mock).mockResolvedValue(false);
     (AppSettingsService.setAiInputAssistEnabled as jest.Mock).mockResolvedValue(undefined);
-    (AppSettingsService.getMediaPipeClassifierModelId as jest.Mock).mockResolvedValue(
-      'cooking_method_9class'
-    );
-    (AppSettingsService.setMediaPipeClassifierModelId as jest.Mock).mockResolvedValue(undefined);
     (AppSettingsService.migrateLegacyMediaPipeModelSettings as jest.Mock).mockResolvedValue(false);
-    (getMealInputAssistModelStatus as jest.Mock).mockResolvedValue(
-      createModelStatus('not_installed')
-    );
-    (getLocalAiRuntimeStatusSnapshot as jest.Mock).mockResolvedValue(
-      createRuntimeStatus('unavailable')
-    );
     (getMediaPipeStaticImageAvailability as jest.Mock).mockResolvedValue({
       kind: 'unavailable',
       mode: 'mediapipe-static-image',
       code: 'runtime_unavailable',
       reason: 'MediaPipe unavailable',
     });
-    (installMealInputAssistModel as jest.Mock).mockResolvedValue(undefined);
-    (redownloadMealInputAssistModel as jest.Mock).mockResolvedValue(undefined);
-    (deleteMealInputAssistModel as jest.Mock).mockResolvedValue(undefined);
-    (deleteAllDownloadedLocalAiModels as jest.Mock).mockResolvedValue(undefined);
     (getMediaPipeModelStatus as jest.Mock).mockResolvedValue(
       createMediaPipeModelStatus('not_installed')
     );
@@ -338,10 +242,8 @@ describe('SettingsScreen', () => {
     jest.restoreAllMocks();
   });
 
-  test('shows user-facing settings sections without technical details by default', async () => {
-    const { getByText, getByTestId, queryAllByText, queryByText, queryByTestId } = render(
-      <SettingsScreen />
-    );
+  test('shows user-facing settings sections without legacy GGUF or single-model selector UI', async () => {
+    const { getByText, queryByText, queryByTestId } = render(<SettingsScreen />);
     await triggerLatestFocus();
 
     expect(getByText('プライバシー')).toBeTruthy();
@@ -359,14 +261,14 @@ describe('SettingsScreen', () => {
       )
     ).toBeTruthy();
     expect(getByText('状態: 未準備')).toBeTruthy();
-    expect(getByText('モデルをダウンロードすると利用できます。')).toBeTruthy();
-    expect(getByTestId('meal-input-assist-model-download-button')).toBeTruthy();
+    expect(getByText('MediaPipe unavailable')).toBeTruthy();
     expect(queryByTestId('ai-input-assist-toggle')).toBeNull();
+    expect(queryByTestId('meal-input-assist-model-download-button')).toBeNull();
+    expect(queryByTestId('toggle-ai-details-button')).toBeNull();
+    expect(queryByTestId('mediapipe-model-selection-section')).toBeNull();
     expect(queryByText('Local AI Runtime Status')).toBeNull();
     expect(queryByText('現在の機能範囲')).toBeNull();
     expect(queryByText('クラウドバックアップ')).toBeNull();
-    expect(queryByText('Qwen2.5-VL-3B-Instruct (meal input assist)')).toBeNull();
-    expect(queryAllByText('file:///documents/ai-models/meal-input-assist.gguf')).toHaveLength(0);
 
     fireEvent.press(getByText('すべての食事記録を削除'));
 
@@ -411,56 +313,8 @@ describe('SettingsScreen', () => {
     );
   });
 
-  test('shows model and runtime technical details only after opening details', async () => {
-    const { getByText, getByTestId, queryAllByText, queryByText } = render(<SettingsScreen />);
-    await triggerLatestFocus();
-
-    expect(queryByText('Local AI Runtime Status')).toBeNull();
-    expect(queryByText('Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf')).toBeNull();
-    expect(queryAllByText('file:///documents/ai-models/meal-input-assist.gguf')).toHaveLength(0);
-
-    fireEvent.press(getByTestId('toggle-ai-details-button'));
-
-    expect(getByTestId('ai-details')).toBeTruthy();
-    expect(getByText('Local AI Runtime Status')).toBeTruthy();
-    expect(getByText('Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf')).toBeTruthy();
-    expect(getByText('mmproj-Qwen2.5-VL-3B-Instruct-Q8_0.gguf')).toBeTruthy();
-    expect(
-      queryAllByText('file:///documents/ai-models/meal-input-assist.gguf').length
-    ).toBeGreaterThan(0);
-    expect(
-      getByText(
-        'meal input assist projector が見つかりません: file:///documents/ai-models/meal-input-assist.mmproj'
-      )
-    ).toBeTruthy();
-  });
-
-  test('enables the AI input assist switch only when model and runtime are ready', async () => {
+  test('enables the AI input assist switch when MediaPipe static-image runtime is ready', async () => {
     (AppSettingsService.getAiInputAssistEnabled as jest.Mock).mockResolvedValue(false);
-    (getMealInputAssistModelStatus as jest.Mock).mockResolvedValue(createModelStatus('ready'));
-    (getLocalAiRuntimeStatusSnapshot as jest.Mock).mockResolvedValue(createRuntimeStatus('ready'));
-
-    const { getByTestId, findByText } = render(<SettingsScreen />);
-    await triggerLatestFocus();
-
-    expect(await findByText('状態: 利用可能')).toBeTruthy();
-    expect(getByTestId('ai-input-assist-toggle').props.disabled).toBe(false);
-    expect(getByTestId('meal-input-assist-model-redownload-button')).toBeTruthy();
-
-    fireEvent(getByTestId('ai-input-assist-toggle'), 'valueChange', true);
-    await waitFor(() => {
-      expect(AppSettingsService.setAiInputAssistEnabled).toHaveBeenCalledWith(true);
-    });
-  });
-
-  test('enables the AI input assist switch when MediaPipe static-image runtime is ready without GGUF model installed', async () => {
-    (AppSettingsService.getAiInputAssistEnabled as jest.Mock).mockResolvedValue(false);
-    (getMealInputAssistModelStatus as jest.Mock).mockResolvedValue(
-      createModelStatus('not_installed')
-    );
-    (getLocalAiRuntimeStatusSnapshot as jest.Mock).mockResolvedValue(
-      createRuntimeStatus('unavailable')
-    );
     (getMediaPipeStaticImageAvailability as jest.Mock).mockResolvedValue({
       kind: 'ready',
       mode: 'mediapipe-static-image',
@@ -473,128 +327,12 @@ describe('SettingsScreen', () => {
 
     expect(await findByText('状態: 利用可能')).toBeTruthy();
     expect(getByTestId('ai-input-assist-toggle').props.disabled).toBe(false);
-    expect(queryByTestId('meal-input-assist-model-redownload-button')).toBeNull();
+    expect(queryByTestId('mediapipe-model-selection-section')).toBeNull();
 
     fireEvent(getByTestId('ai-input-assist-toggle'), 'valueChange', true);
     await waitFor(() => {
       expect(AppSettingsService.setAiInputAssistEnabled).toHaveBeenCalledWith(true);
     });
-  });
-
-  test('enables the AI input assist switch and offers redownload when MediaPipe is ready but GGUF model is in error state', async () => {
-    (AppSettingsService.getAiInputAssistEnabled as jest.Mock).mockResolvedValue(false);
-    (getMealInputAssistModelStatus as jest.Mock).mockResolvedValue(createModelStatus('error'));
-    (getLocalAiRuntimeStatusSnapshot as jest.Mock).mockResolvedValue(
-      createRuntimeStatus('unavailable')
-    );
-    (getMediaPipeStaticImageAvailability as jest.Mock).mockResolvedValue({
-      kind: 'ready',
-      mode: 'mediapipe-static-image',
-      description: 'MediaPipe static-image meal input assist provider',
-      provider: { suggest: jest.fn() },
-    });
-
-    const { getByTestId, findByText } = render(<SettingsScreen />);
-    await triggerLatestFocus();
-
-    expect(await findByText('状態: 利用可能')).toBeTruthy();
-    expect(getByTestId('ai-input-assist-toggle').props.disabled).toBe(false);
-    expect(getByTestId('meal-input-assist-model-redownload-button')).toBeTruthy();
-    expect(getByTestId('delete-all-downloaded-ai-models-button')).toBeTruthy();
-
-    fireEvent(getByTestId('ai-input-assist-toggle'), 'valueChange', true);
-    await waitFor(() => {
-      expect(AppSettingsService.setAiInputAssistEnabled).toHaveBeenCalledWith(true);
-    });
-  });
-
-  test('shows downloading then ready when the model download succeeds', async () => {
-    const deferred = createDeferred<void>();
-    (installMealInputAssistModel as jest.Mock).mockImplementation(
-      ({
-        onProgress,
-      }: { onProgress?: (progress: ReturnType<typeof createDownloadProgress>) => void } = {}) => {
-        onProgress?.(createDownloadProgress());
-        return deferred.promise;
-      }
-    );
-    (getMealInputAssistModelStatus as jest.Mock)
-      .mockResolvedValueOnce(createModelStatus('not_installed'))
-      .mockResolvedValueOnce(createModelStatus('ready'));
-    (getLocalAiRuntimeStatusSnapshot as jest.Mock)
-      .mockResolvedValueOnce(createRuntimeStatus('unavailable'))
-      .mockResolvedValueOnce(createRuntimeStatus('ready'));
-
-    const { getByTestId, findByText } = render(<SettingsScreen />);
-    await triggerLatestFocus();
-
-    fireEvent.press(getByTestId('meal-input-assist-model-download-button'));
-
-    expect(await findByText('状態: ダウンロード中')).toBeTruthy();
-    expect(await findByText('進捗の目安: 25%')).toBeTruthy();
-    expect(await findByText('現在: Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf')).toBeTruthy();
-
-    await act(async () => {
-      deferred.resolve();
-      await Promise.resolve();
-    });
-
-    expect(await findByText('状態: 利用可能')).toBeTruthy();
-    expect(
-      await findByText('写真を外部送信せず、端末内で食事メモの下書きを作成できます。')
-    ).toBeTruthy();
-    expect(getByTestId('ai-input-assist-toggle')).toBeTruthy();
-  });
-
-  test('shows a redownload action for model error and keeps details collapsed by default', async () => {
-    (getMealInputAssistModelStatus as jest.Mock).mockResolvedValue(createModelStatus('error'));
-
-    const { findByText, getByTestId, queryByText } = render(<SettingsScreen />);
-    await triggerLatestFocus();
-
-    expect(await findByText('状態: エラー')).toBeTruthy();
-    expect(
-      await findByText('AI入力補助の準備に問題があります。再ダウンロードを試してください。')
-    ).toBeTruthy();
-    expect(getByTestId('meal-input-assist-model-redownload-button')).toBeTruthy();
-    expect(queryByText('meal input assist model のダウンロードに失敗しました。')).toBeNull();
-
-    fireEvent.press(getByTestId('toggle-ai-details-button'));
-
-    expect(await findByText('meal input assist model のダウンロードに失敗しました。')).toBeTruthy();
-  });
-
-  test('shows redownload action on ready status and reloads after deleting downloaded model data', async () => {
-    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation((title, message, buttons) => {
-      if (title === 'ダウンロード済みモデルを削除') {
-        buttons?.[1]?.onPress?.();
-      }
-    });
-    (getMealInputAssistModelStatus as jest.Mock)
-      .mockResolvedValueOnce(createModelStatus('ready'))
-      .mockResolvedValueOnce(createModelStatus('ready'))
-      .mockResolvedValueOnce(createModelStatus('not_installed'));
-    (getLocalAiRuntimeStatusSnapshot as jest.Mock)
-      .mockResolvedValueOnce(createRuntimeStatus('ready'))
-      .mockResolvedValueOnce(createRuntimeStatus('ready'))
-      .mockResolvedValueOnce(createRuntimeStatus('unavailable'));
-
-    const { getByTestId, findByText } = render(<SettingsScreen />);
-    await triggerLatestFocus();
-
-    fireEvent.press(getByTestId('meal-input-assist-model-redownload-button'));
-    await waitFor(() => {
-      expect(redownloadMealInputAssistModel).toHaveBeenCalledTimes(1);
-    });
-
-    fireEvent.press(getByTestId('delete-all-downloaded-ai-models-button'));
-
-    await waitFor(() => {
-      expect(deleteAllDownloadedLocalAiModels).toHaveBeenCalledTimes(1);
-    });
-    expect(await findByText('状態: 未準備')).toBeTruthy();
-
-    alertSpy.mockRestore();
   });
 
   test('renders backup export and import buttons in data management section', async () => {
@@ -851,321 +589,8 @@ describe('SettingsScreen', () => {
     });
   });
 
-  test('reloads MediaPipe model status when delete-all-downloaded-ai-models is confirmed', async () => {
-    (getMediaPipeModelStatus as jest.Mock)
-      .mockResolvedValueOnce(createMediaPipeModelStatus('ready'))
-      .mockResolvedValueOnce(createMediaPipeModelStatus('not_installed'));
-    (getMealInputAssistModelStatus as jest.Mock).mockResolvedValue(createModelStatus('ready'));
-    (getLocalAiRuntimeStatusSnapshot as jest.Mock).mockResolvedValue(createRuntimeStatus('ready'));
-
-    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation((title, message, buttons) => {
-      if (title === 'ダウンロード済みモデルを削除') {
-        const confirmButton = buttons?.find(b => b.text === '削除する');
-        confirmButton?.onPress?.();
-      }
-    });
-
-    const { getByTestId } = render(<SettingsScreen />);
-    await triggerLatestFocus();
-
-    fireEvent.press(getByTestId('delete-all-downloaded-ai-models-button'));
-
-    await waitFor(() => {
-      expect(deleteAllDownloadedLocalAiModels).toHaveBeenCalledTimes(1);
-    });
-
-    await waitFor(() => {
-      expect(getMediaPipeModelStatus).toHaveBeenCalledTimes(2);
-    });
-
-    alertSpy.mockRestore();
-  });
-
-  test('renders 3 MediaPipe model options when MediaPipe runtime is ready', async () => {
-    (AppSettingsService.getMediaPipeClassifierModelId as jest.Mock).mockResolvedValue(
-      'cooking_method_9class'
-    );
-    (getMediaPipeStaticImageAvailability as jest.Mock).mockResolvedValue({
-      kind: 'ready',
-      mode: 'mediapipe-static-image',
-      description: 'MediaPipe static-image meal input assist provider',
-      provider: { suggest: jest.fn() },
-    });
-
-    const { getByTestId, findByText } = render(<SettingsScreen />);
-    await triggerLatestFocus();
-
-    expect(await findByText('分類モデル')).toBeTruthy();
-    expect(getByTestId('mediapipe-model-selection-section')).toBeTruthy();
-
-    const cookingOption = getByTestId('mediapipe-model-option-cooking_method_9class');
-    const universal23Option = getByTestId('mediapipe-model-option-universal_dining_23class');
-    const personalDualOption = getByTestId('mediapipe-model-option-personal_dual_dish');
-
-    expect(cookingOption).toBeTruthy();
-    expect(universal23Option).toBeTruthy();
-    expect(personalDualOption).toBeTruthy();
-
-    expect(cookingOption.props.accessibilityState).toEqual({ selected: true });
-    expect(universal23Option.props.accessibilityState).toEqual({ selected: false });
-    expect(personalDualOption.props.accessibilityState).toEqual({ selected: false });
-  });
-
-  test('switches to universal_dining_23class and personal_dual_dish models when tapped', async () => {
-    (AppSettingsService.getMediaPipeClassifierModelId as jest.Mock).mockResolvedValue(
-      'cooking_method_9class'
-    );
-    (getMediaPipeStaticImageAvailability as jest.Mock).mockResolvedValue({
-      kind: 'ready',
-      mode: 'mediapipe-static-image',
-      description: 'MediaPipe static-image meal input assist provider',
-      provider: { suggest: jest.fn() },
-    });
-
-    const { getByTestId, findByText } = render(<SettingsScreen />);
-    await triggerLatestFocus();
-
-    expect(await findByText('分類モデル')).toBeTruthy();
-    const universal23Option = getByTestId('mediapipe-model-option-universal_dining_23class');
-
-    fireEvent.press(universal23Option);
-
-    await waitFor(() => {
-      expect(AppSettingsService.setMediaPipeClassifierModelId).toHaveBeenCalledWith(
-        'universal_dining_23class'
-      );
-    });
-
-    const personalDualOption = getByTestId('mediapipe-model-option-personal_dual_dish');
-    fireEvent.press(personalDualOption);
-
-    await waitFor(() => {
-      expect(AppSettingsService.setMediaPipeClassifierModelId).toHaveBeenCalledWith(
-        'personal_dual_dish'
-      );
-    });
-  });
-
-  test('switches MediaPipe model, persists to AppSettingsService, and re-checks availability on tap', async () => {
-    (AppSettingsService.getMediaPipeClassifierModelId as jest.Mock).mockResolvedValue(
-      'cooking_method_9class'
-    );
-    (getMediaPipeStaticImageAvailability as jest.Mock).mockResolvedValue({
-      kind: 'ready',
-      mode: 'mediapipe-static-image',
-      description: 'MediaPipe static-image meal input assist provider',
-      provider: { suggest: jest.fn() },
-    });
-
-    const initialRevision = getMealInputAssistEnvironmentRevision();
-    const { getByTestId, findByText } = render(<SettingsScreen />);
-    await triggerLatestFocus();
-
-    expect(await findByText('分類モデル')).toBeTruthy();
-
-    const universalOption = getByTestId('mediapipe-model-option-universal_dining_23class');
-    fireEvent.press(universalOption);
-
-    await waitFor(() => {
-      expect(AppSettingsService.setMediaPipeClassifierModelId).toHaveBeenCalledWith(
-        'universal_dining_23class'
-      );
-    });
-
-    await waitFor(() => {
-      expect(getMealInputAssistEnvironmentRevision()).toBeGreaterThan(initialRevision);
-    });
-
-    await waitFor(() => {
-      expect(getMediaPipeStaticImageAvailability).toHaveBeenCalledWith('universal_dining_23class');
-    });
-
-    expect(
-      getByTestId('mediapipe-model-option-universal_dining_23class').props.accessibilityState
-    ).toEqual({
-      selected: true,
-    });
-    expect(
-      getByTestId('mediapipe-model-option-cooking_method_9class').props.accessibilityState
-    ).toEqual({
-      selected: false,
-    });
-  });
-
-  test('does not render MediaPipe model selection section when MediaPipe runtime is unavailable', async () => {
-    (getMediaPipeStaticImageAvailability as jest.Mock).mockResolvedValue({
-      kind: 'unavailable',
-      mode: 'mediapipe-static-image',
-      code: 'runtime_unavailable',
-      reason: 'MediaPipe unavailable',
-    });
-
-    const { queryByTestId } = render(<SettingsScreen />);
-    await triggerLatestFocus();
-
-    expect(queryByTestId('mediapipe-model-selection-section')).toBeNull();
-  });
-
-  test('keeps previous model selection and shows alert when selected model is unavailable', async () => {
-    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-    (AppSettingsService.getMediaPipeClassifierModelId as jest.Mock).mockResolvedValue(
-      'cooking_method_9class'
-    );
-    (getMediaPipeStaticImageAvailability as jest.Mock).mockImplementation(
-      async (modelId?: string) => {
-        if (modelId === 'universal_dining_23class') {
-          return {
-            kind: 'unavailable',
-            mode: 'mediapipe-static-image',
-            code: 'model_missing',
-            reason: 'モデルファイルが見つかりません',
-          };
-        }
-        return {
-          kind: 'ready',
-          mode: 'mediapipe-static-image',
-          description: 'MediaPipe static-image meal input assist provider',
-          provider: { suggest: jest.fn() },
-        };
-      }
-    );
-
-    const { getByTestId, findByText } = render(<SettingsScreen />);
-    await triggerLatestFocus();
-
-    expect(await findByText('分類モデル')).toBeTruthy();
-
-    const universalOption = getByTestId('mediapipe-model-option-universal_dining_23class');
-    fireEvent.press(universalOption);
-
-    await waitFor(() => {
-      expect(alertSpy).toHaveBeenCalledWith(
-        'モデルを切り替えられませんでした',
-        'モデルファイルが見つかりません'
-      );
-    });
-
-    expect(AppSettingsService.setMediaPipeClassifierModelId).not.toHaveBeenCalled();
-    expect(
-      getByTestId('mediapipe-model-option-cooking_method_9class').props.accessibilityState
-    ).toEqual({
-      selected: true,
-    });
-    expect(
-      getByTestId('mediapipe-model-option-universal_dining_23class').props.accessibilityState
-    ).toEqual({
-      selected: false,
-    });
-
-    alertSpy.mockRestore();
-  });
-
-  test('rolls back model selection and shows alert when persisting model setting fails', async () => {
-    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-    (AppSettingsService.getMediaPipeClassifierModelId as jest.Mock).mockResolvedValue(
-      'cooking_method_9class'
-    );
-    (AppSettingsService.setMediaPipeClassifierModelId as jest.Mock).mockRejectedValueOnce(
-      new Error('DB write failed')
-    );
-    (getMediaPipeStaticImageAvailability as jest.Mock).mockResolvedValue({
-      kind: 'ready',
-      mode: 'mediapipe-static-image',
-      description: 'MediaPipe static-image meal input assist provider',
-      provider: { suggest: jest.fn() },
-    });
-
-    const { getByTestId, findByText } = render(<SettingsScreen />);
-    await triggerLatestFocus();
-
-    expect(await findByText('分類モデル')).toBeTruthy();
-
-    const universalOption = getByTestId('mediapipe-model-option-universal_dining_23class');
-    fireEvent.press(universalOption);
-
-    await waitFor(() => {
-      expect(alertSpy).toHaveBeenCalledWith(
-        '設定を保存できませんでした',
-        '分類モデルの設定を保存できませんでした。もう一度お試しください。'
-      );
-    });
-
-    expect(
-      getByTestId('mediapipe-model-option-cooking_method_9class').props.accessibilityState
-    ).toEqual({
-      selected: true,
-    });
-    expect(
-      getByTestId('mediapipe-model-option-universal_dining_23class').props.accessibilityState
-    ).toEqual({
-      selected: false,
-    });
-
-    alertSpy.mockRestore();
-  });
-
-  test('allows recovery to default model when saved non-default model is unavailable on startup', async () => {
-    (AppSettingsService.getMediaPipeClassifierModelId as jest.Mock).mockResolvedValue(
-      'universal_dining_23class'
-    );
-    (getMediaPipeStaticImageAvailability as jest.Mock).mockImplementation(
-      async (modelId?: string) => {
-        if (modelId === 'universal_dining_23class') {
-          return {
-            kind: 'unavailable',
-            mode: 'mediapipe-static-image',
-            code: 'model_missing',
-            reason: 'モデルファイルが見つかりません',
-          };
-        }
-        return {
-          kind: 'ready',
-          mode: 'mediapipe-static-image',
-          description: 'MediaPipe static-image meal input assist provider',
-          provider: { suggest: jest.fn() },
-        };
-      }
-    );
-
-    const { getByTestId, findByText, queryByTestId } = render(<SettingsScreen />);
-    await triggerLatestFocus();
-
-    expect(await findByText('分類モデル')).toBeTruthy();
-    expect(getByTestId('mediapipe-model-recovery-notice')).toBeTruthy();
-    expect(
-      getByTestId('mediapipe-model-option-universal_dining_23class').props.accessibilityState
-    ).toEqual({
-      selected: true,
-    });
-
-    // Tap default 9-class model to recover
-    const cookingOption = getByTestId('mediapipe-model-option-cooking_method_9class');
-    fireEvent.press(cookingOption);
-
-    await waitFor(() => {
-      expect(AppSettingsService.setMediaPipeClassifierModelId).toHaveBeenCalledWith(
-        'cooking_method_9class'
-      );
-    });
-
-    expect(
-      getByTestId('mediapipe-model-option-cooking_method_9class').props.accessibilityState
-    ).toEqual({
-      selected: true,
-    });
-    expect(
-      getByTestId('mediapipe-model-option-universal_dining_23class').props.accessibilityState
-    ).toEqual({
-      selected: false,
-    });
-    expect(queryByTestId('mediapipe-model-recovery-notice')).toBeNull();
-  });
-
   test('runs explicit legacy model migration and orphaned dual-model cleanup during loadLocalAiRuntimeStatus', async () => {
     (AppSettingsService.migrateLegacyMediaPipeModelSettings as jest.Mock).mockResolvedValue(true);
-    (AppSettingsService.getMediaPipeClassifierModelId as jest.Mock).mockResolvedValue(
-      'personal_dual_dish'
-    );
     (getMediaPipeStaticImageAvailability as jest.Mock).mockResolvedValue({
       kind: 'unavailable',
       mode: 'mediapipe-static-image',
@@ -1182,7 +607,6 @@ describe('SettingsScreen', () => {
       isOrphanedPartialFiles: true,
     });
 
-    const initialRevision = getMealInputAssistEnvironmentRevision();
     render(<SettingsScreen />);
     await triggerLatestFocus();
 
@@ -1194,55 +618,26 @@ describe('SettingsScreen', () => {
       (AppSettingsService.migrateLegacyMediaPipeModelSettings as jest.Mock).mock
         .invocationCallOrder[0]
     ).toBeLessThan((cleanupRetiredMediaPipeModels as jest.Mock).mock.invocationCallOrder[0]);
-    expect(getMealInputAssistEnvironmentRevision()).toBeGreaterThan(initialRevision);
     expect(getMediaPipeModelStatusForModel).toHaveBeenCalledWith('personal_dual_dish');
     await waitFor(() => {
       expect(cleanupOrphanedDualMediaPipeModel).toHaveBeenCalledWith('personal_dual_dish');
     });
   });
 
-  test('triggers retired model cleanup safely without invalidating environment when no migration occurs', async () => {
+  test('triggers retired model cleanup safely without logging errors on failure', async () => {
     (AppSettingsService.migrateLegacyMediaPipeModelSettings as jest.Mock).mockResolvedValue(false);
     (cleanupRetiredMediaPipeModels as jest.Mock).mockRejectedValueOnce(new Error('cleanup failed'));
 
-    const initialRevision = getMealInputAssistEnvironmentRevision();
-    const { getByTestId } = render(<SettingsScreen />);
+    render(<SettingsScreen />);
     await triggerLatestFocus();
 
     await waitFor(() => {
       expect(cleanupRetiredMediaPipeModels).toHaveBeenCalledTimes(1);
     });
     await waitFor(() => {
-      expect(getLocalAiRuntimeStatusSnapshot).toHaveBeenCalledTimes(1);
+      expect(getMediaPipeStaticImageAvailability).toHaveBeenCalledTimes(1);
     });
-    expect(getByTestId('toggle-ai-details-button')).toBeTruthy();
     expect(consoleErrorSpy).not.toHaveBeenCalled();
-    expect(getMealInputAssistEnvironmentRevision()).toBe(initialRevision);
-  });
-
-  test('invalidates environment when unavailable stored model falls back to default', async () => {
-    const originalAvailable = MEDIAPIPE_CLASSIFIER_MODELS.universal_dining_23class.available;
-    MEDIAPIPE_CLASSIFIER_MODELS.universal_dining_23class.available = false;
-
-    try {
-      (AppSettingsService.getMediaPipeClassifierModelId as jest.Mock).mockResolvedValue(
-        'universal_dining_23class'
-      );
-      const initialRevision = getMealInputAssistEnvironmentRevision();
-
-      render(<SettingsScreen />);
-      await triggerLatestFocus();
-
-      await waitFor(() => {
-        expect(AppSettingsService.setMediaPipeClassifierModelId).toHaveBeenCalledWith(
-          'cooking_method_9class'
-        );
-      });
-      expect(getMealInputAssistEnvironmentRevision()).toBeGreaterThan(initialRevision);
-      expect(cleanupOrphanedDualMediaPipeModel).not.toHaveBeenCalled();
-    } finally {
-      MEDIAPIPE_CLASSIFIER_MODELS.universal_dining_23class.available = originalAvailable;
-    }
   });
 
   describe('EAS Update UI in SettingsScreen', () => {

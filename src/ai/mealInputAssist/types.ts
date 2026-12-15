@@ -4,15 +4,10 @@ import type {
   LocalAiModelStatusKind,
   MediaPipeClassifierModelId,
 } from '../../domain/ai/mediapipeModelIds';
-import type { AiRuntimeUnavailableCode } from '../runtime/types';
 
-export type MealInputAssistStatus = 'idle' | 'running' | 'success' | 'error' | 'disabled';
 export type MealInputAssistPrewarmStatus = 'idle' | 'running' | 'success' | 'error';
 
 export type MealInputAssistField = 'mealName' | 'cuisineType' | 'notes';
-
-export type MealInputAssistAvailability =
-  { kind: 'enabled' } | { kind: 'disabled'; reason: string };
 
 export interface MealInputAssistRequest {
   photoUri: string;
@@ -57,72 +52,8 @@ export interface AppliedMealInputAssistMetadata {
   appliedFields: MealInputAssistField[];
 }
 
-export type MealInputAssistProgressStage =
-  | 'preparing'
-  | 'loading_model'
-  | 'initializing_multimodal'
-  | 'analyzing_photo'
-  | 'generating_response'
-  | 'finalizing';
-
-export interface MealInputAssistProgressUpdate {
-  stage: MealInputAssistProgressStage;
-  message: string;
-  progress: number | null;
-  estimatedRemainingMs: number | null;
-}
-
-export interface MealInputAssistProgress extends MealInputAssistProgressUpdate {
-  elapsedMs: number;
-}
-
-export interface MealInputAssistSuggestOptions {
-  onProgress?: (progress: MealInputAssistProgressUpdate) => void;
-}
-
-export interface MealInputAssistPrewarmOptions {
-  onProgress?: (progress: MealInputAssistProgressUpdate) => void;
-}
-
 export interface MealInputAssistProvider {
-  prewarm?: (options?: MealInputAssistPrewarmOptions) => Promise<void>;
-  suggest: (
-    request: MealInputAssistRequest,
-    options?: MealInputAssistSuggestOptions
-  ) => Promise<MealInputAssistProviderResult>;
-}
-
-export type MealInputAssistModelFileKey = 'model' | 'projector';
-export type MealInputAssistModelStatusKind = LocalAiModelStatusKind;
-
-export interface MealInputAssistModelStatus {
-  kind: MealInputAssistModelStatusKind;
-  version: string | null;
-  downloadedAt: number | null;
-  errorMessage: string | null;
-  expectedPaths: string[];
-  files: {
-    modelExists: boolean;
-    projectorExists: boolean;
-  };
-}
-
-export interface MealInputAssistModelDownloadProgress {
-  phase: 'preparing' | 'downloading' | 'installing';
-  completedFiles: number;
-  totalFiles: number;
-  overallProgress: number;
-  currentFileKey: MealInputAssistModelFileKey | null;
-  currentFileLabel: string | null;
-  currentFileFileName: string | null;
-  currentFileSourceFileName: string | null;
-  currentFileBytesWritten: number;
-  currentFileBytesExpected: number | null;
-  currentFileProgress: number | null;
-}
-
-export interface MealInputAssistModelInstallerOptions {
-  onProgress?: (progress: MealInputAssistModelDownloadProgress) => void;
+  suggest: (request: MealInputAssistRequest) => Promise<MealInputAssistProviderResult>;
 }
 
 export type MediaPipeModelStatusKind = LocalAiModelStatusKind;
@@ -154,10 +85,10 @@ export interface MediaPipeModelInstallerOptions {
 
 export type { MediaPipeClassifierModelId, LegacyMediaPipeClassifierModelId };
 
-export type MealInputAssistProviderMode =
-  'mock' | 'local-runtime-prototype' | 'mediapipe-static-image' | 'override';
+export type MealInputAssistProviderMode = 'mediapipe-static-image' | 'override';
 
-export type MealInputAssistRuntimeUnavailableCode = AiRuntimeUnavailableCode;
+export type MealInputAssistRuntimeUnavailableCode =
+  'runtime_unavailable' | 'model_unavailable' | 'unsupported_architecture';
 
 export type MealInputAssistRuntimeAvailability =
   | {
@@ -168,14 +99,10 @@ export type MealInputAssistRuntimeAvailability =
     }
   | {
       kind: 'unavailable';
-      mode: 'local-runtime-prototype' | 'mediapipe-static-image';
+      mode: 'mediapipe-static-image';
       code: MealInputAssistRuntimeUnavailableCode;
       reason: string;
     };
-
-export type MealInputAssistPolicy = (
-  request: MealInputAssistRequest
-) => MealInputAssistAvailability;
 
 export const EMPTY_MEAL_INPUT_ASSIST_SUGGESTIONS: MealInputAssistSuggestions = {
   source: '',

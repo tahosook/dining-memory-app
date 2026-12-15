@@ -73,12 +73,10 @@
 
 ## Settings Screen
 - Prioritize privacy, current scope, data management (backup export / restore, local data deletion), and app information.
-- AI 入力補助の事前許可トグルを置き、既定では端末内処理だけで写真を外部送信しないこと（任意の Gemini 拡張を有効化したときのみ EXIF 除去済み縮小写真を送信すること）を `PrivacySection` と合わせて短く説明する。デフォルトの MediaPipe static-image ランタイムまたは GGUF model / runtime のいずれかが利用可能な場合にトグルを有効化できる。
+- AI 入力補助の事前許可トグルを置き、既定では端末内処理だけで写真を外部送信しないこと（任意の Gemini 拡張を有効化したときのみ EXIF 除去済み縮小写真を送信すること）を `PrivacySection` と合わせて短く説明する。デフォルトの MediaPipe static-image ランタイムが利用可能な場合にトグルを有効化できる（旧 GGUF モデル導入 UI および単一モデル選択ラジオ UI は撤去済み）。
 - 「AI入力補助」セクション内に「クラウドAI候補（Gemini Flash-Lite・任意）」ブロックを配置し、API キー入力・マスク表示（末尾 4 文字）・保存・確認付き削除、「Gemini（Flash-Lite）を候補に追加」トグル（既定 OFF、キー未保存時は無効）、および使用モデル選択（`gemini-flash-lite-latest`［既定］、`gemini-flash-latest`、`gemini-4-hydrogen`、`gemma-4-31b-it`、および任意モデル ID の直接入力）を提供する。API キーおよび設定は独立 DB に保存し、アプリ独自のバックアップ ZIP には含めない（Android OS 自動バックアップによる個人 Google Drive への暗号化バックアップには含まれ得る運用とし、OTA 維持のためオーナー判断により除外設定は追加しない）。
-- MediaPipe ランタイムが利用可能な場合、「分類モデル」ブロックを表示し、個別モデルの導入状態確認や再ダウンロード対象の選択（標準（調理法・9クラス）［既定］、汎用（定番料理・23クラス）、わたし専用（主菜＋副菜ペア））をラジオ選択カード形式で切り替えられる（撮影後の確認画面の常時 3 モデル自動実行および詳細編集モーダルでのオンデマンド 3 モデル比較実行はともにこの単一選択に依存せず 3 モデル全体を比較提示する）。
 - 「AI入力補助」セクション内に AI モデル比較ログ（撮影後・詳細編集時のローカル 3 モデル＋任意 Gemini 候補比較）の管理ブロックを配置し、蓄積件数と推定テキストサイズを表示するとともに、既存バックアップ ZIP とは独立した「AI比較ログを書き出す（JSONL）」（OS 共有シート経由のテキスト単体書き出し）および確認ダイアログ付きの「AI比較ログを削除」を提供する。
-- GGUF meal input assist model の status を `未導入 / ダウンロード中 / 利用可能 / エラー` で表示し、`ダウンロード / 再ダウンロード / 削除` を提供する。また、MediaPipe 食事分類モデルのリモート取得・削除導線も提供する。
-- `Local AI Runtime Status` では AI 入力補助だけを表示し、ready / unavailable、reason、expected path を確認できる。
+- 開発ビルド（`__DEV__`）に限り、`MediaPipeDevSection` で MediaPipe モデルの状態表示・リモート取得・再ダウンロード・削除を提供する。
 - 「データ管理」セクションに「バックアップをエクスポート」と「バックアップから復元」ボタンを提供し、食事記録とオリジナル写真の単一 ZIP 書き出しおよび復元を行う。復元時は検証成功後に日時・件数・置換警告を含む確認ダイアログを表示する。
 - Keep destructive actions visually separated and require explicit confirmation dialogs.
 

@@ -93,16 +93,13 @@ npx expo start --dev-client
 
 ### Local AI Runtime
 - local AI の current scope は meal input assist（撮影後および詳細編集時の入力補助）です
-- Android ビルドでは MediaPipe static-image classifier（`mediapipe-static-image`）がデフォルトの推論ランタイムとして動作し、4 ファイル 3 モデル（`meal-input-assist.task`［標準・9クラス］、`universal_dining_23class.task`［汎用・23クラス］、`personal_main_dish.task` + `personal_side_dish.task`［わたし専用・主菜＋副菜ペア］）を初回起動時に同梱アセットから自動シードし、撮影後の確認画面（CaptureReview）では 3 モデルを自動実行・比較提示、詳細編集モーダル（MealEditModal）では明示操作で同じ 3 モデル比較を実行します（Settings からリモート最新版への更新も可能）
-- GGUF（`llama.rn`）model / projector は非既定の補助パスであり、repo や app bundle に含めず Settings 画面からユーザーが明示操作でダウンロードします
+- Android ビルドでは MediaPipe static-image classifier（`mediapipe-static-image`）がデフォルトの推論ランタイムとして動作し、4 ファイル 3 モデル（`meal-input-assist.task`［標準・9クラス］、`universal_dining_23class.task`［汎用・23クラス］、`personal_main_dish.task` + `personal_side_dish.task`［わたし専用・主菜＋副菜ペア］）を初回起動時に同梱アセットから自動シードし、撮影後の確認画面（CaptureReview）では 3 モデルを自動実行・比較提示、詳細編集モーダル（MealEditModal）では明示操作で同じ 3 モデル比較を実行します（旧単一モデル経路および GGUF DL UI は撤去済み）
 - 任意のクラウド AI 候補として、Settings で API キー登録＋有効化した場合のみ選択した Gemini / Gemma モデル（既定 `gemini-flash-lite-latest`）が EXIF 除去済み縮小写真で並行比較できます（API キーは `DiningMemoryGeminiConfig.db` に端末内保存され、`.env` の環境変数は使用しません）
 - document picker や設定画面からの path 上書きは現在サポートしません
-- デフォルトの MediaPipe ランタイムまたは app-local の固定 path に GGUF ファイルが揃っている場合に Settings の AI 入力補助トグルを有効化できます
+- デフォルトの MediaPipe ランタイムが利用可能な場合に Settings の AI 入力補助トグルを有効化できます
 - review / 詳細編集の比較 UI は各モデル行のステータス（待機中 / 解析中 / Gemini は経過秒表示 / 結果要約 / エラー時再試行）と採用パネル・`noteDraft` 反映を表示します
 - capture review 中も Android プレビュー安定性のため `ExpoCameraView` を不透明なバックドロップの背後でマウント維持し、前面に review overlay を表示します
-- GGUF meal input assist model: `documentDirectory/ai-models/meal-input-assist.gguf`
-- GGUF meal input assist projector: `documentDirectory/ai-models/meal-input-assist.mmproj`
-- model の導入状態、readiness、blocker reason、および AI モデル比較ログ（JSONL 単体書き出し / 削除）は Settings 画面で確認します
+- AI モデル比較ログ（JSONL 単体書き出し / 削除）および `__DEV__` 時の MediaPipe モデル確認は Settings 画面で行います
 
 ### 食事写真ラベリング CLI
 MediaPipe static-image classifier 向けのラベル探索と教師データ化補助は、アプリ本体 UI とは別のローカル CLI として運用します。
@@ -155,7 +152,7 @@ EXPO_PUBLIC_APP_VERSION=1.0.0
 
 ### 動作確認
 1. dev build か native build を物理デバイスに入れて起動する
-2. Settings 画面で meal input assist model をダウンロードし、`Local AI Runtime Status` の ready / unavailable reason を確認する
+2. Settings 画面で AI 入力補助の状態（`利用可能` / `未準備`）とトグルを確認する
 3. カメラタブから写真を撮影し、料理名などを入力して保存する
 4. 記録タブと検索タブで保存結果を確認する
 

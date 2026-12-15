@@ -12,7 +12,7 @@
 Dining Memory は、撮影して保存し、一覧・検索・期間別の統計サマリーで振り返るところまでが動く段階にあります。
 capture review（撮影および写真ライブラリ選択後）では AI 入力補助が有効な場合にローカル 3 つの MediaPipe モデルを自動実行して比較提示し、詳細編集モーダル（`MealEditModal`）でもオンデマンドで同じ 3 モデル比較（＋Settings で任意有効化時は 4 つ目の Gemini / Gemma クラウド候補を並行実行）を利用できます。
 比較 UI では各モデル行のステータス（待機中 / 解析中 / Gemini は経過秒表示 / 結果要約 / エラー時の再試行）を表示し、手入力・既存値を保護した上で選択モデルの料理名・料理ジャンル・`noteDraft` を反映します。capture review 中は Android プレビュー安定性のため `ExpoCameraView` を不透明なバックドロップの背後でマウント維持したまま review overlay を重ねます。
-Settings には AI 入力補助の事前許可、任意の Gemini / Gemma クラウド候補設定（API キー・モデル選択・トグル）、MediaPipe / GGUF モデルの導入管理・runtime status、3+1 モデル比較ログ（`DiningMemoryAiComparison.db`）の JSONL 単体書き出し・削除、ローカル ZIP バックアップ／復元、EAS Update 手動更新確認が入っています。
+Settings には AI 入力補助の事前許可、任意の Gemini / Gemma クラウド候補設定（API キー・モデル選択・トグル）、3+1 モデル比較ログ（`DiningMemoryAiComparison.db`）の JSONL 単体書き出し・削除、ローカル ZIP バックアップ／復元、EAS Update 手動更新確認が入っています（旧 GGUF DL・単一モデル選択 UI は撤去済み）。
 クラウド自動バックアップはまだ実装していません。ローカル ZIP バックアップのエクスポートと復元は実装済みです。
 一覧の詳細画面から、明示的な操作で X 共有に進む最小導線を持っています。
 
@@ -49,11 +49,9 @@ Settings には AI 入力補助の事前許可、任意の Gemini / Gemma クラ
   - 比較 UI 上に各モデル行のステータス（`待機中` / `解析中...` / Gemini は `解析中... (N秒)` 経過秒表示 / 未導入 / エラー時 `再試行`）を表示する
   - Settings の opt-in と `app_settings` 保存、および任意のクラウド候補設定（`DiningMemoryGeminiConfig.db` に API キー・有効フラグ・モデル選択 `gemini-flash-lite-latest`［既定］/`gemini-flash-latest`/`gemini-4-hydrogen`/`gemma-4-31b-it`/カスタム ID を隔離保存）がある
   - 比較精度分析向けに独立 DB（`DiningMemoryAiComparison.db`）へ 1 `mealId` あたり 1 件の比較ログ（撮影後・編集時の upsert）を記録し、Settings から JSONL 単体書き出し・削除ができる
-  - MediaPipe custom food classifier 向け static-image classification path（`mediapipe-static-image`）が current default runtime として Android native bridge および 4 ファイル 3 モデルの同梱アセット自動シードを配備し、Settings からのオンデマンド取得・再ダウンロードにも対応している
-  - `llama.rn` の GGUF local runtime path は非既定の補助パスとして共存しており、supported device/runtime と app-local model / projector が揃う build で利用できる
+  - MediaPipe custom food classifier 向け static-image classification path（`mediapipe-static-image`）が current default runtime として Android native bridge および 4 ファイル 3 モデルの同梱アセット自動シードを配備している（`__DEV__` ビルド時のみ Settings に開発者向け `MediaPipeDevSection` を表示）
   - capture review 中も Android プレビュー安定性のため `ExpoCameraView` を不透明なバックドロップの背後でマウント維持する
   - 条件を満たさない build では disabled reason を返し、manual save はそのまま使える
-  - Settings で meal input assist model の導入状態、ready / unavailable reason、固定 model path を確認できる
 - 統計
   - 7日 / 今月 / 先月 / 全期間の period tabs、ふりかえり文、summary cards、自炊・外食 balance bar、料理ジャンル・場所の Top 3 ranking まで
 - 検索
@@ -106,9 +104,8 @@ Settings には AI 入力補助の事前許可、任意の Gemini / Gemma クラ
 
 ### Settings
 - プライバシー説明
+- AI 入力補助の利用可否ステータス（`確認中 / 利用可能 / 未準備`）とトグル（`__DEV__` 時のみ `MediaPipeDevSection`）
 - クラウド AI 候補（任意 Gemini / Gemma）の API キー保存・削除、候補追加トグル、使用モデル選択（プリセット 4 種＋カスタム ID）
-- meal input assist model の status 表示・ダウンロード / 再ダウンロード / 削除
-- local AI runtime status 表示
 - AI モデル比較ログ（蓄積件数・推定サイズ表示、JSONL 単体書き出し、削除）
 - ローカル ZIP バックアップのエクスポート / 復元・ローカルデータ削除
 - アプリ情報（バージョン、ビルド情報、Runtime Version、Update 状態、EAS Update 手動確認）

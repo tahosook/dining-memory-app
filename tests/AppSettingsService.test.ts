@@ -1,4 +1,3 @@
-import { getMealInputAssistEnvironmentRevision } from '../src/ai/mealInputAssist/environment';
 import { AppSettingsService } from '../src/database/services/AppSettingsService';
 
 jest.mock('../src/database/services/localDatabase', () => {
@@ -149,7 +148,6 @@ describe('AppSettingsService', () => {
   });
 
   test('resolves legacy model IDs to direct successors without mutating persisted settings', async () => {
-    const initialRevision = getMealInputAssistEnvironmentRevision();
     await AppSettingsService.setString('mediapipe_classifier_model_id', 'universal_scene_7class');
     await expect(AppSettingsService.getMediaPipeClassifierModelId()).resolves.toBe(
       'universal_dining_23class'
@@ -183,7 +181,6 @@ describe('AppSettingsService', () => {
     await expect(
       AppSettingsService.getString('mediapipe_model_personal_multilabel_44tag_status', null)
     ).resolves.toBe('ready');
-    expect(getMealInputAssistEnvironmentRevision()).toBe(initialRevision);
   });
 
   test('migrateLegacyMediaPipeModelSettings explicitly migrates legacy ID and deletes 12 legacy keys', async () => {
@@ -214,15 +211,6 @@ describe('AppSettingsService', () => {
     ).resolves.toBeNull();
 
     await expect(AppSettingsService.migrateLegacyMediaPipeModelSettings()).resolves.toBe(false);
-  });
-
-  test('does not invalidate AI environment directly when saving settings (no layer inversion)', async () => {
-    const initialRevision = getMealInputAssistEnvironmentRevision();
-
-    await AppSettingsService.setAiInputAssistEnabled(true);
-    await AppSettingsService.setMediaPipeClassifierModelId('universal_dining_23class');
-
-    expect(getMealInputAssistEnvironmentRevision()).toBe(initialRevision);
   });
 
   test('persists and clears per-model MediaPipe state via unified prefix helpers', async () => {

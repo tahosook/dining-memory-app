@@ -4,7 +4,6 @@
  */
 
 export { useCameraCapture } from './useCameraCapture';
-export { useMealInputAssist } from './useMealInputAssist';
 export {
   useMultiModelCaptureAssist,
   type MultiModelAssistAvailability,

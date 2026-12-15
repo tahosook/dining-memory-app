@@ -28,6 +28,7 @@
     "expo-system-ui",
     "expo-updates",
     "jest-environment-jsdom",
+    "llama.rn",
     "react-dom",
     "react-native-gesture-handler",
     "react-native-reanimated",

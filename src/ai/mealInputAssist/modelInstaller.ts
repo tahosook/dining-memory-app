@@ -5,12 +5,6 @@ import { cleanupFile } from './installer/fileOperations';
 import { persistAllLocalAiModelsNotInstalledState } from './installer/modelStateStore';
 
 export {
-  deleteMealInputAssistModel,
-  getMealInputAssistModelStatus,
-  installMealInputAssistModel,
-  redownloadMealInputAssistModel,
-} from './installer/ggufModelInstaller';
-export {
   cleanupOrphanedDualMediaPipeModel,
   cleanupRetiredMediaPipeModels,
   deleteMediaPipeModel,
@@ -20,12 +14,11 @@ export {
   installMediaPipeModel,
   installMediaPipeModelForModel,
   redownloadMediaPipeModel,
-  redownloadMediaPipeModelForModel,
 } from './installer/mediapipeModelInstaller';
 
 /**
  * Deletes every downloaded local AI model binary under `ai-models` and resets all persisted
- * GGUF, legacy MediaPipe, and per-model MediaPipe states to `not_installed`.
+ * legacy MediaPipe and per-model MediaPipe states to `not_installed`.
  */
 export async function deleteAllDownloadedLocalAiModels(): Promise<void> {
   const directoryPath = resolveMealInputAssistModelDirectoryPath();

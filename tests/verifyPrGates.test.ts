@@ -10,7 +10,12 @@ describe('verify-pr-gates.sh Machine Gates and Evidence Gate', () => {
   function runGate(args: string[] = [], env: Record<string, string> = {}) {
     return spawnSync('bash', [scriptPath, ...args], {
       cwd: testRepoDir,
-      env: { ...process.env, ...env },
+      env: {
+        ...process.env,
+        ALLOW_JULES_CHANGE: 'false',
+        ALLOW_TEST_DELETION: 'false',
+        ...env,
+      },
       encoding: 'utf-8',
     });
   }
@@ -369,6 +374,18 @@ describe('verify-pr-gates.sh Machine Gates and Evidence Gate', () => {
       const res = runGate(['HEAD~1...HEAD', '--pr-body', fullValidBody]);
       expect(res.status).toBe(1);
       expect(res.stdout).toContain('Deleted test file(s) detected in tests/');
+    });
+
+    it('テスト保護: ALLOW_TEST_DELETION=true 指定時はテストファイル削除を許可する', () => {
+      fs.unlinkSync(path.join(testRepoDir, 'tests/sample.test.ts'));
+      execGit('git add tests/sample.test.ts');
+      execGit('git commit -m "legitimate obsolete test deletion"');
+
+      const res = runGate(['HEAD~1...HEAD', '--pr-body', fullValidBody], {
+        ALLOW_TEST_DELETION: 'true',
+      });
+      expect(res.status).toBe(0);
+      expect(res.stdout).toContain('Test file deletion permitted via ALLOW_TEST_DELETION=true');
     });
 
     it('テスト弱体化検知: skip / xit / unittest.skip をブロックする', () => {

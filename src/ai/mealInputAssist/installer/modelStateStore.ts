@@ -1,6 +1,5 @@
 import {
   AppSettingsService,
-  type MealInputAssistModelStatusSetting,
   type MediaPipeModelStatusSetting,
 } from '../../../database/services/AppSettingsService';
 import {
@@ -8,60 +7,13 @@ import {
   MEDIAPIPE_CLASSIFIER_MODEL_IDS,
   type MediaPipeClassifierModelId,
 } from '../../../domain/ai/mediapipeModelIds';
-import {
-  MEAL_INPUT_ASSIST_MODEL_CONFIG,
-  MEDIAPIPE_CLASSIFIER_MODELS,
-  MEDIAPIPE_MODEL_CONFIG,
-} from '../modelConfig';
+import { MEDIAPIPE_CLASSIFIER_MODELS, MEDIAPIPE_MODEL_CONFIG } from '../modelConfig';
 
 export interface PersistedModelState<TStatus extends string> {
   status: TStatus;
   version: string | null;
   downloadedAt: number | null;
   errorMessage: string | null;
-}
-
-/** Reads persisted GGUF model status metadata from AppSettingsService. */
-export async function readMealInputAssistModelPersistedState(): Promise<
-  PersistedModelState<MealInputAssistModelStatusSetting>
-> {
-  const [status, version, downloadedAt, errorMessage] = await Promise.all([
-    AppSettingsService.getMealInputAssistModelStatus(),
-    AppSettingsService.getMealInputAssistModelVersion(),
-    AppSettingsService.getMealInputAssistModelDownloadedAt(),
-    AppSettingsService.getMealInputAssistModelErrorMessage(),
-  ]);
-
-  return { status, version, downloadedAt, errorMessage };
-}
-
-/** Persists ready state for the GGUF meal input assist model. */
-export async function persistMealInputAssistReadyState(): Promise<void> {
-  await Promise.all([
-    AppSettingsService.setMealInputAssistModelVersion(MEAL_INPUT_ASSIST_MODEL_CONFIG.version),
-    AppSettingsService.setMealInputAssistModelStatus('ready'),
-    AppSettingsService.setMealInputAssistModelDownloadedAt(Date.now()),
-    AppSettingsService.setMealInputAssistModelErrorMessage(null),
-  ]);
-}
-
-/** Persists error state for the GGUF meal input assist model. */
-export async function persistMealInputAssistErrorState(message: string): Promise<void> {
-  await Promise.all([
-    AppSettingsService.setMealInputAssistModelVersion(MEAL_INPUT_ASSIST_MODEL_CONFIG.version),
-    AppSettingsService.setMealInputAssistModelStatus('error'),
-    AppSettingsService.setMealInputAssistModelErrorMessage(message),
-  ]);
-}
-
-/** Resets persisted state for the GGUF meal input assist model to not_installed. */
-export async function persistMealInputAssistNotInstalledState(): Promise<void> {
-  await Promise.all([
-    AppSettingsService.setMealInputAssistModelVersion(null),
-    AppSettingsService.setMealInputAssistModelStatus('not_installed'),
-    AppSettingsService.setMealInputAssistModelDownloadedAt(null),
-    AppSettingsService.setMealInputAssistModelErrorMessage(null),
-  ]);
 }
 
 async function persistLegacyMediaPipeReadyState(version: string): Promise<void> {
@@ -158,10 +110,9 @@ export async function persistMediaPipeNotInstalledStateForModel(
   }
 }
 
-/** Resets persisted states for GGUF, legacy MediaPipe keys, and all active MediaPipe models. */
+/** Resets persisted states for legacy MediaPipe keys and all active MediaPipe models. */
 export async function persistAllLocalAiModelsNotInstalledState(): Promise<void> {
   await Promise.all([
-    persistMealInputAssistNotInstalledState(),
     persistLegacyMediaPipeNotInstalledState(),
     ...MEDIAPIPE_CLASSIFIER_MODEL_IDS.map(modelId =>
       persistMediaPipeNotInstalledStateForModel(modelId)

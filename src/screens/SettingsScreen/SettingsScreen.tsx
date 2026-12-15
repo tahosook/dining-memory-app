@@ -26,11 +26,7 @@ export default function SettingsScreen() {
   const dataManagement = useSettingsDataManagement();
   const otaUpdate = useSettingsOtaUpdate();
 
-  const {
-    loadAiInputAssistSetting,
-    reloadLocalAiSection,
-    handleDeleteAllModels: deleteAllAiModels,
-  } = aiAssist;
+  const { loadAiInputAssistSetting, reloadLocalAiSection } = aiAssist;
   const { loadComparisonLogSummary } = aiComparisonLogs;
   const { loadGeminiConfig } = geminiAssist;
   const { loadMediaPipeModelStatus } = mediaPipeDev;
@@ -51,11 +47,6 @@ export default function SettingsScreen() {
     ])
   );
 
-  const handleDeleteAllModels = useCallback(
-    () => deleteAllAiModels(loadMediaPipeModelStatus),
-    [deleteAllAiModels, loadMediaPipeModelStatus]
-  );
-
   return (
     <ScrollView style={settingsStyles.container} contentContainerStyle={settingsStyles.content}>
       <PrivacySection />
@@ -65,24 +56,7 @@ export default function SettingsScreen() {
         aiInputAssistEnabled={aiAssist.aiInputAssistEnabled}
         aiAssistSwitchDisabled={aiAssist.aiAssistSwitchDisabled}
         aiAssistDisabledReason={aiAssist.aiAssistDisabledReason}
-        modelDownloadProgress={aiAssist.modelDownloadProgress}
-        mealInputAssistModelStatus={aiAssist.mealInputAssistModelStatus}
-        mealInputAssistModelStatusLoading={aiAssist.mealInputAssistModelStatusLoading}
-        localAiRuntimeStatus={aiAssist.localAiRuntimeStatus}
-        localAiRuntimeStatusLoading={aiAssist.localAiRuntimeStatusLoading}
-        modelActionState={aiAssist.modelActionState}
-        visibleModelStatus={aiAssist.visibleModelStatus}
-        showDeleteAllModelsAction={aiAssist.showDeleteAllModelsAction}
-        runtimeReady={aiAssist.runtimeReady}
-        modelReady={aiAssist.modelReady}
-        mediaPipeRuntimeReady={aiAssist.mediaPipeRuntimeReady}
-        fallbackMediaPipeReady={aiAssist.fallbackMediaPipeReady}
-        canSwitchMediaPipeModel={aiAssist.canSwitchMediaPipeModel}
-        selectedMediaPipeModelId={aiAssist.selectedMediaPipeModelId}
         onToggleAiInputAssist={aiAssist.handleAiInputAssistToggle}
-        onSelectMediaPipeModel={aiAssist.handleSelectMediaPipeModel}
-        onModelDownload={aiAssist.handleModelDownload}
-        onDeleteAllModels={handleDeleteAllModels}
         comparisonLogSummary={aiComparisonLogs.comparisonLogSummary}
         comparisonLogSummaryLoading={aiComparisonLogs.comparisonLogSummaryLoading}
         comparisonLogActionState={aiComparisonLogs.comparisonLogActionState}
