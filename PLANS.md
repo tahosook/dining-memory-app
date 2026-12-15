@@ -15,29 +15,29 @@
 Review 画面で AI メモ下書きを要求してから表示までの体感待ち時間を短くし、manual save の邪魔をしない状態を維持する。
 
 ### Constraints
-- 外部送信を default にしない。
-- AI は user-triggered / optional / tap-to-apply のままにする。
-- runtime unavailable や model unavailable を mock fallback で隠さない。
-- raw AI output や厚い runtime metadata を保存しない。
+- 外部送信（任意 Gemini/Gemma）は default OFF を維持し、ローカル 3 モデル基盤のブロックや遅延の原因にしない。
+- AI 入力補助は optional であり、推論中・失敗時でも manual save と手入力保護を妨げない。
+- runtime unavailable や model unavailable をモック候補で隠さない。
+- raw AI output や厚い runtime metadata を `meals` テーブルへ保存しない（分析用比較ログは独立 DB `DiningMemoryAiComparison.db` へ最小テキストのみ記録）。
 
 ### Suggested Steps
-- 現在の stage 表示、downsized image、および capture review 中に `ExpoCameraView` を不透明なバックドロップの背後でマウント維持する実装を確認する。
+- 現在の比較 UI（経過秒表示・単独リトライ）、downsized image 共有、prewarm、および capture review 中に `ExpoCameraView` を不透明なバックドロップの背後でマウント維持する実装を確認する。
 - 待ち時間の律速が image preparation、model load、inference、normalization のどこかを切り分ける。
-- 既存 contract を変えずに、precheck、temporary file cleanup、progress update、provider call の小さな改善を行う。
+- 既存 contract を変えずに、precheck、temporary file cleanup、provider call の小さな改善を行う。
 - 失敗時も review 入力と保存導線が残ることを確認する。
 
 ### Read First
 - [docs/architecture/tech-spec.md](docs/architecture/tech-spec.md)
 - [docs/ux/screen-designs.md](docs/ux/screen-designs.md)
-- [docs/notes/local-ai-provider-spike.md](docs/notes/local-ai-provider-spike.md)
-- `src/hooks/cameraCapture/useMealInputAssist.ts`
-- `src/ai/mealInputAssist/`
-- `tests/useMealInputAssist.test.ts`
+- `src/hooks/cameraCapture/useMultiModelCaptureAssist.ts`
+- `src/ai/mealInputAssist/multiModelMealAssistRunner.ts`
+- `src/ai/mealInputAssist/geminiFlashLiteProvider.ts`
+- `tests/useMultiModelCaptureAssist.test.ts`
 
 ### Notes
-- すでに progress / remaining time 表示と review 中の背面マウント維持＋不透明バックドロップはある。
+- capture review 中の背面マウント維持＋不透明バックドロップ、prewarm、および共有 downsized image は実装済み。
 - 実測方法は要確認。
-- model / projector の配布や差し替え UI は current scope ではない。
+- model / projector の配布や差し替え UI は別計画で扱う。
 
 ## AIメモ下書きの品質改善
 
@@ -58,20 +58,21 @@ Review 画面で AI メモ下書きを要求してから表示までの体感待
 - 採用時 metadata が最小のままか確認する。
 
 ### Read First
-- [docs/notes/ai-input-assist-phase1.md](docs/notes/ai-input-assist-phase1.md)
 - [docs/architecture/tech-spec.md](docs/architecture/tech-spec.md)
 - [docs/ux/screen-designs.md](docs/ux/screen-designs.md)
-- `src/ai/mealInputAssist/localRuntimePrototype.ts`
-- `src/ai/mealInputAssist/normalizer.ts`
-- `src/ai/mealInputAssist/policy.ts`
+- `src/ai/mealInputAssist/mediapipeStaticImageNormalizer.ts`
+- `src/ai/mealInputAssist/mediapipeLabelMappings.ts`
+- `src/ai/mealInputAssist/geminiFlashLiteProvider.ts`
+- `src/hooks/cameraCapture/useMultiModelCaptureAssist.ts`
 - `src/components/screens/camera/CaptureReview.tsx`
-- `src/components/common/MealInputAssistSection.tsx`
+- `src/components/screens/camera/MultiModelAssistSection.tsx`
 - `tests/CameraScreen.test.tsx`
 - `tests/mealInputAssistNormalizer.test.ts`
+- `tests/geminiFlashLiteProvider.test.ts`
 
 ### Notes
-- 「面白さ」は要確認。まずは実用性、過剰な断定の回避、採用しやすさを優先する。
-- 外部 AI を使う案は local-first 方針と privacy 方針を再確認してから扱う。
+- 「面白さ」は要確認。まずは比較ログ（`scripts/analyze_ai_model_comparison_logs.py`）の傾向を踏まえ、実用性、過剰な断定の回避、採用しやすさを優先する。
+- 外部 AI（任意 Gemini / Gemma）を扱う変更は local-first 方針と EXIF 除去・API キー隔離契約を維持する。
 
 ## 統計画面改善
 
@@ -96,7 +97,7 @@ Stats 画面を、保存件数の確認だけでなく「振り返り」に使�
 - [docs/domain/database-design.md](docs/domain/database-design.md)
 - `src/screens/StatsScreen/StatsScreen.tsx`
 - `src/database/services/MealService.ts`
-- `tests/StatsSettingsScreens.test.tsx`
+- `tests/StatsScreen.test.tsx`
 
 ### Notes
 - period tabs、reflection text、balance bar、Top 3 ranking は実装済み。

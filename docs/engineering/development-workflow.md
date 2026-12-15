@@ -52,7 +52,7 @@ To prevent double-maintenance overhead and synchronization drift between GitHub 
 
 6. **ID Distinction Rule (Internal Doc ID vs. GitHub Issue Number)**:
    - The sequence number in `docs/issues/issue-XX-*.md` (`XX`) is an internal repository document ID, **not** the GitHub Issue number.
-   - For example, `issue-01` maps to GitHub Issue #73, and `issue-12` is an internal document ID where the corresponding GitHub Issue is not yet filed (unrelated to GitHub PR/Issue #12).
+   - For example, `issue-01` maps to GitHub Issue #73, and `issue-12` is an internal document ID mapped to `GitHub Issue #109` (unrelated to GitHub PR/Issue #12).
    - In all `docs/issues/` headers, explicitly specify both `- **内部ドキュメントID**: issue-XX` and `- **対応 GitHub Issue**: GitHub Issue #YY` (or `未起票`).
    - Always refer to GitHub Issues with the full prefix `GitHub Issue #YY` to prevent AI agents and contributors from conflating internal doc numbers with GitHub issue numbers.
 
@@ -72,10 +72,10 @@ To prevent double-maintenance overhead and synchronization drift between GitHub 
 ```mermaid
 flowchart TD
     subgraph P1["1. 計画フェーズ"]
-        A["Antigravity Argon (/plan)<br/>計画作成"] --> M1["Muse<br/>計画レビュー・合意"]
+        A["Antigravity Neon (/plan)<br/>計画作成"] --> M1["Muse<br/>計画レビュー・合意"]
     end
     subgraph P2["2. 実装・検証・PR起票フェーズ"]
-        G["Gemini 3.8 Flash High<br/>トピックブランチ作成・実装・npm run verify・PR作成<br/>（※マージ禁止）"]
+        G["Gemini 4 Hydrogen High<br/>トピックブランチ作成・実装・npm run verify・PR作成<br/>（※マージ禁止）"]
     end
     subgraph P3["3. 外部レビューフェーズ"]
         R1["ChatGPT (dining-memory-app)<br/>設計条件チェックリスト＆diff照合"]
@@ -98,7 +98,7 @@ flowchart TD
 ```
 
 ### 1. 計画フェーズ (Planning)
-- **担当**: Antigravity の **Argon**（`/plan`）が作成し、**Muse** がレビューする。
+- **担当**: Antigravity の **Neon**（`/plan`）が作成し、**Muse** がレビューする。
 - **責務**:
   - 現状の課題と客観的事実の調査。
   - 設計条件チェックリスト（Design Criteria Checklist）、スコープ境界、検証方針の策定。
@@ -106,7 +106,7 @@ flowchart TD
   - 計画合意後、実装フェーズへハンドオフする。
 
 ### 2. 実装フェーズ (Implementation)
-- **担当**: **Gemini 3.8 Flash High**
+- **担当**: **Gemini 4 Hydrogen High**
 - **責務**:
   - トピックブランチ（`feat/*`, `fix/*`, `docs/*` 等）の作成。
   - 計画で合意された設計条件に従ったコード・ドキュメントの実装。
@@ -130,7 +130,7 @@ flowchart TD
 - **責務**:
   - ChatGPT および Grok から PR に投稿された各指摘事項について、実際のコードベースおよびテストと照合して裏取り（事実確認・妥当性検証）を行う。
   - 修正が必要な論点・対応方針を整理し、**オーナーの承認**を得る。
-  - オーナー承認を得た修正方針を実装担当（Gemini 3.8 Flash High）へ伝達し、修正と再検証（`npm run verify`）を指示する。
+  - オーナー承認を得た修正方針を実装担当（Gemini 4 Hydrogen High）へ伝達し、修正と再検証（`npm run verify`）を指示する。
 
 ### 5. マージフェーズ (Merge)
 - **マージ判断（厳守）**: **マージ判断はオーナーのみが行う（オーナー専権）**。AI エージェントが自律的にマージ判断を下すことは禁止。
@@ -200,7 +200,7 @@ PR を起票する際は、CI の Evidence Gate（`verify:pr-gates`）で検査�
 - Run the most relevant checks for the change.
 - For behavior changes, verify the affected path with tests.
 - For type or interface changes, run type checking or the narrowest equivalent validation.
-- For docs-only changes, confirm links and structure are correct (`npm run check:docs`).
+- For docs-only changes, verify links, filenames, and spec drift with `npm run check:docs` (and `npm run verify:pr-gates` / `npm run verify` before PR creation so CI status checks remain green).
 
 ## Review Gate
 - **PR 作成時の標準検証コマンド (Standard PR Gate)**: **`npm run verify`**

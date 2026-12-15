@@ -19,6 +19,11 @@
 ### 意図して変更しなかったこと (Out of Scope)
 <!-- ついでにリファクタリングしなかった周辺コードを明記 -->
 
+### 設計条件チェックリスト (Design Criteria Checklist)
+<!-- 計画で合意された仕様・境界条件・レビュアー照合基準を記載 -->
+- [ ] 条件1:
+- [ ] 条件2:
+
 ---
 
 ## 4. 関連 Issue (Related Issues)
@@ -37,6 +42,6 @@
 - [ ] Updated canonical docs if UX, schema, conventions, or behavior changed
 
 ## 6. 検証チェックリスト (Verification Checklist)
-- [ ] `npm run verify` (runs all gates: verify:pr-gates, check:docs, format:check, lint, type-check, test)
-- [ ] または個別検証: `npm run verify:pr-gates`, `npm run check:docs`, `npm run lint`, `npm test`
+- [ ] `npm run verify` (runs all 10 gates: verify:pr-gates, check:react-versions, check:deps, check:docs, format:check, lint, type-check, check:expo-doctor, test, test:python:fast)
+- [ ] または個別検証（対話フェーズ・docs-only 確認時）: `npm run verify:quick`, `npm run check:docs`, `npm run verify:pr-gates`
 

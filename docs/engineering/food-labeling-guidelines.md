@@ -12,7 +12,7 @@
 
 Dining Memory 全体の目的は、食事やお酒の写真を「あとで思い出せる記録」に変えることにある。  
 AI は capture review 上の optional な入力補助であり、manual save を妨げてはいけない。  
-MediaPipe path は separate path として扱い、将来 rich classifier result が出ても UI には suggestion 形へ正規化し、保存時 AI metadata は thin に保つ。
+ラベル探索・教師データ作成スクリプト側ではアプリ本体のランタイム選択や永続化契約に関与せず、MediaPipe 分類結果も UI には suggestion 形へ正規化し、保存時 AI metadata は thin に保つ。
 
 ## Current State
 - `scripts/explore-food-labels.py` は、主料理を拾うためのラベル提案と、高頻度 `broad_primary` の具体化を担当する。
@@ -55,7 +55,7 @@ MediaPipe path は separate path として扱い、将来 rich classifier result
 - アプリ本体の UX 問題までこのスクリプトに背負わせない。
 - capture review の optional assist という AI の位置づけを崩さない。
 - manual save を妨げる前提で分類器や review flow を設計しない。
-- MediaPipe path を app 全体の default runtime や永続化契約の中心にしない。
+- 探索・ラベリングスクリプト側の改修からアプリ本体の default runtime 切替や永続化契約を変更しない。
 - 最終分類精度の追求や厚い AI metadata 保存を、このスクリプト群の責務にしない。
 
 ### 今後むやみに崩さない出力契約

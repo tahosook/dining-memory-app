@@ -1,0 +1,4 @@
+# Exclude historical/archived directories from default ripgrep searches.
+# Use `rg --no-ignore` when intentionally inspecting retired or historical records.
+docs/deprecated/
+docs/working/
