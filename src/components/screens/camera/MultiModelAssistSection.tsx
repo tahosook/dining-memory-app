@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import {
   formatGeminiModelComparisonTitle,
@@ -61,6 +61,7 @@ export interface MultiModelAssistUiProps {
   testIDPrefix?: string;
   onRun?: () => Promise<void>;
   onRetry: () => Promise<void>;
+  onRetryGemini?: () => Promise<void>;
   onAdoptModel: (modelId: ComparisonModelId) => void;
   onSelectNone: () => void;
   onSelectMealNameChip: (suggestion: MealInputAssistTextSuggestion, rank: number) => void;
@@ -88,6 +89,7 @@ export function buildMultiModelAssistUiProps(
     ...(assist.testIDPrefix !== undefined ? { testIDPrefix: assist.testIDPrefix } : {}),
     ...(assist.onRun !== undefined ? { onRun: assist.onRun } : {}),
     onRetry: assist.onRetry,
+    ...(assist.onRetryGemini !== undefined ? { onRetryGemini: assist.onRetryGemini } : {}),
     onAdoptModel: assist.onAdoptModel,
     onSelectNone: assist.onSelectNone,
     onSelectMealNameChip: assist.onSelectMealNameChip,
@@ -127,11 +129,17 @@ function formatGeminiErrorSummary(errorCode: string | null, errorMessage: string
   }
 }
 
-function formatPredictionSummary(entry: MultiModelPredictionEntry): string {
+function formatPredictionSummary(
+  entry: MultiModelPredictionEntry,
+  geminiElapsedSeconds?: number
+): string {
   switch (entry.status) {
     case 'idle':
       return '待機中';
     case 'running':
+      if (entry.modelId === 'gemini_flash_lite' && geminiElapsedSeconds !== undefined) {
+        return `解析中... (${geminiElapsedSeconds}秒)`;
+      }
       return '解析中...';
     case 'not_installed':
       return '未導入（設定画面で取得）';
@@ -167,6 +175,7 @@ export const MultiModelAssistSection: React.FC<MultiModelAssistUiProps> = ({
   testIDPrefix = 'multi-model',
   onRun,
   onRetry,
+  onRetryGemini,
   onAdoptModel,
   onSelectNone,
   onSelectMealNameChip,
@@ -175,11 +184,30 @@ export const MultiModelAssistSection: React.FC<MultiModelAssistUiProps> = ({
 }) => {
   const isLight = variant === 'light';
   const hasGeminiEntry = Boolean(predictions.gemini_flash_lite);
+  const isGeminiRunning = predictions.gemini_flash_lite?.status === 'running';
   const showGeminiCopy = geminiEnabled || hasGeminiEntry;
   const activeGeminiModelId = normalizeGeminiModelId(
     predictions.gemini_flash_lite?.modelVersion ?? geminiModelId
   );
   const geminiShortName = formatGeminiModelShortName(activeGeminiModelId);
+  const [geminiElapsedSeconds, setGeminiElapsedSeconds] = useState(0);
+
+  useEffect(() => {
+    if (!isGeminiRunning) {
+      setGeminiElapsedSeconds(0);
+      return undefined;
+    }
+
+    const startedAt = Date.now();
+    setGeminiElapsedSeconds(0);
+    const interval = setInterval(() => {
+      setGeminiElapsedSeconds(Math.max(0, Math.floor((Date.now() - startedAt) / 1000)));
+    }, 1000);
+
+    return () => {
+      clearInterval(interval);
+    };
+  }, [isGeminiRunning]);
 
   if (availability.kind === 'disabled') {
     return (
@@ -291,7 +319,90 @@ export const MultiModelAssistSection: React.FC<MultiModelAssistUiProps> = ({
           }
           const adoptable = isModelAdoptable(entry);
           const isAdopted = selection.kind === 'adopted' && selection.modelId === modelId;
-          const summary = formatPredictionSummary(entry);
+          const summary = formatPredictionSummary(
+            entry,
+            modelId === 'gemini_flash_lite' ? geminiElapsedSeconds : undefined
+          );
+          const showGeminiRetry =
+            modelId === 'gemini_flash_lite' && entry.status === 'error' && Boolean(onRetryGemini);
+
+          const rowContent = (
+            <View style={styles.modelRowContent}>
+              <View style={[styles.modelBadge, isLight && lightStyles.modelBadge]}>
+                <Text
+                  style={[styles.modelBadgeText, isLight && lightStyles.modelBadgeText]}
+                  testID={`${testIDPrefix}-badge-${modelId}`}
+                >
+                  {MODEL_BADGES[modelId]}
+                </Text>
+              </View>
+              <View style={styles.summaryContainer}>
+                {modelId === 'gemini_flash_lite' ? (
+                  <Text
+                    style={[styles.geminiModelTag, isLight && lightStyles.geminiModelTag]}
+                    numberOfLines={1}
+                    testID={`${testIDPrefix}-gemini-model-name`}
+                  >
+                    {geminiShortName}
+                  </Text>
+                ) : null}
+                {entry.status === 'running' ? (
+                  <View style={styles.runningInline}>
+                    <ActivityIndicator
+                      size="small"
+                      color={isLight ? Colors.primary : Colors.white}
+                    />
+                    <Text
+                      style={[styles.summaryMuted, isLight && lightStyles.summaryMuted]}
+                      testID={`${testIDPrefix}-summary-${modelId}`}
+                    >
+                      {summary}
+                    </Text>
+                  </View>
+                ) : (
+                  <Text
+                    style={[
+                      styles.summaryText,
+                      isLight && lightStyles.summaryText,
+                      (!adoptable || entry.status !== 'success') && [
+                        styles.summaryMuted,
+                        isLight && lightStyles.summaryMuted,
+                      ],
+                    ]}
+                    numberOfLines={
+                      entry.modelId === 'gemini_flash_lite' && entry.status === 'error' ? 3 : 2
+                    }
+                    testID={`${testIDPrefix}-summary-${modelId}`}
+                  >
+                    {summary}
+                  </Text>
+                )}
+              </View>
+            </View>
+          );
+
+          if (showGeminiRetry) {
+            return (
+              <View
+                key={modelId}
+                style={[styles.modelRow, isLight && lightStyles.modelRow]}
+                testID={`${testIDPrefix}-row-${modelId}`}
+              >
+                {rowContent}
+                <TouchableOpacity
+                  style={[styles.retryButton, isLight && lightStyles.retryButton]}
+                  onPress={onRetryGemini}
+                  testID={`${testIDPrefix}-gemini-retry-button`}
+                  accessibilityRole="button"
+                  accessibilityLabel="Geminiだけ再試行"
+                >
+                  <Text style={[styles.retryButtonText, isLight && lightStyles.retryButtonText]}>
+                    再試行
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            );
+          }
 
           return (
             <TouchableOpacity
@@ -309,55 +420,7 @@ export const MultiModelAssistSection: React.FC<MultiModelAssistUiProps> = ({
               accessibilityLabel={`${getComparisonModelTitle(modelId, activeGeminiModelId)}: ${summary}`}
               accessibilityState={{ selected: isAdopted, disabled: !adoptable }}
             >
-              <View style={styles.modelRowContent}>
-                <View style={[styles.modelBadge, isLight && lightStyles.modelBadge]}>
-                  <Text
-                    style={[styles.modelBadgeText, isLight && lightStyles.modelBadgeText]}
-                    testID={`${testIDPrefix}-badge-${modelId}`}
-                  >
-                    {MODEL_BADGES[modelId]}
-                  </Text>
-                </View>
-                <View style={styles.summaryContainer}>
-                  {modelId === 'gemini_flash_lite' ? (
-                    <Text
-                      style={[styles.geminiModelTag, isLight && lightStyles.geminiModelTag]}
-                      numberOfLines={1}
-                      testID={`${testIDPrefix}-gemini-model-name`}
-                    >
-                      {geminiShortName}
-                    </Text>
-                  ) : null}
-                  {entry.status === 'running' ? (
-                    <View style={styles.runningInline}>
-                      <ActivityIndicator
-                        size="small"
-                        color={isLight ? Colors.primary : Colors.white}
-                      />
-                      <Text style={[styles.summaryMuted, isLight && lightStyles.summaryMuted]}>
-                        {summary}
-                      </Text>
-                    </View>
-                  ) : (
-                    <Text
-                      style={[
-                        styles.summaryText,
-                        isLight && lightStyles.summaryText,
-                        (!adoptable || entry.status !== 'success') && [
-                          styles.summaryMuted,
-                          isLight && lightStyles.summaryMuted,
-                        ],
-                      ]}
-                      numberOfLines={
-                        entry.modelId === 'gemini_flash_lite' && entry.status === 'error' ? 3 : 2
-                      }
-                      testID={`${testIDPrefix}-summary-${modelId}`}
-                    >
-                      {summary}
-                    </Text>
-                  )}
-                </View>
-              </View>
+              {rowContent}
 
               <View
                 style={[
