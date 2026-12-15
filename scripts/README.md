@@ -1,7 +1,7 @@
 # Scripts Catalog (scripts/)
 
 ## Meta
-- Purpose: `scripts/` 配下に実在する全スクリプト群（MediaPipe 関連 32 本および共通・ツール 12 本、計 44 本）の役割、入出力、実行例、および対応テストスイートを一覧化するカタログ。
+- Purpose: `scripts/` 配下に実在する全スクリプト群（MediaPipe 関連 32 本および共通・ツール 13 本、計 45 本）の役割、入出力、実行例、および対応テストスイートを一覧化するカタログ。
 - Audience: ML/パイプライン開発者、保守者、AI エージェント。
 - Update trigger: `scripts/` 配下にスクリプトやテストを追加・変更・削除したとき。
 - Related docs: [docs/engineering/mediapipe-overview.md](../docs/engineering/mediapipe-overview.md), [docs/engineering/context-map.md](../docs/engineering/context-map.md), [docs/engineering/golden-test-set-v2-specification.md](../docs/engineering/golden-test-set-v2-specification.md)
@@ -10,7 +10,7 @@
 
 ## 1. 概要
 
-`scripts/` には、MediaPipe 食事分類モデルの学習・評価・配布、疑似ラベルのブラインド監査・採用、データセット検証、ラベル探索、および食事分類刷新（Step 1 & Step 2）を行うためのスクリプト群（計 32 本）と、プロジェクト共通の CI・ガバナンス・ビルド・保守・分析用スクリプト群（計 12 本）の合計 44 本が配置されています。
+`scripts/` には、MediaPipe 食事分類モデルの学習・評価・配布、疑似ラベルのブラインド監査・採用、データセット検証、ラベル探索、および食事分類刷新（Step 1 & Step 2）を行うためのスクリプト群（計 32 本）と、プロジェクト共通の CI・ガバナンス・ビルド・保守・分析用スクリプト群（計 13 本）の合計 45 本が配置されています。
 
 ---
 
@@ -90,16 +90,15 @@
 
 ---
 
-## 3. プロジェクト共通 / ガバナンス / ビルド / ツール関連スクリプト (参考・12 本)
+## 3. プロジェクト共通 / ガバナンス / ビルド / ツール関連スクリプト (参考・13 本)
 
 | スクリプト名 | 役割 / 責務 | 主要な用途 | 実行コマンド例 |
 |---|---|---|---|
 | `analyze_ai_model_comparison_logs.py` | 設定画面から書き出した AI モデル比較ログ（JSONL）を集計し、`mealId` 単位の上書き統合・由来区分（`capture_only` / `capture_overwritten_by_edit` / `edit_only_no_capture_log`）・ローカル3モデル＋任意 Gemini 候補別の採用率（全件比/実行内比）・最終確定値一致率・遅延 p50/p95・下書き残存/編集率・改善ギャップを Markdown/JSON 出力する。 | PC でのモデル精度比較・語彙ギャップ分析 (`test_analyze_ai_model_comparison_logs.py` 対応) | `python3 scripts/analyze_ai_model_comparison_logs.py dining-memory-ai-comparison-*.jsonl` |
-|---|---|---|---|
 | `verify-pr-gates.sh` | PR 作成時の機械的ガバナンス（差分ゼロ拒否、テスト削除拒否、Evidence Gate 等）を検証する。 | CI / ローカル PR 事前検査 | `bash ./scripts/verify-pr-gates.sh` |
 | `verify-ota-compatibility.sh` | OTA (EAS Update) 配信前に `lib/check-native-changes.cjs` を使ってネイティブファイル変更やパッケージ単位の依存差分を検査し、不適合または判定不能な更新を遮断する。 | CI / OTA 配信事前検査 (`npm run update:check`) | `bash ./scripts/verify-ota-compatibility.sh` |
 | `lib/check-native-changes.cjs` | `package.json` / `package-lock.json` の変更を依存スコープにかかわらずパッケージ単位（Tier 1／ビルドツール判定＋`node_modules` ネイティブ構造検査＋fail-closed）で検証する共通判定モジュール。 | OTA ゲート・CI `native-build` フィルタ（preflight／install 後判定）共用 | `node ./scripts/lib/check-native-changes.cjs --mode ota --base origin/main` |
-| `check-docs.cjs` | ドキュメントのリンク切れ、メタ情報、Canonical docs 整合性を機械的検査する。 | CI (`npm run check:docs`) | `node ./scripts/check-docs.cjs` |
+| `check-docs.cjs` | Canonical docs 実在確認、内部相対リンク切れ、退役仕様語・ツール中立性違反を機械的検査する。 | CI (`npm run check:docs`) | `node ./scripts/check-docs.cjs` |
 | `check-react-versions.cjs` | `react` と `react-dom` のバージョン一致を機械的検査する。 | CI (`npm run check:react-versions`) | `node ./scripts/check-react-versions.cjs` |
 | `build-android-release.sh` | Android リリース APK のビルドと同梱モデル検証を行う。 | ローカル / CI ビルド (`npm run build:android:release`) | `bash ./scripts/build-android-release.sh` |
 | `install-android-artifact.sh` | ビルドした Android APK を adb 経由で実機にインストールする。 | ローカル実機検証 (`npm run install:android:release`) | `bash ./scripts/install-android-artifact.sh` |
@@ -146,13 +145,13 @@
 | `test_mediapipe_labeling_loop.py` | 12 | `mediapipe_labeling_loop.py` | ループ制御、executor 連携、停止条件 |
 | `test_generate_github_status.py` | 14 | `generate_github_status.py` | GitHub ステータス生成ユーティリティ |
 | `test_train_mediapipe_model.py` | 4 | `train-mediapipe-model.py` | MobileNet V2 仕様生成、KerasLayer ハンドリング、パラメータ検証 |
-| **合計** | **338** | — | — |
+| **合計** | **340** | — | — |
 
 ---
 
 ## 5. テスト実行方法
 
-Python テストスイート（全 338 件）は、標準ライブラリ `unittest` で実行可能です。
+Python テストスイート（全 340 件）は、標準ライブラリ `unittest` で実行可能です。
 ```bash
 python3 -m unittest discover -s scripts/tests -p 'test_*.py'
 # または npm スクリプト
@@ -160,5 +159,5 @@ npm run test:python:fast
 ```
 
 > **Note**:
-> - `npm run test:python:fast` は標準ライブラリのみで動作する軽量テスト群（全 338 件）を実行し、CI（GitHub Actions）および `npm run verify` で自動実行されます。`npm run test:python` は将来の重い ML 統合テストの拡張用に準備されています。
+> - `npm run test:python:fast` は標準ライブラリのみで動作する軽量テスト群（全 340 件）を実行し、CI（GitHub Actions）および `npm run verify` で自動実行されます。`npm run test:python` は将来の重い ML 統合テストの拡張用に準備されています。
 > - `run-autonomous-model-improvement.sh` 内の評価コマンドは `EVALUATE_MODEL_CMD`（デフォルト: `uv run --python .venv_mediapipe python scripts/evaluate-mediapipe-model.py`）で制御されます。テスト時は環境変数でモック評価スクリプトを注入できるため、CI 上で `.venv_mediapipe` や重い ML 依存関係がなくても独立してゲート検証が可能です。

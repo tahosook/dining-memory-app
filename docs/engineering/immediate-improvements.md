@@ -31,11 +31,11 @@
 ### CI とローカル gate の常設運用を定着させる
 - status: done
 - 問題点: standard gate は文書にある一方、GitHub Actions と pre-commit / pre-push 相当が未整備でした。
-- 現状: `.github/workflows/ci.yml` が `main` push / pull request で `npm ci`, `npm run lint`, `npm run type-check`, `npm test -- --runInBand` を実行します。
+- 現状: `.github/workflows/ci.yml` が `main` push / pull request で `static-analysis`（`verify-pr-gates`, `check:react-versions`, `check:deps`, `check:docs`, `type-check`, `lint`, `format:check`, `check:expo-doctor`）、`test`（`test:coverage`, `test:python:fast`）、条件付き `native-build`（`build:android:debug`）の 3 ジョブを実行します。
 - リスク: 手元では通っていたつもりの lint/type-check/test 不整合が main に入りやすくなります。
 - 推奨修正: GitHub Actions CI を main 向けに常設し、必要なら次段階で `pre-commit` / `pre-push` の軽量フックを追加します。
 - 関連ファイル: [docs/engineering/development-workflow.md](development-workflow.md), [package.json](../../package.json), [.github/workflows/ci.yml](../../.github/workflows/ci.yml)
-- 導入後の確認方法: pull request で `npm ci`, `npm run lint`, `npm run type-check`, `npm test -- --runInBand` が自動実行されることを確認します。
+- 導入後の確認方法: pull request で 3 ジョブの自動実行および `npm run verify` 相当が通過することを確認します。
 
 ## Medium
 ### Search 詳細表示のタブ切り替えを減らす
@@ -51,7 +51,7 @@
 - 問題点: 画像縮小には現在 `@bam.tech/react-native-image-resizer` を使っており、Expo 標準機能ではまだ置き換えていません。
 - リスク: 将来の Expo / New Architecture 更新時に、native module 側の互換性確認が必要になります。
 - 推奨修正: 現状は doctor の targeted exclude を scoped package 名に合わせて維持しつつ、今後は Expo 標準機能で同等処理に寄せられるかを継続確認します。
-- 関連ファイル: [package.json](../../package.json), [src/hooks/cameraCapture/useCameraCapture.ts](../../src/hooks/cameraCapture/useCameraCapture.ts)
+- 関連ファイル: [package.json](../../package.json), [src/media/photoStorage.ts](../../src/media/photoStorage.ts), [src/media/mealThumbnail.ts](../../src/media/mealThumbnail.ts), [src/utils/mealPhotoRotation.ts](../../src/utils/mealPhotoRotation.ts), [src/ai/mealInputAssist/preparedPhoto.ts](../../src/ai/mealInputAssist/preparedPhoto.ts), [src/ai/mealInputAssist/geminiFlashLiteProvider.ts](../../src/ai/mealInputAssist/geminiFlashLiteProvider.ts)
 - 導入後の確認方法: `npx expo-doctor` が他の warning なしで通る状態を維持しつつ、代替候補で同等の画像縮小ができるかを別ブランチで試します。
 
 ### 端末実機の smoke test を最低限ルーチン化する
@@ -69,12 +69,12 @@
 - 現状: 本アプリは `expo-file-system` を使用しているが、現在のコードベースではアップロード機能を使用していません。
 - リスク: 将来アップロード機能を追加する際、ユーザー入力をそのままフィールド名やファイル名に使用すると脆弱性が露出する可能性があります。
 - 推奨修正: アップロード機能を追加する場合は、フィールド名・パラメータ・ファイル名に対して CRLF 文字のエスケープを行うか、信頼できる固定値のみを使用する。`expo-file-system` のアップデートで修正版がリリースされるまで、ユーザー入力を直接使用しない方針を維持します。
-- 関連ファイル: [package.json](../../package.json), [node_modules/expo-file-system/ios/FileSystemUploadTask.swift](../../node_modules/expo-file-system/ios/FileSystemUploadTask.swift)
+- 関連ファイル: [package.json](../../package.json), `node_modules/expo-file-system/ios/FileSystemUploadTask.swift`（インストール後の参照先）
 - 導入後の確認方法: `grep -r "uploadTask\|UploadTask\|upload" src/` でアップロードコードが追加されていないことを確認します。
 
 ### アイコン assets の生成手順を repo 内に残す
-- status: open
-- 問題点: PNG assets だけがあると、後で色味や構図を微調整したいときに再現性が落ちます。
-- リスク: asset 差し替えが属人的になり、adaptive icon と通常 icon の整合が崩れやすくなります。
-- 推奨修正: stdlib-only script で icon を再生成できる状態を維持し、必要なら簡単な使用手順も README に追記します。
+- status: done
+- 解消済みの問題: PNG assets だけがあると、後で色味や構図を微調整したいときに再現性が落ちていました。
+- 現状: Python 標準ライブラリのみでアプリアイコン・スプラッシュ画像を再生成できる `scripts/generate-icons.py` を配備済み（[scripts/README.md](../../scripts/README.md) 参照）。
+- 維持方針: stdlib-only script で icon を再生成できる状態を維持します。
 - 関連ファイル: `scripts/generate-icons.py`, [assets/icon.png](../../assets/icon.png), [assets/adaptive-foreground.png](../../assets/adaptive-foreground.png), [assets/adaptive-monochrome.png](../../assets/adaptive-monochrome.png)

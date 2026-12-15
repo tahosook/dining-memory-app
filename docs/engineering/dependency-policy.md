@@ -68,17 +68,17 @@ Dependabot の通常更新からは **完全に `ignore`** します。
 | `expo-*` (全16パッケージ)<br>*(camera, file-system, image-picker, sqlite, updates 等)* | Expo Native Modules | Expo SDK と 1対1 でネイティブ実装が結合。メジャー更新は新 SDK 向け。 |
 | `@expo/vector-icons` | Expo Asset | Expo SDK のバンドルアイコンアセット。 |
 | `react`, `react-dom` | Core Runtime | Expo SDK 58 が指定する React 19.3.0 に固定。 |
-| `react-native` | Core Runtime | Expo SDK 58 が指定する React Native 0.88.1 に固定。 |
+| `react-native` | Core Runtime | Expo SDK 58 が指定する React Native 0.88.2 に固定。 |
 | `react-test-renderer` | React Testing | `react` と同一バージョン（19.3.0）である必要あり。 |
 | `@types/react` | Type Definitions | `react` バージョンと整合させる必要あり。 |
 | `react-native-web` | Web Runtime | Expo / React Native Web 実装。Expo SDK バージョンに追従。 |
 | `react-native-gesture-handler` | Bundled Native Module | Expo SDK 58 では `~3.3.0` に固定。 |
 | `react-native-reanimated` | Bundled Native Module | Expo SDK 58 では `4.7.1` に固定。C++ ネイティブランタイム含む。 |
-| `react-native-screens` | Bundled Native Module | Expo SDK 58 では `~4.30.0` に固定。Fragment / Activity ネイティブ連携。 |
-| `react-native-safe-area-context` | Bundled Native Module | Expo SDK 58 では `~5.10.1` に固定。ネイティブ Inset 連携。 |
+| `react-native-screens` | Bundled Native Module | Expo SDK 58 では `~4.31.0` に固定。Fragment / Activity ネイティブ連携。 |
+| `react-native-safe-area-context` | Bundled Native Module | Expo SDK 58 では `~5.11.1` に固定。ネイティブ Inset 連携。 |
 | `react-native-worklets` | Bundled Native Module | Expo SDK 58 では `0.13.0` に固定。Reanimated 依存。 |
 | `llama.rn` | Out-of-tree Native Module | ローカル AI 推論用 C++ / CMake / NDK ネイティブライブラリ。 |
-| `react-native-zip-archive` | Out-of-tree Native Module | モデル展開用ネイティブ ZIP ライブラリ。 |
+| `react-native-zip-archive` | Out-of-tree Native Module | バックアップ・復元（`BackupService`）用ネイティブ ZIP ストリーミングライブラリ。 |
 | `@bam.tech/react-native-image-resizer` | Out-of-tree Native Module | 画像回転・リサイズ用 Android/iOS ネイティブコード含む。 |
 | `jest-expo` | Expo Testing Preset | Expo SDK 58 バンドル。Jest 30 / RN preset と厳格に結合。 |
 
@@ -160,11 +160,7 @@ CI の単体テストを通過してもネイティブ連携や間接的な依�
 Expo SDK のメジャーバージョンアップ（例: SDK 57 → SDK 58）は、Dependabot ではなく **多エージェント開発ワークフロー（[AGENTS.md](../../AGENTS.md) および [docs/engineering/development-workflow.md](development-workflow.md)）に基づく計画的メンテナンスタスク** として実行します。
 
 ### 多エージェント分担と進行体制
-- **計画 (Planning)**: Antigravity の **Argon**（`/plan`）が本手順書とリリースノートに基づき計画を策定し、**Muse** がレビュー・合意する。
-- **実装・検証・PR起票 (Implementation)**: **Gemini 3.8 Flash High** が以下の手順書（Steps 1〜14）に沿って作業ブランチでアップグレードと検証（`npm run verify` および `npm run build:android:debug`）を実施し、PR 本文に必須 4 セクションと設計条件チェックリストを記載して PR を起票する（**実装担当はマージを行わない**）。
-- **外部レビュー (Review)**: **ChatGPT** および **Grok**（プロジェクト: `dining-memory-app`）が PR 本文の設計条件チェックリストとコード・依存差分を照合して PR へ直接レビューを投稿する。
-- **仲介・検証 (Mediation & Verification)**: **Muse** が指摘を実コード・ビルドログで裏取りし、修正方針をまとめてオーナー承認を得てから実装側へ修正指示を伝達する。
-- **マージ (Merge)**: **オーナー判断**のもと、**Muse** が GitHub 経由でマージを実行し、当該機能の Antigravity 会話へ完了を一報する。
+本作業のロール・担当モデル・承認フローは [AGENTS.md](../../AGENTS.md) および [docs/engineering/development-workflow.md](development-workflow.md#multi-agent-roles--end-to-end-workflow-多エージェント開発ワークフローと役割分担) の正本定義に従う（計画担当 + Muse レビュー → 実装担当による作業ブランチ検証/`npm run verify`＋`npm run build:android:debug`＋PR起票［マージ禁止］ → ChatGPT/Grok 照合レビュー → Muse 裏取り・オーナー承認 → オーナー判断のもと Muse 実行マージ）。
 
 ### 前提条件
 - リリース検知: GitHub の [expo/expo Releases](https://github.com/expo/expo/releases)（Releases only Watch）または [Expo Changelog](https://expo.dev/changelog)。
@@ -221,7 +217,7 @@ npm run build:android:debug
 #     - ローカル AI 推論 (llama.rn)
 #     - バックアップ / リストア (expo-file-system, react-native-zip-archive)
 
-# 14. 変更差分の確認と PR 作成 (Gemini 3.8 Flash High)
+# 14. 変更差分の確認と PR 作成 (実装担当)
 #     - package.json / package-lock.json / android/ 設定差分を確認
 #     - ローカル標準フルゲート (npm run verify) およびネイティブ検証 (npm run build:android:debug) の exit 0 を確認
 #     - PR 本文に必須 4 セクション（Problem / Evidence / Expected Impact / Out of Scope）および「設計条件チェックリスト」を記載して PR を起票（※マージは行わない）
@@ -238,20 +234,22 @@ npm run build:android:debug
 
 ### CI ワークフロー (`.github/workflows/ci.yml`) の構成
 - **`static-analysis` ジョブ**:
+  - `bash ./scripts/verify-pr-gates.sh`（PR 時のみ）
   - `npm ci`
   - `npm run check:react-versions` (**必須ゲート**: React と React Native のバージョン乖離を水際で防止)
+  - `npm run check:deps`
   - `npm run check:docs`
   - `npm run type-check`
   - `npm run lint`
   - `npm run format:check`
-  - `npx expo-doctor` (**実質的CIゲート**: Expo プロジェクト健全性とバージョン整合性を検証。Expo Doctor の exit code を直接 CI の成否として扱い、問題検出時は CI を失敗させる)
+  - `npm run check:expo-doctor` (**実質的CIゲート**: Expo プロジェクト健全性とバージョン整合性を検証。Expo Doctor の exit code を直接 CI の成否として扱い、問題検出時は CI を失敗させる)
 - **`test` ジョブ**:
   - `npm ci`
-  - `npm run test:coverage -- --runInBand`
+  - `npm run test:coverage`
+  - `npm run test:python:fast`
 - **`native-build` ジョブ** (**条件付きネイティブビルドゲート**):
   - 以下のいずれかのネイティブ影響ファイル・依存関係が変更された場合のみ、Ubuntu runner 上で Java 17 環境（Gradle キャッシュ有効）をセットアップし `npm run build:android:debug` を実行:
     - `android/**`
-    - `package-lock.json`
     - `app.json`
     - `app.config.*`
     - `babel.config.*`

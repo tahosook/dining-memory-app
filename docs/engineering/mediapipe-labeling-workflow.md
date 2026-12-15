@@ -50,7 +50,7 @@ AI は capture review 上の optional な入力補助であり、manual save を
 - `src/` 配下のアプリ UX 問題まで同時に解こうとしない。
 - capture review の optional assist という AI の位置づけを崩さない。
 - manual save を止める前提で classifier や review flow を設計しない。
-- MediaPipe path を app 全体の default runtime や永続化契約の中心にしない。
+- このラベル改善 loop の責務としてアプリ本体のランタイム選択（default runtime）や永続化契約を変更しない。
 - 厚い AI metadata 保存や最終分類精度の追求を、この loop の主責務にしない。
 
 ### 自動 loop の bounded task 原則

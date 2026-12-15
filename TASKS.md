@@ -8,14 +8,14 @@
 
 ## Now
 ### Investigation / evaluation candidates（調査・評価候補）
-- AIメモ下書き生成の待ち時間短縮: 候補。すでに progress / remaining time 表示と review 中の live preview 停止はあるため、次は実測と小さな runtime 改善から始める。
-- AIメモ下書きの面白さ・品質改善: 候補。manual save と tap-to-apply を崩さず、下書きの実用性と表現を改善する。
+- AI入力補助（3+1モデル比較）の実データに基づく精度評価と待ち時間改善: 候補。capture review でのローカル 3 モデル自動実行＋任意 Gemini 並行実行および `ExpoCameraView` 背面マウント維持は導入済みのため、比較ログ（`analyze_ai_model_comparison_logs.py`）の集計結果をもとにボトルネックやプロンプト・マッピング改善を評価する。
+- AIメモ下書き（`noteDraft`）の実用性・品質改善: 候補。manual save 保護とロールバックを維持したまま、全 4 候補の `noteDraft` 表現や採用しやすさを改善する。
 
 ## Next
 ### Investigation / evaluation candidates（調査・評価候補）
 - 統計画面の改善: 候補。period tabs / reflection / balance bar / Top 3 ranking は実装済み。次は calendar、曜日 / 時間帯 trend、photo highlights など深い insight を検討する。
 - 食事ラベルレビューHTMLの改善: 候補。`build-review-gallery.py` は教師データ化支援が主責務で、アプリ本体 UX の再現は対象外。
-- MediaPipe 食事分類モデルのリモートオンデマンド配布・端末内ローカル読み込みパイプライン（GitHub Issue #120、内部ドキュメント issue-13）: 次期実装候補。バイナリ同梱を廃止し、GitHub Releases 等からオンデマンド配布して MappedByteBuffer 経由でローカル推論するアーキテクチャおよびタスク仕様を策定済み（[docs/architecture/food-labeling-pipeline.md](docs/architecture/food-labeling-pipeline.md)、[docs/issues/issue-13-mediapipe-remote-model-pipeline.md](docs/issues/issue-13-mediapipe-remote-model-pipeline.md)）。
+- MediaPipe 食事分類モデルのリモートオンデマンド配布（GitHub Issue #120、内部ドキュメント issue-13）: Phase 1〜4 実装済み（残件は実機確認 2 項目、[docs/issues/issue-13-mediapipe-remote-model-pipeline.md](docs/issues/issue-13-mediapipe-remote-model-pipeline.md)）。現行は同梱アセット初回自動シード＋GitHub Releases オンデマンド取得・再ダウンロードのハイブリッド運用へ発展済み。
 - ローカルLLM / Ollama を使ったラベリング支援: 候補。既存 workflow は bounded loop と local executor 前提。生成 state の扱いに注意する。
 - Android / Expo ビルド運用: 候補。CI はあり、実機 smoke と model asset / native build 前提の確認手順は必要に応じて整理する。
 
@@ -32,6 +32,10 @@
 - 検索 quality 改善: 候補。current scope は text/filter path。semantic search は current scope ではない。
 
 ## Done / Historical Notes
+- コードベース全体監査レポートの作成（2026-12-15、PR #360）: 完了。`main 36d4c69` を対象にリファクタリング対象・ドキュメントドリフト・AI 開発コストの 3 観点で監査し、[docs/notes/codebase-audit-2026-12-15.md](docs/notes/codebase-audit-2026-12-15.md) および Batch 1〜5 のフォローアップ計画を策定。
+- OTA / CI ネイティブ変更ゲートの lockfile パッケージ単位分類（2026-12-15、PR #359）: 完了。`scripts/lib/check-native-changes.cjs` を導入し、OTA（`verify-ota-compatibility.sh`）と CI `native-build` フィルタを統一（依存変更のパッケージ単位実体検査＋純粋 JS のみ許可・判定不能時 fail-closed）。
+- マルチモデル比較（3モデル自動比較＋詳細編集オンデマンド統合＋任意 Gemini/Gemma 4候補目・比較ログ DB/Analyzer）（2026-12-10〜14、PR #340〜#358）: 完了。Android 4モデルバッチ Native API、撮影後 3 モデル自動比較（`useMultiModelCaptureAssist.ts` / `MultiModelAssistSection.tsx`）、独立比較ログ DB（`DiningMemoryAiComparison.db`、`meal_id` UNIQUE 制約・編集時 upsert）・JSONL 書き出し・集計 CLI（`analyze_ai_model_comparison_logs.py`）、任意クラウド Gemini/Gemma 候補（独立 DB `DiningMemoryGeminiConfig.db`、プリセット 4 種＋カスタム ID、60s タイムアウト、`maxOutputTokens: 2048`、`thinkingLevel` 制御、経過秒表示、Gemini 単独再試行）、および全 4 候補 `noteDraft` 統一を実装。
+- Expo SDK 58 パッチ整合・保守リファクタリング（2026-11-27〜12-10、PR #320〜#339）: 完了。`MealDetailScreen` / `CameraView` / `SettingsScreen` のフック＆UI 分割、`media/` 循環依存解消、`mediapipeLabelMappings.ts` 分離、テスト分割（`StatsScreen.test.tsx` / `SettingsScreen.test.tsx`）、SDK 58 パッチ追従、および `AGENTS.md` 多エージェント体制名更新（`Neon` / `Gemini 4 Hydrogen High`、PR #343）を実施。
 - `postcss` の不要な `overrides` ピン除去と脆弱性解消（Dependabot Alerts #24 / #31 2026-11-26）: 完了。`package.json` の `overrides` に残存していた `"@expo/metro-config": { "postcss": "8.5.14" }` を削除し、`@expo/metro-config@58.0.23` の要求範囲（`^8.5.23`）どおり `postcss@8.5.33` へ解決されるよう更新。Dependabot Security Alert #24（high: `GHSA-r28c-9q8g-f849`）および #31（medium: `GHSA-fxqj-rqcc-2cmp`）を解消し、`npm ci`・`check:expo-doctor`・標準検証ゲート・`npm run build:android:debug` の成功を確認。
 - Expo Doctor 整合性改修（Expo SDK 58 推奨パッチバージョン追従 2026-11-26）: 完了。`npm run check:expo-doctor` で検出された 15 件のパッチバージョン不一致（`expo@~58.0.26`、`expo-constants@58.0.16`、`expo-crypto@~58.0.8`、`expo-dev-client@~58.0.21`、`expo-document-picker@~58.0.5`、`expo-file-system@58.0.14`、`expo-font@58.0.12`、`expo-location@~58.0.22`、`expo-media-library@~58.0.14`、`expo-sharing@~58.0.23`、`expo-splash-screen@~58.0.14`、`expo-sqlite@~58.0.18`、`expo-status-bar@~58.0.5`、`expo-updates@~58.0.22`、`jest-expo@~58.0.15`）を `package.json`（12件）および `package-lock.json`（全15件）に反映して解消。`check:expo-doctor`（19/19 全件 PASS）、標準検証ゲート（`npm run verify` 各項目）および Android デバッグビルド（`npm run build:android:debug`）の成功を確認。
 - Expo Doctor 整合性改修（Expo SDK 58 推奨バージョン追従）: 完了。`npm run check:expo-doctor` で検出された 7 件のバージョン不一致（`react-native-safe-area-context@~5.11.1`、`expo@~58.0.23`、`expo-constants@~58.0.15`、`expo-sharing@~58.0.22`、`expo-splash-screen@~58.0.13`、`expo-updates@~58.0.21`、`jest-expo@~58.0.14`）を `package.json` および `package-lock.json` に反映して解消。`check:expo-doctor`（19/19 全件 PASS）、標準フル検証ゲート（`npm run verify`）および Android デバッグビルド（`npm run build:android:debug`）の成功を確認。

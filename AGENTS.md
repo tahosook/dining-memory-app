@@ -57,15 +57,16 @@ AI エージェントがこの repo で自律的に活動しつつ品質とガ�
      - コード変更を伴う場合は、`verify:quick`（`--onlyChanged`）の自動検出で対象テストが 0 件だった場合を含め、必ず該当の単一テストを明示指定して実行するか、該当テストが存在しない理由を Finish Report に明記する。
      - 動作確認前の段階で、全件テスト（`npm test` / `test:python:fast`）や `TASKS.md` / `docs/issues/` の台帳更新、PR Gate を毎回回してユーザーを待たせない。
   2. **コミット・PR作成時 (Commit / PR Gate)**:
-     - ユーザーが動作を確認し、コミットや PR 作成へ進む段階（または最初から PR 作成まで明示指示された場合）で、**本リポジトリの標準検証コマンド `npm run verify`（フルゲート: verify:pr-gates, check:react-versions, check:deps, check:docs, format:check, lint, type-check, check:expo-doctor, test, test:python:fast）** を実行して全件通過を確認する。ネイティブ依存や Expo SDK 変更時は加えて `npm run build:android:debug` を実行する。
+     - ユーザーが動作を確認し、コミットや PR 作成へ進む段階（または最初から PR 作成まで明示指示された場合）で、**本リポジトリの標準検証コマンド `npm run verify`（フルゲート: 詳細は [development-workflow.md](docs/engineering/development-workflow.md#review-gate) を参照）** を実行して全件通過を確認する。ネイティブ依存や Expo SDK 変更時は加えて `npm run build:android:debug` を実行する。
+     - ドキュメント単独変更（docs-only）の場合も、リンク・構文整合は `npm run check:docs` で確認し、PR 作成前には同基準（CI 上の全ゲート整合）を確認する。
      - 対応する `TASKS.md` や canonical doc の更新、および PR 本文の必須 4 セクション＋設計条件チェックリストを同じ PR で整備する（[docs/engineering/development-workflow.md](docs/engineering/development-workflow.md) 参照）。
 - product / UX / data / engineering convention が変わる場合は、対応する canonical doc も同じタスクで更新する。
 - タスク完了時は、対応する `TASKS.md` や `docs/issues/` のステータス・受入基準を同じ PR/コミットで更新する（[docs/engineering/development-workflow.md](docs/engineering/development-workflow.md) 参照）。
 
 ## AI & Privacy Rules
-- 実験的・プロトタイプ機能（MediaPipe 等）は、指示なく default runtime や永続化契約へ昇格しない。
+- 未承認の実験的モデルやプロトタイプ機能（`llama.rn` GGUF 補助パス等）は、指示なく current default runtime（`mediapipe-static-image`）の置き換えや永続化契約へ昇格しない。
 - AI 入力補助は optional で、manual save を妨げない。
-- raw AI output、model metadata、photo path、location、notes などの sensitive data を不要に保存・ログ出力しない。
+- raw AI output、model metadata、photo path、location、notes などの sensitive data を不要に保存・ログ出力しない（任意クラウド Gemini 有効時でも送信対象は EXIF 除去済み縮小写真のみ、API キーは独立 DB `DiningMemoryGeminiConfig.db` に隔離する）。
 
 ## Finish Report
 作業後は以下を簡潔に報告してください。

@@ -92,16 +92,17 @@ npx expo start --dev-client
 - `llama.rn` を使う local AI runtime は Expo Go ではなく dev build / native build 前提です
 
 ### Local AI Runtime
-- local AI の current scope は meal input assist のみです
-- Android ビルドでは MediaPipe static-image classifier（`meal-input-assist.task`）がデフォルトの推論ランタイムとして動作し、初回起動時に同梱アセットから自動シードされます（Settings からリモート最新版への更新も可能）
-- GGUF（`llama.rn`）model / projector は repo や app bundle に含めず、Settings 画面からユーザーが明示操作でダウンロードします
+- local AI の current scope は meal input assist（撮影後および詳細編集時の入力補助）です
+- Android ビルドでは MediaPipe static-image classifier（`mediapipe-static-image`）がデフォルトの推論ランタイムとして動作し、4 ファイル 3 モデル（`meal-input-assist.task`［標準・9クラス］、`universal_dining_23class.task`［汎用・23クラス］、`personal_main_dish.task` + `personal_side_dish.task`［わたし専用・主菜＋副菜ペア］）を初回起動時に同梱アセットから自動シードし、撮影後の確認画面（CaptureReview）では 3 モデルを自動実行・比較提示、詳細編集モーダル（MealEditModal）では明示操作で同じ 3 モデル比較を実行します（Settings からリモート最新版への更新も可能）
+- GGUF（`llama.rn`）model / projector は非既定の補助パスであり、repo や app bundle に含めず Settings 画面からユーザーが明示操作でダウンロードします
+- 任意のクラウド AI 候補として、Settings で API キー登録＋有効化した場合のみ選択した Gemini / Gemma モデル（既定 `gemini-flash-lite-latest`）が EXIF 除去済み縮小写真で並行比較できます（API キーは `DiningMemoryGeminiConfig.db` に端末内保存され、`.env` の環境変数は使用しません）
 - document picker や設定画面からの path 上書きは現在サポートしません
 - デフォルトの MediaPipe ランタイムまたは app-local の固定 path に GGUF ファイルが揃っている場合に Settings の AI 入力補助トグルを有効化できます
-- review 画面の AI 入力補助は current stage、進捗の目安、残り時間の目安を表示します
+- review / 詳細編集の比較 UI は各モデル行のステータス（待機中 / 解析中 / Gemini は経過秒表示 / 結果要約 / エラー時再試行）と採用パネル・`noteDraft` 反映を表示します
 - capture review 中も Android プレビュー安定性のため `ExpoCameraView` を不透明なバックドロップの背後でマウント維持し、前面に review overlay を表示します
-- meal input assist model: `documentDirectory/ai-models/meal-input-assist.gguf`
-- meal input assist projector: `documentDirectory/ai-models/meal-input-assist.mmproj`
-- model の導入状態、readiness、blocker reason は Settings 画面で確認します
+- GGUF meal input assist model: `documentDirectory/ai-models/meal-input-assist.gguf`
+- GGUF meal input assist projector: `documentDirectory/ai-models/meal-input-assist.mmproj`
+- model の導入状態、readiness、blocker reason、および AI モデル比較ログ（JSONL 単体書き出し / 削除）は Settings 画面で確認します
 
 ### 食事写真ラベリング CLI
 MediaPipe static-image classifier 向けのラベル探索と教師データ化補助は、アプリ本体 UI とは別のローカル CLI として運用します。
@@ -146,14 +147,11 @@ python3 scripts/mediapipe_labeling_loop.py \
 
 ### 環境変数
 ```env
-# 将来的な機能拡張用 API キー
-EXPO_PUBLIC_GEMINI_API_KEY=your_gemini_api_key
-
 EXPO_PUBLIC_APP_NAME=Dining Memory
 EXPO_PUBLIC_APP_VERSION=1.0.0
 ```
 
-`.env.example` をテンプレートとして使い、`.env` はローカル専用ファイルとして扱います。
+`.env.example` をテンプレートとして使い、`.env` はローカル専用ファイルとして扱います（任意の Gemini API キーはビルド時環境変数ではなくアプリ内「設定」画面から端末内 DB `DiningMemoryGeminiConfig.db` へ登録します）。
 
 ### 動作確認
 1. dev build か native build を物理デバイスに入れて起動する
@@ -175,7 +173,7 @@ npm run build:android:release
 ```
 
 このコマンドは `arm64-v8a` のみで作るので、私用端末に入れる日常運用に向いています。
-出力には APK、`gradle-build.log`、`build-info.txt`、`output-metadata.json`、`sha256` が含まれます。
+出力には APK、`gradle-build.log`、`build-info.txt`、`output-metadata.json`、`sha256`、および R8 マッピング（`mapping/`）が含まれます。
 
 > **Note**: リリース APK の署名設定
 > - **keystore 未指定時**: 個人利用・ローカル検証用途として、自動的に debug 署名が使用されます。
@@ -219,7 +217,7 @@ JS/TS のみの修正や文言・スタイル修正は、160MB の APK を再ビ
 ```bash
 npm run update:check
 ```
-※ ネイティブコード（`android/`）やネイティブ依存パッケージ（Tier 1）が変更されている場合は自動的にエラーとなり、配信がブロックされます。
+※ `scripts/lib/check-native-changes.cjs` により、ネイティブコード（`android/`）、設定ファイル（`app.json`, `app.config.*`, `babel.config.*`, `metro.config.*`, `eas.json`）、または `package.json` / `package-lock.json` 内のネイティブ影響パッケージ変更・判定不能な依存変更（`node_modules` 不在等）がある場合は fail-closed で配信がブロックされます（純粋 JS パッケージのみの更新は通過します）。
 
 ### アップデート公開
 ```bash

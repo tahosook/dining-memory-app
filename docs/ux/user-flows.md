@@ -11,7 +11,7 @@
 2. Land on Camera.
 3. Capture a photo.
 4. Review the captured image and enter meal details (`ExpoCameraView` stays mounted behind an opaque backdrop for Android preview stability).
-5. When AI input assist is enabled on Android, all 3 MediaPipe classifiers (`cooking_method_9class`, `universal_dining_23class`, `personal_dual_dish`) run automatically in the background using one shared downsized photo without blocking manual entry or save (and when optional Gemini Flash-Lite is enabled with a saved API key in Settings, Gemini runs concurrently using an EXIF-stripped downsized photo without delaying local 3-model display). The user can compare the labeled results, adopt one model (auto-applying meal name and cuisine, plus auto-filling `noteDraft` into empty notes for `personal_dual_dish` or Gemini while preserving any user-entered text), switch models, or choose `どれも選ばない` — or save directly at any time.
+5. When AI input assist is enabled on Android, all 3 MediaPipe classifiers (`cooking_method_9class`, `universal_dining_23class`, `personal_dual_dish`) run automatically in the background using one shared downsized photo without blocking manual entry or save (and when optional Gemini/Gemma is enabled with a saved API key in Settings, it runs concurrently using an EXIF-stripped downsized photo without delaying local 3-model display, showing elapsed seconds while running and an inline retry action on error). The user can compare the labeled results, adopt one model (auto-applying meal name and cuisine, plus auto-filling `noteDraft` into empty notes for any of the 4 candidates while preserving any user-entered text), switch models, or choose `どれも選ばない` — or save directly at any time.
 6. If the current location is within 80m of a meal recorded in the last week, inherit that meal's `自炊` value as the initial toggle state. If no nearby record is found or location lookup fails, the initial state stays `off` and the user can change it manually.
 7. Add location or note only when needed by tapping each compact row once.
 8. Save the record only after the image is persisted locally; while saving, the review stays visible and save/cancel/close/back actions stay locked.
@@ -21,7 +21,7 @@
 1. Open Camera.
 2. Tap `写真から追加`; while the picker is opening, repeated taps do not start another picker.
 3. Select a single photo from the library.
-4. Enter the same capture review flow used after camera capture (including automatic 3-model MediaPipe execution when AI input assist is enabled).
+4. Enter the same capture review flow used after camera capture (including automatic 3-model MediaPipe execution and optional concurrent Gemini/Gemma comparison when enabled).
 5. Save through the same local persistence pipeline.
 6. Move directly to Records after save completes.
 
@@ -32,7 +32,7 @@
 4. Review the larger photo and saved details on the dedicated detail screen.
 5. Tap the detail photo when needed to inspect it in the full-screen viewer; close it with swipe down, the close button, or platform back.
 6. Use the compact previous/next buttons below the detail photo to move to the adjacent newer or older record from the Records list order; tapping at either end does nothing.
-7. Edit or delete the record, optionally trigger on-demand 3-model AI comparison inside the edit modal when a saved photo exists (explicit CTA run preserving existing meal name, cuisine, and notes from automatic overwrite and restoring pre-chip values on `どれも選ばない`), or open the explicit X share path.
+7. Edit or delete the record, optionally trigger on-demand multi-model AI comparison (3 local models plus optional concurrent Gemini/Gemma) inside the edit modal when a saved photo exists (explicit CTA run preserving existing meal name, cuisine, and notes from automatic overwrite, supporting Gemini-only inline retry on error, and restoring pre-chip values on `どれも選ばない`), or open the explicit X share path.
 
 ## Search Flow
 1. Open Search.

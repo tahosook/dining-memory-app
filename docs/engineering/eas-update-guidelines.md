@@ -24,7 +24,7 @@ EAS Update は JavaScript / TypeScript コードおよび Metro がバンドル�
 | :--- | :---: | :--- |
 | **画面コンポーネント・UI 調整** (`src/screens/*`, `src/components/*`) | ✅ **可** | `npm run update:publish` |
 | **ビジネスロジック・バグ修正** (`src/database/*`, `src/utils/*`) | ✅ **可** | `npm run update:publish` |
-| **文言・UI テーマ・スタイル修正** (`src/theme/*`) | ✅ **可** | `npm run update:publish` |
+| **文言・定数・スタイル修正** (`src/constants/*`, `src/components/*`) | ✅ **可** | `npm run update:publish` |
 | **純粋 JS ライブラリの追加・更新** (`piexifjs` など) | ✅ **可** | `npm run update:publish` |
 | **ネイティブ依存の追加・変更** (`expo-*`, `react-native-*`, `llama.rn`) | ❌ **不可** | `runtimeVersion` をバンプし、APK ローカル再ビルド |
 | **Android 設定変更** (`android/*`, `AndroidManifest.xml`, `build.gradle`) | ❌ **不可** | `runtimeVersion` をバンプし、APK ローカル再ビルド |
@@ -56,7 +56,7 @@ flowchart TD
     subgraph OTAPublish ["OTA 配信 (EAS Update)"]
         GitCommit["Git Commit (JS/TS 差分)"]
         GateScript["verify-ota-compatibility.sh\n(差分検査 & ネイティブ遮断)"]
-        EASCLI["eas update --channel production\n(EAS Update Cloud)"]
+        EASCLI["eas update --branch production --platform android\n(EAS Update Cloud)"]
         
         GitCommit --> GateScript
         GateScript -- "適合 (No Native Changes)" --> EASCLI
@@ -83,7 +83,7 @@ Bare Workflow の Android アプリでは、ネイティブ側の Java コード
 ### 2. チャンネルと Bare Workflow 設定
 - EAS Build を介さないローカルビルドでは、`AndroidManifest.xml` に以下の meta-data を明示設定しています：
   - `expo.modules.updates.ENABLED`: `true`
-  - `expo.modules.updates.EXPO_UPDATE_URL`: `https://u.expo.dev/c2f7dc2a-6098-44ba-b2c5-7f9cb65d3d41`
+  - `expo.modules.updates.EXPO_UPDATE_URL`: `https://u.expo.dev/8cf86ba7-bcbd-4c21-bc72-a0d1ac504743`
   - `expo.modules.updates.EXPO_RUNTIME_VERSION`: `@string/expo_runtime_version`
   - `expo.modules.updates.UPDATES_CONFIGURATION_REQUEST_HEADERS_KEY`: `{"expo-channel-name":"production"}`
 - `fallbackToCacheTimeout: 0`（app.json）: アプリ起動時のネットワーク待機によるブラックアウトや遅延を防ぎ、内蔵バンドルですぐに画面を表示した上でバックグラウンドで新バンドルをフェッチします。
@@ -133,7 +133,7 @@ Git 上で問題のない直前のコミットに戻り、その状態から OTA
 ```bash
 git checkout <good-commit-hash>
 npm run update:check -- --allow-dirty
-npx eas update --channel production --message "Rollback: revert to <good-commit-hash>"
+npx eas update --branch production --platform android --message "Rollback: revert to <good-commit-hash>"
 git checkout main
 ```
 
@@ -159,4 +159,4 @@ EAS Update の Free Plan は **月間 1,000 MAU** の配信枠が提供されて
    - PR がマージされ、検証が完了した単位でまとめて配信すること。
 2. **チャンネルの乱立防止**:
    - 原則として `production` チャンネルのみを使用します。
-   - 開発時のホットリロードは Expo Go / Metro Dev Server（ローカル）で行い、EAS Update を開発中のプレビュー用途で常用しないこと。
+   - 開発時のホットリロードは `npx expo start --dev-client` / Metro Dev Server（ローカル dev build）で行い、EAS Update を開発中のプレビュー用途で常用しないこと（`llama.rn` / MediaPipe 等のネイティブモジュールを含むため Expo Go は非対応）。

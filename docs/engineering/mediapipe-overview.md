@@ -43,13 +43,12 @@ flowchart TD
   end
 
   subgraph AppInference ["4. アプリ推論 & UI (App Runtime)"]
-    Settings["設定画面 (SettingsScreen)\n詳細編集用モデル選択 & JSONLログ書き出し"] --> AppSettings["AppSettingsService\n(modelId 永続化)"]
-    AppSettings --> Provider["mediapipeStaticImageProvider.ts\n(詳細編集は単一選択 / 撮影後は3モデル常時自動実行)"]
+    Settings["設定画面 (SettingsScreen)\nモデル導入管理・任意Gemini設定・JSONLログ書き出し"] --> MultiRunner["multiModelMealAssistRunner.ts\n(撮影後自動 / 詳細編集オンデマンドで3+1モデル比較)"]
     LocalModel --> Bridge["Android Native Bridge\n(MediaPipeMealInputAssistModule.kt)\n4モデル同時キャッシュ & バッチ推論"]
     Asset -->|自動シードコピー| LocalModel
-    Provider --> Bridge
-    Bridge --> Norm["mediapipeStaticImageNormalizer.ts\n(主菜τ=0.30 / 副菜τ=0.20 Top-2 / side_none 抑制 / ルールベースシーン導出 & noteDraft 合成)"]
-    Norm --> UI["Review UI\n(3モデル比較採用 & 手入力保護付き自動反映)"]
+    MultiRunner --> Bridge
+    Bridge --> Norm["mediapipeStaticImageNormalizer.ts\n(全モデル noteDraft 生成・主菜τ=0.30 / 副菜τ=0.20 Top-2 / side_none 抑制 & シーン導出)"]
+    Norm --> UI["Review / 編集 UI (MultiModelAssistSection)\n(3+1モデル比較採用 & 手入力保護付き自動反映)"]
     UI --> CompDB["独立分析ログDB\n(DiningMemoryAiComparison.db)\nJSONL 単体共有シート書き出し"]
   end
 ```
@@ -78,15 +77,15 @@ flowchart TD
 
 ### 3.1 アプリ推論 & UI (Runtime)
 - **ステータス**: **確認済み**
-- **役割**: Android Native Bridge（MediaPipe Tasks Vision）を介してローカルの `.task` ファイルから推論を実行し、TS 層で料理名・ジャンルに正規化して UI へ提示する。撮影後確認画面（`CaptureReview`）では設定の単一モデル選択に依存せず常時 3 モデル（標準9クラス、汎用23クラス、わたし専用ペア）を自動実行して比較提示し、保存時に独立 DB（`DiningMemoryAiComparison.db`）へ軽量テキスト比較ログを記録して設定画面から JSONL 単体書き出しを行える。保存済み記録の編集画面（`MealEditModal`）は引き続き設定画面（`SettingsScreen`）で選んだ単一モデルをユーザー明示操作で実行する。
+- **役割**: Android Native Bridge（MediaPipe Tasks Vision）を介してローカルの `.task` ファイルから推論を実行し、TS 層で料理名・ジャンル・`noteDraft` に正規化して UI へ提示する。撮影後確認画面（`CaptureReview`）では設定の単一モデル選択に依存せず常時 3 モデル（標準9クラス、汎用23クラス、わたし専用ペア）を自動実行して比較提示（任意で Gemini / Gemma を4候補目として並行実行）し、保存時に独立 DB（`DiningMemoryAiComparison.db`）へ軽量テキスト比較ログを記録して設定画面から JSONL 単体書き出しを行える。保存済み記録の編集画面（`MealEditModal`）でも同様に、設定の単一選択に依存せずユーザー明示操作（オンデマンド実行）で同じ 3 モデル（＋任意 Gemini）比較を実行し、選択保存時に比較ログへ上書き統合する。
 - **確認済み事実**:
   - `MediaPipeMealInputAssistModule.kt` は `filesDir/ai-models/` にモデルがない場合、同梱アセット（`assets/mediapipe/`）から自動シードコピーして `MappedByteBuffer` で安全にロードする仕組みを保持。
   - `MediaPipeMealInputAssistSupport.kt` およびモジュール本体にて、4 つのモデル（`cooking_method_9class`、`universal_dining_23class`、`personal_main_dish`、`personal_side_dish`）の `ImageClassifier` インスタンスを同時にキャッシュ保持し、1 回の Bitmap デコードで全モデルを順次推論するバッチ API（`classifyStaticImageWithModels`）および事前ロード補助（`prewarmModels`）を備える。旧モデル ID（`personal_multilabel_44tag`, `personal_household_8class` 等）からの自動移行・フォールバックも配備。
   - `main` ブランチ上の既定ランタイムは `mediapipe-static-image`、既定モデルは `cooking_method_9class` に設定済み。
   - `src/ai/mealInputAssist/mediapipeStaticImageNormalizer.ts` は以下の体系の正規化マッピングを配備：
-    1. **調理法9クラス**（`curry_rice`, `drink`, `fish_dish`, `fried_dish`, `meat_dish`, `noodles`, `simmered_dish`, `stir_fry`, `other_or_exclude`）
-    2. **汎用定番料理23クラス**（[Issue-24](../issues/issue-24-universal-dining-23class-model.md): 器情報を排除し焼き魚定食・生姜焼き・ラーメン・うどん・カレー等の純料理名サジェストに対応、Step 2 Lite2 へ更新）
-    3. **わたし専用ペア（主菜16クラス＋副菜15クラス）＆ルールベースシーン導出**（[Issue-27](../issues/issue-27-refresh-step3-app-integration.md): 主菜 $\tau \ge 0.30$ Top-1、副菜 $\tau \ge 0.20$ Top-2 チップ提示、`side_none` 抑制、料理組み合わせ・時間帯からのルールベースシーン判定（8シーン対応、主菜のみ時のサクッと平日飯補完、料理・時間帯だけでは判定できない `scene_party_feast` / `scene_weekend_bal` は導出対象外）、および `noteDraft` メモ下書きを自動合成）
+    1. **調理法9クラス**（`curry_rice`, `drink`, `fish_dish`, `fried_dish`, `meat_dish`, `noodles`, `simmered_dish`, `stir_fry`, `other_or_exclude` — 料理名・ジャンル正規化に加え、`composeSingleClassificationNoteDraft` により `noteDraft` も生成）
+    2. **汎用定番料理23クラス**（[Issue-24](../issues/issue-24-universal-dining-23class-model.md): 器情報を排除し焼き魚定食・生姜焼き・ラーメン・うどん・カレー等の純料理名サジェストと `noteDraft` に対応、Step 2 Lite2 へ更新）
+    3. **わたし専用ペア（主菜16クラス＋副菜15クラス［`side_none` 含む］）＆ルールベースシーン導出**（[Issue-27](../issues/issue-27-refresh-step3-app-integration.md): 主菜 $\tau \ge 0.30$ Top-1、副菜 $\tau \ge 0.20$ Top-2 チップ提示、`side_none` 抑制、料理組み合わせ・時間帯からのルールベースシーン判定（8シーン対応、主菜のみ時のサクッと平日飯補完、料理・時間帯だけでは判定できない `scene_party_feast` / `scene_weekend_bal` は導出対象外）、および `noteDraft` メモ下書きを自動合成）
     4. （後方互換用）旧44タグ・旧汎用シーン7クラスおよび旧わたし専用8クラスのマッピング保持
   - 除外対象クラス（`other_or_exclude`、`non_food_or_exclude`、`non_food_exclude`、`side_none`）は `excludeFromSuggestions: true` により、UI サジェスト候補（`mealNames` / `cuisineTypes`）から明示的に除外（非表示）され、モデルの推論確信度・メタデータのみに記録される。
 
@@ -125,7 +124,7 @@ flowchart TD
 開発作業時の典型的なシナリオごとの実行手順とコマンドです。各スクリプトの詳細は [scripts/README.md](../../scripts/README.md) を参照してください。
 
 ### シナリオ 1: アプリ側の分類結果・正規化ルールを変更・拡張したい場合
-1. `src/ai/mealInputAssist/mediapipeStaticImageNormalizer.ts` の `LABEL_MAPPING` を編集。
+1. `src/ai/mealInputAssist/mediapipeLabelMappings.ts` の `LABEL_MAPPING` を編集（正規化ロジック本体は `src/ai/mealInputAssist/mediapipeStaticImageNormalizer.ts`）。
    - 必要に応じてラベル名・料理ジャンルのマッピング調整やサジェスト除外設定（`excludeFromSuggestions`）を変更する（`other_or_exclude` は既定でサジェスト除外済み）。
 2. 関連テストを実行して正規化の期待値を検証：
    ```bash
