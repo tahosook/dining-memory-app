@@ -4,6 +4,7 @@ import path from 'path';
 
 describe('verify-ota-compatibility.sh', () => {
   const scriptPath = path.resolve(__dirname, '../scripts/verify-ota-compatibility.sh');
+  const checkNativeScriptPath = path.resolve(__dirname, '../scripts/lib/check-native-changes.cjs');
   const tempBaseDir = path.resolve(__dirname, '../node_modules/.cache/verify-ota-test');
 
   beforeAll(() => {
@@ -229,7 +230,7 @@ describe('verify-ota-compatibility.sh', () => {
     expect(res.stderr).toContain('Native dependency changes detected in package.json');
   });
 
-  test('passes when pure JS dependency is modified in package.json', () => {
+  test('passes when pure JS dependency is modified in package.json and verified on disk', () => {
     const repoDir = setupTestRepo('pure-js-dep-test');
     fs.writeFileSync(
       path.join(repoDir, 'package.json'),
@@ -248,6 +249,11 @@ describe('verify-ota-compatibility.sh', () => {
         2
       )
     );
+    fs.mkdirSync(path.join(repoDir, 'node_modules/piexifjs'), { recursive: true });
+    fs.writeFileSync(
+      path.join(repoDir, 'node_modules/piexifjs/package.json'),
+      JSON.stringify({ name: 'piexifjs', version: '1.0.6' }, null, 2)
+    );
     spawnSync('git', ['commit', '-am', 'add piexifjs'], { cwd: repoDir, encoding: 'utf-8' });
 
     const res = spawnSync('bash', [scriptPath, '--base', 'HEAD~1'], {
@@ -258,5 +264,758 @@ describe('verify-ota-compatibility.sh', () => {
 
     expect(res.status).toBe(0);
     expect(res.stdout).toContain('OTA compatibility check passed');
+  });
+
+  test('passes when package-lock.json only changes dev dependencies (e.g. Dependabot tooling)', () => {
+    const repoDir = setupTestRepo('dev-only-lockfile-test');
+    fs.writeFileSync(
+      path.join(repoDir, 'package-lock.json'),
+      JSON.stringify(
+        {
+          name: 'dining-memory',
+          version: '1.0.0',
+          lockfileVersion: 3,
+          packages: {
+            '': {
+              dependencies: { react: '18.3.1', 'react-native': '0.76.7', expo: '~52.0.0' },
+              devDependencies: { knip: '^6.51.1' },
+            },
+            'node_modules/knip': {
+              version: '6.51.1',
+              resolved: 'https://registry.npmjs.org/knip/-/knip-6.51.1.tgz',
+              integrity: 'sha512-old',
+              dev: true,
+            },
+          },
+        },
+        null,
+        2
+      )
+    );
+    spawnSync('git', ['add', 'package-lock.json'], { cwd: repoDir, encoding: 'utf-8' });
+    spawnSync('git', ['commit', '-m', 'add lockfile'], { cwd: repoDir, encoding: 'utf-8' });
+
+    fs.writeFileSync(
+      path.join(repoDir, 'package.json'),
+      JSON.stringify(
+        {
+          name: 'dining-memory',
+          version: '1.0.0',
+          dependencies: { react: '18.3.1', 'react-native': '0.76.7', expo: '~52.0.0' },
+          devDependencies: { knip: '^6.55.0' },
+        },
+        null,
+        2
+      )
+    );
+    fs.writeFileSync(
+      path.join(repoDir, 'package-lock.json'),
+      JSON.stringify(
+        {
+          name: 'dining-memory',
+          version: '1.0.0',
+          lockfileVersion: 3,
+          packages: {
+            '': {
+              dependencies: { react: '18.3.1', 'react-native': '0.76.7', expo: '~52.0.0' },
+              devDependencies: { knip: '^6.55.0' },
+            },
+            'node_modules/knip': {
+              version: '6.55.0',
+              resolved: 'https://registry.npmjs.org/knip/-/knip-6.55.0.tgz',
+              integrity: 'sha512-new',
+              dev: true,
+            },
+          },
+        },
+        null,
+        2
+      )
+    );
+    fs.mkdirSync(path.join(repoDir, 'node_modules/knip'), { recursive: true });
+    fs.writeFileSync(
+      path.join(repoDir, 'node_modules/knip/package.json'),
+      JSON.stringify({ name: 'knip', version: '6.55.0' }, null, 2)
+    );
+    spawnSync('git', ['commit', '-am', 'bump dev knip'], { cwd: repoDir, encoding: 'utf-8' });
+
+    const res = spawnSync('bash', [scriptPath, '--base', 'HEAD~1'], {
+      cwd: repoDir,
+      env: { ...process.env, ROOT_DIR: repoDir },
+      encoding: 'utf-8',
+    });
+
+    expect(res.status).toBe(0);
+    expect(res.stdout).toContain('Verified dev-only dependency changes on disk (knip)');
+    expect(res.stdout).toContain('OTA compatibility check passed');
+  });
+
+  test('passes when package-lock.json updates verified pure JS production & transitive packages', () => {
+    const repoDir = setupTestRepo('pure-js-lockfile-test');
+    fs.writeFileSync(
+      path.join(repoDir, 'package-lock.json'),
+      JSON.stringify(
+        {
+          name: 'dining-memory',
+          version: '1.0.0',
+          lockfileVersion: 3,
+          packages: {
+            '': {
+              dependencies: {
+                react: '18.3.1',
+                'react-native': '0.76.7',
+                expo: '~52.0.0',
+                '@react-navigation/native': '^7.4.1',
+              },
+            },
+            'node_modules/@react-navigation/native': {
+              version: '7.5.2',
+              resolved: 'https://registry.npmjs.org/@react-navigation/native/-/native-7.5.2.tgz',
+              integrity: 'sha512-old',
+            },
+            'node_modules/@react-navigation/core': {
+              version: '7.25.0',
+              resolved: 'https://registry.npmjs.org/@react-navigation/core/-/core-7.25.0.tgz',
+              integrity: 'sha512-oldcore',
+            },
+          },
+        },
+        null,
+        2
+      )
+    );
+    spawnSync('git', ['add', 'package-lock.json'], { cwd: repoDir, encoding: 'utf-8' });
+    spawnSync('git', ['commit', '-m', 'add nav lockfile'], { cwd: repoDir, encoding: 'utf-8' });
+
+    fs.writeFileSync(
+      path.join(repoDir, 'package-lock.json'),
+      JSON.stringify(
+        {
+          name: 'dining-memory',
+          version: '1.0.0',
+          lockfileVersion: 3,
+          packages: {
+            '': {
+              dependencies: {
+                react: '18.3.1',
+                'react-native': '0.76.7',
+                expo: '~52.0.0',
+                '@react-navigation/native': '^7.4.1',
+              },
+            },
+            'node_modules/@react-navigation/native': {
+              version: '7.5.3',
+              resolved: 'https://registry.npmjs.org/@react-navigation/native/-/native-7.5.3.tgz',
+              integrity: 'sha512-new',
+            },
+            'node_modules/@react-navigation/core': {
+              version: '7.25.1',
+              resolved: 'https://registry.npmjs.org/@react-navigation/core/-/core-7.25.1.tgz',
+              integrity: 'sha512-newcore',
+            },
+          },
+        },
+        null,
+        2
+      )
+    );
+    fs.mkdirSync(path.join(repoDir, 'node_modules/@react-navigation/native'), { recursive: true });
+    fs.mkdirSync(path.join(repoDir, 'node_modules/@react-navigation/core'), { recursive: true });
+    fs.writeFileSync(
+      path.join(repoDir, 'node_modules/@react-navigation/native/package.json'),
+      JSON.stringify({ name: '@react-navigation/native', version: '7.5.3' }, null, 2)
+    );
+    fs.writeFileSync(
+      path.join(repoDir, 'node_modules/@react-navigation/core/package.json'),
+      JSON.stringify({ name: '@react-navigation/core', version: '7.25.1' }, null, 2)
+    );
+    spawnSync('git', ['commit', '-am', 'bump react-navigation lockfile'], {
+      cwd: repoDir,
+      encoding: 'utf-8',
+    });
+
+    const res = spawnSync('bash', [scriptPath, '--base', 'HEAD~1'], {
+      cwd: repoDir,
+      env: { ...process.env, ROOT_DIR: repoDir },
+      encoding: 'utf-8',
+    });
+
+    expect(res.status).toBe(0);
+    expect(res.stdout).toContain('Verified pure-JS dependency changes on disk');
+    expect(res.stdout).toContain('OTA compatibility check passed');
+  });
+
+  test('fails when transitive lockfile dependency contains native structure or install scripts', () => {
+    const repoDir = setupTestRepo('transitive-native-lockfile-test');
+    fs.writeFileSync(
+      path.join(repoDir, 'package-lock.json'),
+      JSON.stringify(
+        {
+          name: 'dining-memory',
+          version: '1.0.0',
+          lockfileVersion: 3,
+          packages: {
+            '': {
+              dependencies: { react: '18.3.1', 'react-native': '0.76.7', expo: '~52.0.0' },
+            },
+          },
+        },
+        null,
+        2
+      )
+    );
+    spawnSync('git', ['add', 'package-lock.json'], { cwd: repoDir, encoding: 'utf-8' });
+    spawnSync('git', ['commit', '-m', 'base lockfile'], { cwd: repoDir, encoding: 'utf-8' });
+
+    fs.writeFileSync(
+      path.join(repoDir, 'package-lock.json'),
+      JSON.stringify(
+        {
+          name: 'dining-memory',
+          version: '1.0.0',
+          lockfileVersion: 3,
+          packages: {
+            '': {
+              dependencies: { react: '18.3.1', 'react-native': '0.76.7', expo: '~52.0.0' },
+            },
+            'node_modules/hidden-native-dep': {
+              version: '1.2.0',
+              resolved:
+                'https://registry.npmjs.org/hidden-native-dep/-/hidden-native-dep-1.2.0.tgz',
+              integrity: 'sha512-x',
+            },
+          },
+        },
+        null,
+        2
+      )
+    );
+    fs.mkdirSync(path.join(repoDir, 'node_modules/hidden-native-dep/android'), { recursive: true });
+    fs.writeFileSync(
+      path.join(repoDir, 'node_modules/hidden-native-dep/package.json'),
+      JSON.stringify({ name: 'hidden-native-dep', version: '1.2.0' }, null, 2)
+    );
+    spawnSync('git', ['commit', '-am', 'add transitive native dep'], {
+      cwd: repoDir,
+      encoding: 'utf-8',
+    });
+
+    const res = spawnSync('bash', [scriptPath, '--base', 'HEAD~1'], {
+      cwd: repoDir,
+      env: { ...process.env, ROOT_DIR: repoDir },
+      encoding: 'utf-8',
+    });
+
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain('hidden-native-dep');
+    expect(res.stderr).toContain('contains android/ directory');
+  });
+
+  test('fails closed with package name and reason when lockfile change cannot be verified on disk', () => {
+    const repoDir = setupTestRepo('unverifiable-lockfile-test');
+    fs.writeFileSync(
+      path.join(repoDir, 'package-lock.json'),
+      JSON.stringify(
+        {
+          name: 'dining-memory',
+          version: '1.0.0',
+          lockfileVersion: 3,
+          packages: {
+            '': {
+              dependencies: { react: '18.3.1', 'react-native': '0.76.7', expo: '~52.0.0' },
+            },
+          },
+        },
+        null,
+        2
+      )
+    );
+    spawnSync('git', ['add', 'package-lock.json'], { cwd: repoDir, encoding: 'utf-8' });
+    spawnSync('git', ['commit', '-m', 'base lockfile'], { cwd: repoDir, encoding: 'utf-8' });
+
+    // Lockfile adds @react-navigation/native 7.5.3 without node_modules installed -> must fail-closed
+    fs.writeFileSync(
+      path.join(repoDir, 'package-lock.json'),
+      JSON.stringify(
+        {
+          name: 'dining-memory',
+          version: '1.0.0',
+          lockfileVersion: 3,
+          packages: {
+            '': {
+              dependencies: { react: '18.3.1', 'react-native': '0.76.7', expo: '~52.0.0' },
+            },
+            'node_modules/@react-navigation/native': {
+              version: '7.5.3',
+              resolved: 'https://registry.npmjs.org/@react-navigation/native/-/native-7.5.3.tgz',
+              integrity: 'sha512-new',
+            },
+          },
+        },
+        null,
+        2
+      )
+    );
+    spawnSync('git', ['commit', '-am', 'update lockfile without install'], {
+      cwd: repoDir,
+      encoding: 'utf-8',
+    });
+
+    const missingNodeModulesRes = spawnSync('bash', [scriptPath, '--base', 'HEAD~1'], {
+      cwd: repoDir,
+      env: { ...process.env, ROOT_DIR: repoDir },
+      encoding: 'utf-8',
+    });
+    expect(missingNodeModulesRes.status).toBe(1);
+    expect(missingNodeModulesRes.stderr).toContain('@react-navigation/native');
+    expect(missingNodeModulesRes.stderr).toContain('installed package missing');
+
+    // Mismatched installed version -> must fail-closed with version mismatch reason
+    fs.mkdirSync(path.join(repoDir, 'node_modules/@react-navigation/native'), { recursive: true });
+    fs.writeFileSync(
+      path.join(repoDir, 'node_modules/@react-navigation/native/package.json'),
+      JSON.stringify({ name: '@react-navigation/native', version: '7.5.2' }, null, 2)
+    );
+
+    const versionMismatchRes = spawnSync('bash', [scriptPath, '--base', 'HEAD~1'], {
+      cwd: repoDir,
+      env: { ...process.env, ROOT_DIR: repoDir },
+      encoding: 'utf-8',
+    });
+    expect(versionMismatchRes.status).toBe(1);
+    expect(versionMismatchRes.stderr).toContain('@react-navigation/native');
+    expect(versionMismatchRes.stderr).toContain('does not match lockfile (7.5.3)');
+  });
+
+  test('fails closed when dev-only update touches native build tooling such as @react-native/gradle-plugin', () => {
+    const repoDir = setupTestRepo('blocked-dev-tool-test');
+    fs.writeFileSync(
+      path.join(repoDir, 'package-lock.json'),
+      JSON.stringify(
+        {
+          name: 'dining-memory',
+          version: '1.0.0',
+          lockfileVersion: 3,
+          packages: {
+            '': {
+              dependencies: { react: '18.3.1', 'react-native': '0.76.7', expo: '~52.0.0' },
+            },
+            'node_modules/@react-native/gradle-plugin': {
+              version: '0.88.1',
+              dev: true,
+            },
+          },
+        },
+        null,
+        2
+      )
+    );
+    spawnSync('git', ['add', 'package-lock.json'], { cwd: repoDir, encoding: 'utf-8' });
+    spawnSync('git', ['commit', '-m', 'base gradle plugin'], { cwd: repoDir, encoding: 'utf-8' });
+
+    fs.writeFileSync(
+      path.join(repoDir, 'package-lock.json'),
+      JSON.stringify(
+        {
+          name: 'dining-memory',
+          version: '1.0.0',
+          lockfileVersion: 3,
+          packages: {
+            '': {
+              dependencies: { react: '18.3.1', 'react-native': '0.76.7', expo: '~52.0.0' },
+            },
+            'node_modules/@react-native/gradle-plugin': {
+              version: '0.88.2',
+              dev: true,
+            },
+          },
+        },
+        null,
+        2
+      )
+    );
+    spawnSync('git', ['commit', '-am', 'bump gradle plugin'], { cwd: repoDir, encoding: 'utf-8' });
+
+    const res = spawnSync('bash', [scriptPath, '--base', 'HEAD~1'], {
+      cwd: repoDir,
+      env: { ...process.env, ROOT_DIR: repoDir },
+      encoding: 'utf-8',
+    });
+
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain('@react-native/gradle-plugin');
+    expect(res.stderr).toContain('native build/CLI/Gradle tooling changed');
+  });
+
+  test('fails closed when dev-only package outside exclusion list contains native structure or cannot be verified on disk', () => {
+    const repoDir = setupTestRepo('dev-native-structure-test');
+    fs.writeFileSync(
+      path.join(repoDir, 'package-lock.json'),
+      JSON.stringify(
+        {
+          name: 'dining-memory',
+          version: '1.0.0',
+          lockfileVersion: 3,
+          packages: {
+            '': {
+              dependencies: { react: '18.3.1', 'react-native': '0.76.7', expo: '~52.0.0' },
+              devDependencies: { 'custom-dev-helper': '^1.0.0' },
+            },
+            'node_modules/custom-dev-helper': {
+              version: '1.0.0',
+              dev: true,
+            },
+          },
+        },
+        null,
+        2
+      )
+    );
+    spawnSync('git', ['add', 'package-lock.json'], { cwd: repoDir, encoding: 'utf-8' });
+    spawnSync('git', ['commit', '-m', 'base dev lockfile'], { cwd: repoDir, encoding: 'utf-8' });
+
+    // Update dev package without node_modules on disk -> must fail-closed with package name + reason
+    fs.writeFileSync(
+      path.join(repoDir, 'package.json'),
+      JSON.stringify(
+        {
+          name: 'dining-memory',
+          version: '1.0.0',
+          dependencies: { react: '18.3.1', 'react-native': '0.76.7', expo: '~52.0.0' },
+          devDependencies: { 'custom-dev-helper': '^1.1.0' },
+        },
+        null,
+        2
+      )
+    );
+    fs.writeFileSync(
+      path.join(repoDir, 'package-lock.json'),
+      JSON.stringify(
+        {
+          name: 'dining-memory',
+          version: '1.0.0',
+          lockfileVersion: 3,
+          packages: {
+            '': {
+              dependencies: { react: '18.3.1', 'react-native': '0.76.7', expo: '~52.0.0' },
+              devDependencies: { 'custom-dev-helper': '^1.1.0' },
+            },
+            'node_modules/custom-dev-helper': {
+              version: '1.1.0',
+              dev: true,
+            },
+          },
+        },
+        null,
+        2
+      )
+    );
+    spawnSync('git', ['commit', '-am', 'bump custom-dev-helper'], {
+      cwd: repoDir,
+      encoding: 'utf-8',
+    });
+
+    const missingDevRes = spawnSync('bash', [scriptPath, '--base', 'HEAD~1'], {
+      cwd: repoDir,
+      env: { ...process.env, ROOT_DIR: repoDir },
+      encoding: 'utf-8',
+    });
+    expect(missingDevRes.status).toBe(1);
+    expect(missingDevRes.stderr).toContain('custom-dev-helper');
+    expect(missingDevRes.stderr).toContain('installed package missing');
+
+    // Even when installed, if it carries an Expo plugin / android directory under devDependencies -> must fail
+    fs.mkdirSync(path.join(repoDir, 'node_modules/custom-dev-helper'), { recursive: true });
+    fs.writeFileSync(
+      path.join(repoDir, 'node_modules/custom-dev-helper/package.json'),
+      JSON.stringify({ name: 'custom-dev-helper', version: '1.1.0' }, null, 2)
+    );
+    fs.writeFileSync(
+      path.join(repoDir, 'node_modules/custom-dev-helper/app.plugin.js'),
+      'module.exports = c => c;\n'
+    );
+
+    const nativeDevRes = spawnSync('bash', [scriptPath, '--base', 'HEAD~1'], {
+      cwd: repoDir,
+      env: { ...process.env, ROOT_DIR: repoDir },
+      encoding: 'utf-8',
+    });
+    expect(nativeDevRes.status).toBe(1);
+    expect(nativeDevRes.stderr).toContain('custom-dev-helper');
+    expect(nativeDevRes.stderr).toContain('app.plugin.js');
+  });
+
+  test('fails closed when a dev dependency is removed from lockfile/package.json', () => {
+    const repoDir = setupTestRepo('dev-removed-test');
+    fs.writeFileSync(
+      path.join(repoDir, 'package.json'),
+      JSON.stringify(
+        {
+          name: 'dining-memory',
+          version: '1.0.0',
+          dependencies: { react: '18.3.1', 'react-native': '0.76.7', expo: '~52.0.0' },
+          devDependencies: { 'old-dev-plugin': '^1.0.0' },
+        },
+        null,
+        2
+      )
+    );
+    fs.writeFileSync(
+      path.join(repoDir, 'package-lock.json'),
+      JSON.stringify(
+        {
+          name: 'dining-memory',
+          version: '1.0.0',
+          lockfileVersion: 3,
+          packages: {
+            '': {
+              dependencies: { react: '18.3.1', 'react-native': '0.76.7', expo: '~52.0.0' },
+              devDependencies: { 'old-dev-plugin': '^1.0.0' },
+            },
+            'node_modules/old-dev-plugin': {
+              version: '1.0.0',
+              dev: true,
+            },
+          },
+        },
+        null,
+        2
+      )
+    );
+    spawnSync('git', ['add', 'package.json', 'package-lock.json'], {
+      cwd: repoDir,
+      encoding: 'utf-8',
+    });
+    spawnSync('git', ['commit', '-m', 'add old-dev-plugin'], { cwd: repoDir, encoding: 'utf-8' });
+
+    fs.writeFileSync(
+      path.join(repoDir, 'package.json'),
+      JSON.stringify(
+        {
+          name: 'dining-memory',
+          version: '1.0.0',
+          dependencies: { react: '18.3.1', 'react-native': '0.76.7', expo: '~52.0.0' },
+          devDependencies: {},
+        },
+        null,
+        2
+      )
+    );
+    fs.writeFileSync(
+      path.join(repoDir, 'package-lock.json'),
+      JSON.stringify(
+        {
+          name: 'dining-memory',
+          version: '1.0.0',
+          lockfileVersion: 3,
+          packages: {
+            '': {
+              dependencies: { react: '18.3.1', 'react-native': '0.76.7', expo: '~52.0.0' },
+              devDependencies: {},
+            },
+          },
+        },
+        null,
+        2
+      )
+    );
+    spawnSync('git', ['commit', '-am', 'remove old-dev-plugin'], {
+      cwd: repoDir,
+      encoding: 'utf-8',
+    });
+
+    const res = spawnSync('bash', [scriptPath, '--base', 'HEAD~1'], {
+      cwd: repoDir,
+      env: { ...process.env, ROOT_DIR: repoDir },
+      encoding: 'utf-8',
+    });
+
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain('old-dev-plugin');
+    expect(res.stderr).toContain('cannot verify removed package for native code');
+  });
+
+  test('passes when host-excluded optional platform binding is missing from node_modules alongside verified packages', () => {
+    const repoDir = setupTestRepo('host-skipped-optional-test');
+    fs.writeFileSync(
+      path.join(repoDir, 'package-lock.json'),
+      JSON.stringify(
+        {
+          name: 'dining-memory',
+          version: '1.0.0',
+          lockfileVersion: 3,
+          packages: {
+            '': {
+              dependencies: { react: '18.3.1', 'react-native': '0.76.7', expo: '~52.0.0' },
+              devDependencies: { knip: '^6.51.1' },
+            },
+            'node_modules/knip': {
+              version: '6.51.1',
+              dev: true,
+              optionalDependencies: {
+                '@oxc-resolver/binding-other-os': '11.24.2',
+              },
+            },
+            'node_modules/@oxc-resolver/binding-other-os': {
+              version: '11.24.2',
+              dev: true,
+              optional: true,
+              os: ['nonexistent-os'],
+            },
+          },
+        },
+        null,
+        2
+      )
+    );
+    spawnSync('git', ['add', 'package-lock.json'], { cwd: repoDir, encoding: 'utf-8' });
+    spawnSync('git', ['commit', '-m', 'base resolver lockfile'], {
+      cwd: repoDir,
+      encoding: 'utf-8',
+    });
+
+    fs.writeFileSync(
+      path.join(repoDir, 'package-lock.json'),
+      JSON.stringify(
+        {
+          name: 'dining-memory',
+          version: '1.0.0',
+          lockfileVersion: 3,
+          packages: {
+            '': {
+              dependencies: { react: '18.3.1', 'react-native': '0.76.7', expo: '~52.0.0' },
+              devDependencies: { knip: '^6.55.0' },
+            },
+            'node_modules/knip': {
+              version: '6.55.0',
+              dev: true,
+              optionalDependencies: {
+                '@oxc-resolver/binding-other-os': '11.25.0',
+              },
+            },
+            'node_modules/@oxc-resolver/binding-other-os': {
+              version: '11.25.0',
+              dev: true,
+              optional: true,
+              os: ['nonexistent-os'],
+            },
+          },
+        },
+        null,
+        2
+      )
+    );
+    fs.mkdirSync(path.join(repoDir, 'node_modules/knip'), { recursive: true });
+    fs.writeFileSync(
+      path.join(repoDir, 'node_modules/knip/package.json'),
+      JSON.stringify({ name: 'knip', version: '6.55.0' }, null, 2)
+    );
+    spawnSync('git', ['commit', '-am', 'bump knip with host-excluded optional binding'], {
+      cwd: repoDir,
+      encoding: 'utf-8',
+    });
+
+    const res = spawnSync('bash', [scriptPath, '--base', 'HEAD~1'], {
+      cwd: repoDir,
+      env: { ...process.env, ROOT_DIR: repoDir },
+      encoding: 'utf-8',
+    });
+
+    expect(res.status).toBe(0);
+    expect(res.stdout).toContain('OTA compatibility check passed');
+  });
+
+  test('supports CI preflight mode before npm ci and verifies pure-JS updates after install', () => {
+    const repoDir = setupTestRepo('ci-preflight-test');
+    fs.writeFileSync(
+      path.join(repoDir, 'package-lock.json'),
+      JSON.stringify(
+        {
+          name: 'dining-memory',
+          version: '1.0.0',
+          lockfileVersion: 3,
+          packages: {
+            '': {
+              dependencies: { react: '18.3.1', 'react-native': '0.76.7', expo: '~52.0.0' },
+            },
+            'node_modules/pure-js-helper': {
+              version: '1.0.0',
+            },
+          },
+        },
+        null,
+        2
+      )
+    );
+    spawnSync('git', ['add', 'package-lock.json'], { cwd: repoDir, encoding: 'utf-8' });
+    spawnSync('git', ['commit', '-m', 'add lockfile'], { cwd: repoDir, encoding: 'utf-8' });
+
+    // Pure source edit -> ci-preflight returns 0 (skip install & build)
+    fs.writeFileSync(path.join(repoDir, 'src/hello.ts'), 'export const hello = 1;\n');
+    spawnSync('git', ['add', 'src/hello.ts'], { cwd: repoDir, encoding: 'utf-8' });
+    spawnSync('git', ['commit', '-m', 'src edit'], { cwd: repoDir, encoding: 'utf-8' });
+    const srcPreflight = spawnSync(
+      process.execPath,
+      [checkNativeScriptPath, '--mode', 'ci-preflight', '--root', repoDir, '--base', 'HEAD~1'],
+      { encoding: 'utf-8' }
+    );
+    expect(srcPreflight.status).toBe(0);
+
+    // Lockfile pure-JS update before node_modules install -> ci-preflight returns 3 (needs npm ci)
+    fs.writeFileSync(
+      path.join(repoDir, 'package-lock.json'),
+      JSON.stringify(
+        {
+          name: 'dining-memory',
+          version: '1.0.0',
+          lockfileVersion: 3,
+          packages: {
+            '': {
+              dependencies: { react: '18.3.1', 'react-native': '0.76.7', expo: '~52.0.0' },
+            },
+            'node_modules/pure-js-helper': {
+              version: '1.0.1',
+            },
+          },
+        },
+        null,
+        2
+      )
+    );
+    spawnSync('git', ['commit', '-am', 'bump pure-js-helper in lockfile'], {
+      cwd: repoDir,
+      encoding: 'utf-8',
+    });
+
+    const depPreflight = spawnSync(
+      process.execPath,
+      [checkNativeScriptPath, '--mode', 'ci-preflight', '--root', repoDir, '--base', 'HEAD~1'],
+      { encoding: 'utf-8' }
+    );
+    expect(depPreflight.status).toBe(3);
+
+    // After install populates node_modules -> --mode ci returns 0 (skip native build)
+    fs.mkdirSync(path.join(repoDir, 'node_modules/pure-js-helper'), { recursive: true });
+    fs.writeFileSync(
+      path.join(repoDir, 'node_modules/pure-js-helper/package.json'),
+      JSON.stringify({ name: 'pure-js-helper', version: '1.0.1' }, null, 2)
+    );
+    const postInstallCi = spawnSync(
+      process.execPath,
+      [checkNativeScriptPath, '--mode', 'ci', '--root', repoDir, '--base', 'HEAD~1'],
+      { encoding: 'utf-8' }
+    );
+    expect(postInstallCi.status).toBe(0);
+
+    // Static native file edit -> ci-preflight returns 2 (native build required immediately)
+    fs.writeFileSync(path.join(repoDir, 'android/build.gradle'), '// updated\n');
+    spawnSync('git', ['add', 'android/build.gradle'], { cwd: repoDir, encoding: 'utf-8' });
+    spawnSync('git', ['commit', '-m', 'android change'], { cwd: repoDir, encoding: 'utf-8' });
+    const staticPreflight = spawnSync(
+      process.execPath,
+      [checkNativeScriptPath, '--mode', 'ci-preflight', '--root', repoDir, '--base', 'HEAD~1'],
+      { encoding: 'utf-8' }
+    );
+    expect(staticPreflight.status).toBe(2);
   });
 });

@@ -106,7 +106,9 @@ npm run update:check
 `update:check` は以下の項目を検証します：
 1. 作業ツリーに未コミットの変更がないこと（コミット必須）。
 2. `app.json` と `strings.xml` の `runtimeVersion` が完全一致していること。
-3. 基準コミット（`origin/main` または指定ベース）との差分に、`android/`、`package-lock.json`、ネイティブ依存パッケージが含まれていないこと。
+3. 基準コミット（`origin/main` または指定ベース）との差分について、`scripts/lib/check-native-changes.cjs`（CI `native-build` 判定と共用）で以下を検査すること：
+   - `android/`、`app.json`、`app.config.*`、`babel.config.*`、`metro.config.*`、`eas.json` の変更がないこと。
+   - `package.json` / `package-lock.json` に変更がある場合、依存スコープ（`dependencies` / `devDependencies` / `optionalDependencies`）にかかわらず、変更された各パッケージが Tier 1 ネイティブ依存・ネイティブビルド／CLI／Gradle ツール群に該当せず、かつ **`node_modules` 実体検査でバージョン一致かつネイティブ要素（`android/`・`expo-module.config.json`・`react-native.config.*`・`*.podspec`・`codegenConfig`・`app.plugin.*`・`binding.gyp`・`hasInstallScript`）を含まないこと**（プラットフォーム条件外の optional 依存を除き、判定不能時や削除時は fail-closed で該当パッケージ名と理由を表示して遮断）。
 
 ### B. OTA アップデートの公開
 検査を通過したら、production チャンネルへ更新を配信します。
