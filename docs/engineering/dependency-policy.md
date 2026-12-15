@@ -257,8 +257,8 @@ npm run build:android:debug
     - `babel.config.*`
     - `metro.config.*`
     - `eas.json`
-    - `package.json` 内の native compatibility に影響する依存関係変更（Tier 1 コア・ネイティブモジュール等。scripts や metadata のみの変更ではスキップ）
-  - 純粋な JS/TS（`src/**`）やドキュメント（`docs/**`）、`package.json` の scripts / metadata 変更のみの PR ではネイティブビルドを安全にスキップし、CI コストと実行時間を最適化。
+    - `package.json` / `package-lock.json` 内の native compatibility に影響する依存関係変更（[scripts/lib/check-native-changes.cjs](../../scripts/lib/check-native-changes.cjs) により、`dev: true` のみの開発ツール更新や純粋 JS と実体検証された変更はスキップし、Tier 1 依存・ネイティブ構造を含む依存・未インストールで判定不能な変更ではビルドを実行）
+  - 純粋な JS/TS（`src/**`）やドキュメント（`docs/**`）、`devDependencies` の tooling 更新のみの PR ではネイティブビルドを安全にスキップし、CI コストと実行時間を最適化。
 
 ### ネイティブビルド検証ルール
 CI での自動実行に加え、以下のいずれかに該当する PR / コミットでは、ローカル開発環境でも **`npm run build:android:debug`** の実行を必須とします。
@@ -269,7 +269,7 @@ CI での自動実行に加え、以下のいずれかに該当する PR / コ�
 
 ### OTA (EAS Update) 互換性ゲート
 EAS Update による OTA 配信では、端末側のネイティブ実装と配信 JS コードの完全な整合性が要求されます。
-- `npm run update:check`（`scripts/verify-ota-compatibility.sh`）により、Tier 1 ネイティブ依存、`android/` 配下、ビルド設定ファイル（`babel.config.js`, `metro.config.js`, `eas.json` 等）に変更があるコミットの OTA 配信を機械的に遮断します。
+- `npm run update:check`（`scripts/verify-ota-compatibility.sh` → 共用判定モジュール `scripts/lib/check-native-changes.cjs`）により、Tier 1 ネイティブ依存、ネイティブ構成を含む本番依存（直接・間接）、`android/` 配下、ビルド設定ファイル（`app.json`, `babel.config.js`, `metro.config.js`, `eas.json` 等）、および `node_modules` 不在等で判定不能な変更があるコミットの OTA 配信を fail-closed で機械的に遮断します。一方、`devDependencies`（`dev: true`）のみの更新や実体検査で純粋 JS と確認できるパッケージ更新は通過させます。
 - ネイティブ変更を伴う場合は、`app.json` および `strings.xml` の `runtimeVersion` をバンプし、ローカルフルビルド（`npm run release:android`）を実施します（詳細は [docs/engineering/eas-update-guidelines.md](eas-update-guidelines.md) を参照）。
 
 ---

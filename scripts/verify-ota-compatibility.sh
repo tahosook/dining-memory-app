@@ -104,104 +104,20 @@ fi
 
 echo "  ℹ Comparing native-sensitive changes against base: $BASE_REF"
 
-CHANGED_FILES="$(git -C "$ROOT_DIR" diff --name-only "$BASE_REF" 2>/dev/null || true)"
+CHECK_NATIVE_SCRIPT="${CHECK_NATIVE_SCRIPT:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/check-native-changes.cjs}"
 
-if [[ -z "$CHANGED_FILES" ]]; then
-  echo "  ✓ No changes detected compared to $BASE_REF."
-  echo "✅ OTA compatibility check passed (safe for EAS Update)."
-  exit 0
-fi
+set +e
+node "$CHECK_NATIVE_SCRIPT" --mode ota --root "$ROOT_DIR" --base "$BASE_REF"
+NATIVE_CHECK_STATUS=$?
+set -e
 
-# 4. Check for static native file changes
-STATIC_NATIVE_PATTERN='^(android/|package-lock\.json$|app\.json$|app\.config\..*|babel\.config\..*|metro\.config\..*|eas\.json$)'
-NATIVE_MATCHES="$(echo "$CHANGED_FILES" | grep -E "$STATIC_NATIVE_PATTERN" || true)"
-
-if [[ -n "$NATIVE_MATCHES" ]]; then
-  echo "❌ [OTA GATE FAIL] Native-sensitive files were modified since $BASE_REF:" >&2
-  echo "$NATIVE_MATCHES" | sed 's/^/   - /' >&2
+if [[ "$NATIVE_CHECK_STATUS" -ne 0 ]]; then
   echo "" >&2
   echo "   [Action Required]" >&2
-  echo "   These changes affect the native binary and CANNOT be delivered via OTA update." >&2
+  echo "   These changes affect the native binary (or could not be safely verified) and CANNOT be delivered via OTA update." >&2
   echo "   1. Bump 'runtimeVersion' in app.json and strings.xml." >&2
   echo "   2. Rebuild and reinstall the Android APK locally: npm run release:android" >&2
   exit 1
-fi
-
-# 5. Check package.json for Tier 1 native dependency changes
-if echo "$CHANGED_FILES" | grep -q '^package\.json$'; then
-  HAS_NATIVE_DEP_CHANGE="$(node -e '
-    const cp = require("child_process");
-    const fs = require("fs");
-    const path = require("path");
-
-    function isNativePackage(name, inDeps) {
-      if (
-        name === "expo" ||
-        name.startsWith("expo-") ||
-        name.startsWith("@expo/") ||
-        name === "react" ||
-        name === "react-dom" ||
-        name === "react-native" ||
-        name === "react-native-web" ||
-        name.startsWith("react-native-") ||
-        name.startsWith("@react-native/") ||
-        name.startsWith("@react-native-community/") ||
-        name === "react-test-renderer" ||
-        name === "@types/react" ||
-        name === "llama.rn" ||
-        name.startsWith("@bam.tech/") ||
-        name === "jest-expo"
-      ) {
-        return true;
-      }
-      const isPureJs = name === "piexifjs" || name.startsWith("@react-navigation/");
-      return !isPureJs && inDeps;
-    }
-
-    const root = process.argv[1];
-    const baseRef = process.argv[2];
-
-    let baseObj = {};
-    try {
-      const baseRaw = cp.execFileSync("git", ["-C", root, "show", `${baseRef}:package.json`], { encoding: "utf8" });
-      baseObj = JSON.parse(baseRaw);
-    } catch (_) {
-      baseObj = {};
-    }
-
-    let headObj = {};
-    try {
-      headObj = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
-    } catch (_) {
-      headObj = {};
-    }
-
-    const baseDeps = { ...(baseObj.dependencies || {}) };
-    const headDeps = { ...(headObj.dependencies || {}) };
-
-    const changedKeys = new Set();
-    for (const k of Object.keys(baseDeps)) {
-      if (baseDeps[k] !== headDeps[k]) changedKeys.add(k);
-    }
-    for (const k of Object.keys(headDeps)) {
-      if (baseDeps[k] !== headDeps[k]) changedKeys.add(k);
-    }
-
-    const nativeChanged = Array.from(changedKeys).filter(k => isNativePackage(k, true));
-    if (nativeChanged.length > 0) {
-      console.error("   Modified native dependencies: " + nativeChanged.join(", "));
-      process.stdout.write("true");
-    } else {
-      process.stdout.write("false");
-    }
-  ' "$ROOT_DIR" "$BASE_REF")"
-
-  if [[ "$HAS_NATIVE_DEP_CHANGE" == "true" ]]; then
-    echo "❌ [OTA GATE FAIL] Native dependency changes detected in package.json." >&2
-    echo "   Native dependencies cannot be updated via OTA." >&2
-    echo "   Bump 'runtimeVersion' and rebuild the APK with 'npm run release:android'." >&2
-    exit 1
-  fi
 fi
 
 echo "  ✓ No native changes detected. All diffs are safe JS/TS logic or assets."
