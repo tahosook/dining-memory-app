@@ -38,7 +38,7 @@ jobs:
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
           ALLOW_JULES_CHANGE: ${{ (contains(github.event.pull_request.labels.*.name, 'governance') && github.event.pull_request.user.login == github.repository_owner) && 'true' || 'false' }}
-          ALLOW_TEST_DELETION: ${{ (contains(github.event.pull_request.labels.*.name, 'allow-test-deletion') && github.event.pull_request.user.login == github.repository_owner) && 'true' || 'false' }}
+          ALLOW_TEST_DELETION: ${{ (contains(github.event.pull_request.labels.*.name, 'allow-test-deletion') && github.event.pull_request.user.login == github.repository_owner && github.actor == github.repository_owner) && 'true' || 'false' }}
         run: bash ./scripts/verify-pr-gates.sh "origin/${{ github.base_ref }}...HEAD"
 
       - name: Classify PR scope (fail-closed)
