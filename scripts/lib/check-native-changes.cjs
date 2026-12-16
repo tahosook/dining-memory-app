@@ -12,6 +12,9 @@ const STATIC_NATIVE_PATTERNS = [
   /^babel\.config\..*/,
   /^metro\.config\..*/,
   /^eas\.json$/,
+  /^fingerprint\.config\..*/,
+  /^\.fingerprintignore$/,
+  /^scripts\/lib\/mediapipe-fingerprint-source\.cjs$/,
 ];
 
 const REACT_NATIVE_CONFIG_FILES = [
@@ -410,8 +413,12 @@ function inspectLockfileChanges({ rootDir, baseRef }) {
 
   const baseRootEntry = baseLock.packages[''] || {};
   const headRootEntry = headLock.packages[''] || {};
-  if (JSON.stringify(baseRootEntry.overrides || {}) !== JSON.stringify(headRootEntry.overrides || {})) {
-    reasons.push('package-lock.json: dependency overrides changed; cannot safely assume OTA compatibility');
+  if (
+    JSON.stringify(baseRootEntry.overrides || {}) !== JSON.stringify(headRootEntry.overrides || {})
+  ) {
+    reasons.push(
+      'package-lock.json: dependency overrides changed; cannot safely assume OTA compatibility'
+    );
   }
 
   const basePackages = baseLock.packages;
@@ -459,7 +466,9 @@ function inspectLockfileChanges({ rootDir, baseRef }) {
     }
 
     if (headEntry.hasInstallScript === true) {
-      reasons.push(`${pkgName}: defines npm install scripts (hasInstallScript: true) at ${lockKey}`);
+      reasons.push(
+        `${pkgName}: defines npm install scripts (hasInstallScript: true) at ${lockKey}`
+      );
       continue;
     }
 
@@ -513,14 +522,18 @@ function inspectPackageJsonChanges({ rootDir, baseRef, lockfileResult }) {
   }
 
   if (JSON.stringify(basePkg.overrides || {}) !== JSON.stringify(headPkg.overrides || {})) {
-    reasons.push('package.json: dependency overrides changed; cannot safely assume OTA compatibility');
+    reasons.push(
+      'package.json: dependency overrides changed; cannot safely assume OTA compatibility'
+    );
   }
 
   const changedProdKeys = new Set([
     ...collectMapDiffKeys(basePkg.dependencies, headPkg.dependencies),
     ...collectMapDiffKeys(basePkg.optionalDependencies, headPkg.optionalDependencies),
   ]);
-  const changedDevKeys = new Set(collectMapDiffKeys(basePkg.devDependencies, headPkg.devDependencies));
+  const changedDevKeys = new Set(
+    collectMapDiffKeys(basePkg.devDependencies, headPkg.devDependencies)
+  );
   const allChangedKeys = new Set([...changedProdKeys, ...changedDevKeys]);
 
   for (const pkgName of allChangedKeys) {
@@ -542,7 +555,9 @@ function inspectPackageJsonChanges({ rootDir, baseRef, lockfileResult }) {
       (headPkg.devDependencies && pkgName in headPkg.devDependencies)
     );
     if (!headHasDep) {
-      reasons.push(`${pkgName}: removed from package.json dependencies; cannot verify native impact`);
+      reasons.push(
+        `${pkgName}: removed from package.json dependencies; cannot verify native impact`
+      );
       continue;
     }
 
@@ -550,7 +565,11 @@ function inspectPackageJsonChanges({ rootDir, baseRef, lockfileResult }) {
       continue;
     }
 
-    const inspection = inspectInstalledPackage(rootDir, pkgName, path.join('node_modules', pkgName));
+    const inspection = inspectInstalledPackage(
+      rootDir,
+      pkgName,
+      path.join('node_modules', pkgName)
+    );
     if (!inspection.safe) {
       reasons.push(inspection.reason);
     } else if (isProdOrOptional) {
@@ -604,9 +623,7 @@ function evaluateNativeChanges({ rootDir, baseRef, diffTarget, mode = 'ota' }) {
       nativeChanged: true,
       needsInstall: false,
       staticNativeMatches: [],
-      dependencyReasons: [
-        `git: failed to diff against '${resolvedDiffTarget}' (${error.message})`,
-      ],
+      dependencyReasons: [`git: failed to diff against '${resolvedDiffTarget}' (${error.message})`],
       verifiedPureJsPackages: [],
       devOnlyPackages: [],
     };
@@ -733,7 +750,9 @@ function main() {
   const result = evaluateNativeChanges(options);
 
   if (result.staticNativeMatches.length > 0) {
-    console.error(`❌ [OTA GATE FAIL] Native-sensitive files were modified since ${options.baseRef}:`);
+    console.error(
+      `❌ [OTA GATE FAIL] Native-sensitive files were modified since ${options.baseRef}:`
+    );
     for (const file of result.staticNativeMatches) {
       console.error(`   - ${file}`);
     }
@@ -751,7 +770,9 @@ function main() {
   }
 
   if (options.mode === 'ci-preflight' && result.needsInstall) {
-    console.log('  ℹ Dependency manifest/lockfile changed; npm ci required before final verification.');
+    console.log(
+      '  ℹ Dependency manifest/lockfile changed; npm ci required before final verification.'
+    );
     process.exit(3);
   }
 

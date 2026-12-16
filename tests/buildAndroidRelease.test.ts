@@ -132,11 +132,11 @@ describe('build-android-release.sh and MediaPipe Model Bundling Verification', (
     // Mock app.json, strings.xml, and AndroidManifest.xml for EAS Update verification
     fs.writeFileSync(
       path.join(testCaseDir, 'app.json'),
-      JSON.stringify({ expo: { runtimeVersion: '1.0.0' } })
+      JSON.stringify({ expo: { runtimeVersion: { policy: 'fingerprint' } } })
     );
     fs.writeFileSync(
       path.join(mockValuesDir, 'strings.xml'),
-      '<resources><string name="expo_runtime_version">1.0.0</string></resources>'
+      '<resources><string name="expo_runtime_version">file:fingerprint</string></resources>'
     );
     fs.writeFileSync(
       path.join(mockManifestDir, 'AndroidManifest.xml'),
@@ -189,6 +189,10 @@ describe('build-android-release.sh and MediaPipe Model Bundling Verification', (
     fs.mkdirSync(mockApkAssetsDir, { recursive: true });
 
     if (!options.skipApkCreation) {
+      fs.writeFileSync(
+        path.join(mockApkStagingDir, 'assets/fingerprint'),
+        'e8f889e1791e99746e0b2393587d339344f4a321'
+      );
       for (const [filename, defaultPayload] of Object.entries(dummyPayloads)) {
         const override = options.apkAssetOverrides?.[filename];
         if (override?.delete) {
@@ -242,6 +246,7 @@ ${mappingScriptCommands}${
       ANDROID_BUILD_ARTIFACT_DIR: mockArtifactDir,
       BUILD_ANDROID_OUTPUT_TYPE: 'release',
       REQUIRE_BUNDLED_MODEL: 'true',
+      BUILD_SKIP_LIVE_FINGERPRINT: 'true',
       MEDIAPIPE_MODEL_SHA256: expectedHashes['meal-input-assist.task'],
       MEDIAPIPE_UNIVERSAL_MODEL_SHA256: expectedHashes['universal_dining_23class.task'],
       MEDIAPIPE_PERSONAL_MAIN_MODEL_SHA256: expectedHashes['personal_main_dish.task'],
@@ -569,6 +574,8 @@ ${mappingScriptCommands}${
       expect(buildGradleContent).toContain('expo_runtime_version');
       expect(buildGradleContent).toContain('app.json');
       expect(buildGradleContent).toContain('runtimeVersion');
+      expect(buildGradleContent).toContain('file:fingerprint');
+      expect(buildGradleContent).toContain('appRuntimeVersion instanceof Map');
       expect(buildGradleContent).toMatch(
         /tasks\.matching\s*\{\s*it\.name\s*==\s*"mergeReleaseAssets"\s*\}\.configureEach\s*\{\s*dependsOn\s*"verifyReleaseExpoUpdatesConfig"\s*\}/
       );
@@ -620,6 +627,120 @@ ${mappingScriptCommands}${
       const res = spawnSync('bash', ['-c', checkScript], { encoding: 'utf-8' });
       expect(res.status).toBe(1);
       expect(res.stderr).toContain('error: runtimeVersion mismatch');
+    });
+
+    test('fails release build script when assets/fingerprint is missing under fingerprint policy', () => {
+      const testCaseDir = path.join(tempTestDir, 'missing-apk-fingerprint');
+      const { baseEnv } = setupMockBuildEnvironment(testCaseDir);
+      fs.rmSync(path.join(testCaseDir, 'apk-staging/assets/fingerprint'), { force: true });
+
+      const res = spawnSync('bash', [releaseScript], {
+        env: baseEnv,
+        encoding: 'utf-8',
+      });
+
+      expect(res.status).toBe(1);
+      expect(res.stderr).toContain("'assets/fingerprint' is missing");
+    });
+
+    test('records bundled fingerprint runtime_version into build-info.txt on release success', () => {
+      const testCaseDir = path.join(tempTestDir, 'fingerprint-build-info');
+      const { baseEnv, mockArtifactDir } = setupMockBuildEnvironment(testCaseDir);
+
+      const res = spawnSync('bash', [releaseScript], {
+        env: baseEnv,
+        encoding: 'utf-8',
+      });
+
+      expect(res.status).toBe(0);
+      expect(res.stdout).toContain(
+        'Bundled fingerprint runtimeVersion verified in APK: e8f889e1791e99746e0b2393587d339344f4a321'
+      );
+      const buildInfo = fs.readFileSync(path.join(mockArtifactDir, 'build-info.txt'), 'utf-8');
+      expect(buildInfo).toContain('runtime_version=e8f889e1791e99746e0b2393587d339344f4a321');
+    });
+
+    test('fails release build fail-closed when fingerprint resolver exits non-zero, returns empty, mismatches, or expo-updates is missing', () => {
+      // 1. expo-updates missing without explicit opt-out must fail closed
+      const missingExpoDir = path.join(tempTestDir, 'missing-expo-updates-fp');
+      const { baseEnv: missingExpoEnv } = setupMockBuildEnvironment(missingExpoDir);
+      const envWithoutSkip: NodeJS.ProcessEnv = { ...missingExpoEnv };
+      delete envWithoutSkip.BUILD_SKIP_LIVE_FINGERPRINT;
+      const missingRes = spawnSync('bash', [releaseScript], {
+        env: envWithoutSkip,
+        encoding: 'utf-8',
+      });
+      expect(missingRes.status).toBe(1);
+      expect(missingRes.stderr).toContain('expo-updates is missing');
+
+      // 2. Resolver failure (exit != 0) must not be swallowed
+      const failDir = path.join(tempTestDir, 'failing-resolver-fp');
+      const { baseEnv: failEnv } = setupMockBuildEnvironment(failDir);
+      const failResolver = path.join(failDir, 'fail-resolver.cjs');
+      fs.writeFileSync(failResolver, 'console.error("resolver crashed"); process.exit(1);\n');
+      const failRes = spawnSync('bash', [releaseScript], {
+        env: {
+          ...failEnv,
+          BUILD_SKIP_LIVE_FINGERPRINT: 'false',
+          RESOLVE_FINGERPRINT_SCRIPT_OVERRIDE: failResolver,
+        },
+        encoding: 'utf-8',
+      });
+      expect(failRes.status).toBe(1);
+      expect(failRes.stderr).toContain('failed to resolve expected fingerprint runtimeVersion');
+
+      // 3. Empty resolver output must fail closed
+      const emptyDir = path.join(tempTestDir, 'empty-resolver-fp');
+      const { baseEnv: emptyEnv } = setupMockBuildEnvironment(emptyDir);
+      const emptyResolver = path.join(emptyDir, 'empty-resolver.cjs');
+      fs.writeFileSync(emptyResolver, 'process.stdout.write("   \\n");\n');
+      const emptyRes = spawnSync('bash', [releaseScript], {
+        env: {
+          ...emptyEnv,
+          BUILD_SKIP_LIVE_FINGERPRINT: 'false',
+          RESOLVE_FINGERPRINT_SCRIPT_OVERRIDE: emptyResolver,
+        },
+        encoding: 'utf-8',
+      });
+      expect(emptyRes.status).toBe(1);
+      expect(emptyRes.stderr).toContain('resolved fingerprint runtimeVersion is empty');
+
+      // 4. Mismatched resolver output must fail closed
+      const mismatchDir = path.join(tempTestDir, 'mismatch-resolver-fp');
+      const { baseEnv: mismatchEnv } = setupMockBuildEnvironment(mismatchDir);
+      const mismatchResolver = path.join(mismatchDir, 'mismatch-resolver.cjs');
+      fs.writeFileSync(
+        mismatchResolver,
+        'process.stdout.write("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");\n'
+      );
+      const mismatchRes = spawnSync('bash', [releaseScript], {
+        env: {
+          ...mismatchEnv,
+          BUILD_SKIP_LIVE_FINGERPRINT: 'false',
+          RESOLVE_FINGERPRINT_SCRIPT_OVERRIDE: mismatchResolver,
+        },
+        encoding: 'utf-8',
+      });
+      expect(mismatchRes.status).toBe(1);
+      expect(mismatchRes.stderr).toContain('!= resolved fingerprint');
+
+      // 5. Matching resolver output succeeds
+      const matchDir = path.join(tempTestDir, 'matching-resolver-fp');
+      const { baseEnv: matchEnv } = setupMockBuildEnvironment(matchDir);
+      const matchResolver = path.join(matchDir, 'match-resolver.cjs');
+      fs.writeFileSync(
+        matchResolver,
+        'process.stdout.write("e8f889e1791e99746e0b2393587d339344f4a321");\n'
+      );
+      const matchRes = spawnSync('bash', [releaseScript], {
+        env: {
+          ...matchEnv,
+          BUILD_SKIP_LIVE_FINGERPRINT: 'false',
+          RESOLVE_FINGERPRINT_SCRIPT_OVERRIDE: matchResolver,
+        },
+        encoding: 'utf-8',
+      });
+      expect(matchRes.status).toBe(0);
     });
   });
 });

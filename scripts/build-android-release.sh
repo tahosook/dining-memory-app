@@ -4,6 +4,7 @@ set -euo pipefail
 ROOT_DIR="${ROOT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 ANDROID_DIR="${ANDROID_DIR:-$ROOT_DIR/android}"
 ENSURE_MEDIAPIPE_MODEL_SCRIPT="${ENSURE_MEDIAPIPE_MODEL_SCRIPT:-$ROOT_DIR/scripts/ensure-mediapipe-model.sh}"
+RESOLVE_FINGERPRINT_SCRIPT="${RESOLVE_FINGERPRINT_SCRIPT:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/resolve-android-fingerprint.cjs}"
 BUILD_TASK="${BUILD_ANDROID_TASK:-assembleRelease}"
 BUILD_OUTPUT_TYPE="${BUILD_ANDROID_OUTPUT_TYPE:-release}"
 BUILD_VARIANT_LABEL="${BUILD_ANDROID_VARIANT_LABEL:-release}"
@@ -156,6 +157,8 @@ if [[ "$REQUIRE_BUNDLED_MODEL" == "true" ]]; then
   done
 fi
 
+APP_RUNTIME_POLICY=""
+APP_RUNTIME_VERSION=""
 if [[ "$BUILD_OUTPUT_TYPE" == "release" || "$BUILD_TASK" == *"Release"* ]]; then
   echo "Verifying EAS Update configuration and runtimeVersion alignment..."
   APP_JSON_PATH="$ROOT_DIR/app.json"
@@ -166,11 +169,29 @@ if [[ "$BUILD_OUTPUT_TYPE" == "release" || "$BUILD_TASK" == *"Release"* ]]; then
     echo "error: app.json is missing at $APP_JSON_PATH" >&2
     exit 1
   fi
-  APP_RUNTIME_VERSION="$(node -e 'const c = require(process.argv[1]); process.stdout.write(String(c?.expo?.runtimeVersion ?? ""));' "$APP_JSON_PATH")"
-  if [[ -z "$APP_RUNTIME_VERSION" ]]; then
-    echo "error: 'expo.runtimeVersion' is missing or empty in $APP_JSON_PATH" >&2
+  RUNTIME_META="$(node -e '
+    const c = require(process.argv[1]);
+    const rv = c?.expo?.runtimeVersion;
+    if (typeof rv === "string" && rv.trim()) {
+      console.log("string|" + rv.trim() + "|" + rv.trim());
+    } else if (rv && typeof rv === "object" && !Array.isArray(rv)) {
+      const policy = String(rv.policy ?? "").trim();
+      const expected = policy === "fingerprint" ? "file:fingerprint" : "";
+      console.log("policy|" + policy + "|" + expected);
+    } else {
+      console.log("invalid||");
+    }
+  ' "$APP_JSON_PATH")"
+  IFS='|' read -r RUNTIME_KIND APP_RUNTIME_POLICY EXPECTED_STRINGS_RUNTIME_VERSION <<< "$RUNTIME_META"
+  if [[ "$RUNTIME_KIND" == "invalid" ]]; then
+    echo "error: '\''expo.runtimeVersion'\'' is missing or empty in $APP_JSON_PATH" >&2
     exit 1
   fi
+  if [[ "$RUNTIME_KIND" == "policy" && "$APP_RUNTIME_POLICY" != "fingerprint" ]]; then
+    echo "error: unsupported bare workflow runtimeVersion policy '\''$APP_RUNTIME_POLICY'\'' in $APP_JSON_PATH (expected '\''fingerprint'\'' or string)" >&2
+    exit 1
+  fi
+  APP_RUNTIME_VERSION="$EXPECTED_STRINGS_RUNTIME_VERSION"
 
   if [[ ! -f "$STRINGS_XML_PATH" ]]; then
     echo "error: strings.xml is missing at $STRINGS_XML_PATH" >&2
@@ -178,12 +199,12 @@ if [[ "$BUILD_OUTPUT_TYPE" == "release" || "$BUILD_TASK" == *"Release"* ]]; then
   fi
   STRINGS_RUNTIME_VERSION="$(grep -E '<string[^>]*name="expo_runtime_version"[^>]*>' "$STRINGS_XML_PATH" | sed -E 's/.*<string[^>]*>([^<]+)<\/string>.*/\1/' | tr -d '[:space:]')"
   if [[ -z "$STRINGS_RUNTIME_VERSION" ]]; then
-    echo "error: 'expo_runtime_version' string resource is missing in $STRINGS_XML_PATH" >&2
+    echo "error: '\''expo_runtime_version'\'' string resource is missing in $STRINGS_XML_PATH" >&2
     exit 1
   fi
 
-  if [[ "$APP_RUNTIME_VERSION" != "$STRINGS_RUNTIME_VERSION" ]]; then
-    echo "error: runtimeVersion mismatch! app.json ($APP_RUNTIME_VERSION) != strings.xml ($STRINGS_RUNTIME_VERSION)" >&2
+  if [[ "$EXPECTED_STRINGS_RUNTIME_VERSION" != "$STRINGS_RUNTIME_VERSION" ]]; then
+    echo "error: runtimeVersion mismatch! app.json ($EXPECTED_STRINGS_RUNTIME_VERSION) != strings.xml ($STRINGS_RUNTIME_VERSION)" >&2
     exit 1
   fi
 
@@ -192,15 +213,15 @@ if [[ "$BUILD_OUTPUT_TYPE" == "release" || "$BUILD_TASK" == *"Release"* ]]; then
     exit 1
   fi
   if ! grep -q 'android:name="expo.modules.updates.ENABLED" android:value="true"' "$MANIFEST_PATH"; then
-    echo "error: 'expo.modules.updates.ENABLED' must be 'true' in $MANIFEST_PATH" >&2
+    echo "error: '\''expo.modules.updates.ENABLED'\'' must be '\''true'\'' in $MANIFEST_PATH" >&2
     exit 1
   fi
   if ! grep -q 'android:name="expo.modules.updates.EXPO_UPDATE_URL"' "$MANIFEST_PATH"; then
-    echo "error: 'expo.modules.updates.EXPO_UPDATE_URL' meta-data is missing in $MANIFEST_PATH" >&2
+    echo "error: '\''expo.modules.updates.EXPO_UPDATE_URL'\'' meta-data is missing in $MANIFEST_PATH" >&2
     exit 1
   fi
   if ! grep -q 'android:name="expo.modules.updates.EXPO_RUNTIME_VERSION" android:value="@string/expo_runtime_version"' "$MANIFEST_PATH"; then
-    echo "error: 'expo.modules.updates.EXPO_RUNTIME_VERSION' must reference '@string/expo_runtime_version' in $MANIFEST_PATH" >&2
+    echo "error: '\''expo.modules.updates.EXPO_RUNTIME_VERSION'\'' must reference '\''@string/expo_runtime_version'\'' in $MANIFEST_PATH" >&2
     exit 1
   fi
   echo "  ✓ EAS Update configuration and runtimeVersion verified ($APP_RUNTIME_VERSION)"
@@ -240,6 +261,46 @@ if [[ "$REQUIRE_BUNDLED_MODEL" == "true" ]]; then
     fi
     echo "  ✓ Bundled model verified in APK: $APK_MODEL_ENTRY ($APK_MODEL_SIZE bytes, sha256=$APK_MODEL_SHA)"
   done
+fi
+
+if [[ "$APP_RUNTIME_POLICY" == "fingerprint" ]]; then
+  if ! unzip -l "$APK_PATH" "assets/fingerprint" >/dev/null 2>&1; then
+    echo "error: APK verification failed - 'assets/fingerprint' is missing in $APK_PATH" >&2
+    exit 1
+  fi
+  APK_FINGERPRINT="$(unzip -p "$APK_PATH" "assets/fingerprint" | tr -d '[:space:]')"
+  if [[ -z "$APK_FINGERPRINT" ]]; then
+    echo "error: APK verification failed - 'assets/fingerprint' is empty in $APK_PATH" >&2
+    exit 1
+  fi
+  if [[ "${BUILD_SKIP_LIVE_FINGERPRINT:-false}" != "true" ]]; then
+    if [[ ! -d "$ROOT_DIR/node_modules/expo-updates" && -z "${RESOLVE_FINGERPRINT_SCRIPT_OVERRIDE:-}" ]]; then
+      echo "error: APK verification failed - expo-updates is missing under $ROOT_DIR/node_modules/expo-updates (set BUILD_SKIP_LIVE_FINGERPRINT=true only for isolated mock tests)" >&2
+      exit 1
+    fi
+    TARGET_RESOLVER="${RESOLVE_FINGERPRINT_SCRIPT_OVERRIDE:-$RESOLVE_FINGERPRINT_SCRIPT}"
+    if [[ ! -f "$TARGET_RESOLVER" ]]; then
+      echo "error: APK verification failed - fingerprint resolver script not found at $TARGET_RESOLVER" >&2
+      exit 1
+    fi
+    if ! EXPECTED_FINGERPRINT="$(node "$TARGET_RESOLVER" --root "$ROOT_DIR")"; then
+      echo "error: APK verification failed - failed to resolve expected fingerprint runtimeVersion" >&2
+      exit 1
+    fi
+    EXPECTED_FINGERPRINT="$(printf '%s' "$EXPECTED_FINGERPRINT" | tr -d '[:space:]')"
+    if [[ -z "$EXPECTED_FINGERPRINT" ]]; then
+      echo "error: APK verification failed - resolved fingerprint runtimeVersion is empty" >&2
+      exit 1
+    fi
+    if [[ "$APK_FINGERPRINT" != "$EXPECTED_FINGERPRINT" ]]; then
+      echo "error: APK verification failed - bundled assets/fingerprint ($APK_FINGERPRINT) != resolved fingerprint ($EXPECTED_FINGERPRINT)" >&2
+      exit 1
+    fi
+  fi
+  echo "runtime_version=$APK_FINGERPRINT" >> "$INFO_FILE"
+  echo "  ✓ Bundled fingerprint runtimeVersion verified in APK: $APK_FINGERPRINT"
+elif [[ -n "$APP_RUNTIME_VERSION" ]]; then
+  echo "runtime_version=$APP_RUNTIME_VERSION" >> "$INFO_FILE"
 fi
 
 cp "$APK_PATH" "$ARTIFACT_DIR/$APK_NAME"

@@ -145,7 +145,7 @@ python3 scripts/mediapipe_labeling_loop.py \
 ### 環境変数
 ```env
 EXPO_PUBLIC_APP_NAME=Dining Memory
-EXPO_PUBLIC_APP_VERSION=1.0.0
+EXPO_PUBLIC_APP_VERSION=1.1.0
 ```
 
 `.env.example` をテンプレートとして使い、`.env` はローカル専用ファイルとして扱います（任意の Gemini API キーはビルド時環境変数ではなくアプリ内「設定」画面から端末内 DB `DiningMemoryGeminiConfig.db` へ登録します）。
@@ -214,7 +214,7 @@ JS/TS のみの修正や文言・スタイル修正は、160MB の APK を再ビ
 ```bash
 npm run update:check
 ```
-※ `scripts/lib/check-native-changes.cjs` により、ネイティブコード（`android/`）、設定ファイル（`app.json`, `app.config.*`, `babel.config.*`, `metro.config.*`, `eas.json`）、または `package.json` / `package-lock.json` 内のネイティブ影響パッケージ変更・判定不能な依存変更（`node_modules` 不在等）がある場合は fail-closed で配信がブロックされます（純粋 JS パッケージのみの更新は通過します）。
+※ `runtimeVersion: { "policy": "fingerprint" }`（`strings.xml` は `file:fingerprint`）および `scripts/lib/check-native-changes.cjs` により、ネイティブコード（`android/`）、設定ファイル（`app.json`, `app.config.*`, `babel.config.*`, `metro.config.*`, `eas.json`, `fingerprint.config.*`, `.fingerprintignore`）、または `package.json` / `package-lock.json` 内のネイティブ影響パッケージ変更・判定不能な依存変更（`node_modules` 不在等）・`--expected-fingerprint` 不一致がある場合は fail-closed で配信がブロックされます（純粋 JS パッケージのみの更新は通過します）。
 
 ### アップデート公開
 ```bash

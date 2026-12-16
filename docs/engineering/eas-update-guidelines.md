@@ -12,7 +12,7 @@
    - APK のビルドは従来どおりローカル環境（`npm run release:android` / Gradle）で行います。EAS Build は導入しません。
 3. **ネイティブ互換性の物理的保護 (Strict Compatibility Boundary)**:
    - ネイティブ変更を伴う更新を OTA で配信することは事故・クラッシュの最大原因となります。
-   - `runtimeVersion`（例: `"1.0.0"`）の一致検証、および `scripts/verify-ota-compatibility.sh` による配信前検査を義務付けます。
+   - `app.json` の `runtimeVersion: { "policy": "fingerprint" }`、`strings.xml` の `file:fingerprint` による APK 内 `assets/fingerprint` 自動生成、および `scripts/verify-ota-compatibility.sh` による配信前検査を義務付けます。
 
 ---
 
@@ -26,10 +26,10 @@ EAS Update は JavaScript / TypeScript コードおよび Metro がバンドル�
 | **ビジネスロジック・バグ修正** (`src/database/*`, `src/utils/*`) | ✅ **可** | `npm run update:publish` |
 | **文言・定数・スタイル修正** (`src/constants/*`, `src/components/*`) | ✅ **可** | `npm run update:publish` |
 | **純粋 JS ライブラリの追加・更新** (`piexifjs` など) | ✅ **可** | `npm run update:publish` |
-| **ネイティブ依存の追加・変更** (`expo-*`, `react-native-*`, `llama.rn`) | ❌ **不可** | `runtimeVersion` をバンプし、APK ローカル再ビルド |
-| **Android 設定変更** (`android/*`, `AndroidManifest.xml`, `build.gradle`) | ❌ **不可** | `runtimeVersion` をバンプし、APK ローカル再ビルド |
-| **Expo SDK バージョンアップ** | ❌ **不可** | `runtimeVersion` をバンプし、APK ローカル再ビルド |
-| **ビルド設定・ネイティブ構成** (`app.json`, `app.config.js`, `babel.config.js`, `metro.config.js`, `eas.json`) | ❌ **不可** | `runtimeVersion` をバンプし、APK ローカル再ビルド |
+| **ネイティブ依存の追加・変更** (`expo-*`, `react-native-*`, `llama.rn`) | ❌ **不可** | fingerprint 自動更新 ＋ APK ローカル再ビルド（[バージョン運用ルール](#6-アプリバージョン運用ルール-versioning-policy)に従いアプリバージョン更新） |
+| **Android 設定変更** (`android/*`, `AndroidManifest.xml`, `build.gradle`) | ❌ **不可** | fingerprint 自動更新 ＋ APK ローカル再ビルド（アプリバージョン更新要否判定） |
+| **Expo SDK バージョンアップ** | ❌ **不可** | fingerprint 自動更新 ＋ APK ローカル再ビルド（アプリバージョン更新） |
+| **ビルド設定・ネイティブ構成** (`app.json`, `app.config.js`, `babel.config.js`, `metro.config.js`, `eas.json`, `fingerprint.config.js`) | ❌ **不可** | fingerprint 自動更新 ＋ APK ローカル再ビルド（アプリバージョン更新要否判定） |
 | **AI モデルファイル更新** (`assets/mediapipe/*.task`) | ❌ **不可** | APK 同梱アセットまたはリモートモデル配布パイプライン |
 
 > [!WARNING]
@@ -42,10 +42,10 @@ EAS Update は JavaScript / TypeScript コードおよび Metro がバンドル�
 ```mermaid
 flowchart TD
     subgraph LocalBuild ["ローカルビルド (APK 生成)"]
-        AppJson["app.json\nruntimeVersion: 1.0.0"]
-        StringsXml["strings.xml\nexpo_runtime_version: 1.0.0"]
+        AppJson["app.json\nruntimeVersion: { policy: fingerprint }"]
+        StringsXml["strings.xml\nexpo_runtime_version: file:fingerprint"]
         Manifest["AndroidManifest.xml\nchannel: production\nruntimeVersion: @string/expo_runtime_version"]
-        GradleVerify["Gradle Task\nverifyReleaseExpoUpdatesConfig"]
+        GradleVerify["Gradle Task\nverifyReleaseExpoUpdatesConfig\n+ createReleaseUpdatesResources (assets/fingerprint)"]
         
         AppJson --> GradleVerify
         StringsXml --> GradleVerify
@@ -73,12 +73,12 @@ flowchart TD
     end
 ```
 
-### 1. `runtimeVersion` の同期保証
-Bare Workflow の Android アプリでは、ネイティブ側の Java コードが `AndroidManifest.xml` および `strings.xml` から `runtimeVersion` を読み取ります。
-- `app.json` の `expo.runtimeVersion`
-- `android/app/src/main/res/values/strings.xml` の `expo_runtime_version`
-この2つが1文字でも異なると、配信された OTA 更新が端末でマッチせず破棄されます。
-本プロジェクトでは Gradle ビルドタスク（`verifyReleaseExpoUpdatesConfig`）および `scripts/build-android-release.sh` により、不一致がある場合はビルド自体を機械的にブロックします。
+### 1. `runtimeVersion` の同期保証（`fingerprint` 方式）
+Bare Workflow の Android アプリでは、ネイティブ側の Kotlin コード（`UpdatesConfiguration.kt`）が `AndroidManifest.xml` および `strings.xml` から `runtimeVersion` を読み取ります。
+- `app.json` の `expo.runtimeVersion`: `{ "policy": "fingerprint" }`
+- `android/app/src/main/res/values/strings.xml` の `expo_runtime_version`: `file:fingerprint`（`UpdatesConfiguration` が APK 内 `assets/fingerprint` を読み込むセンチネル値）
+- `fingerprint.config.js`: `app.config.js` が毎回注入する `extra.commitHash` / `extra.buildDate`・`package.json` の `scripts`・ローカル環境にのみ存在する `ggml-hexagon` / `local.properties` を計算対象から除外し、純粋 JS 変更で fingerprint が不変のまま保たれる決定論性を保証します。同梱 MediaPipe モデル（`android/app/src/main/assets/mediapipe/*.task`）は生ファイル走査を除外する代わりに `scripts/lib/mediapipe-fingerprint-source.cjs` 経由で実ファイルの SHA-256（未配置のクリーン環境ではリリース固定 SHA-256 フォールバック）を `extraSources` に組み込み、モデル差し替えで fingerprint が更新されつつローカル有無による揺れを防止します。
+- Gradle ビルド時は autolink 済みの `expo-updates-gradle-plugin`（`createReleaseUpdatesResources` / `createDebugUpdatesResources`）が `assets/fingerprint` を自動生成し、リリースビルドでは `verifyReleaseExpoUpdatesConfig` と `scripts/build-android-release.sh` が `policy == "fingerprint"`・`file:fingerprint`・APK 内 `assets/fingerprint` の一致を検証して `build-info.txt` の `runtime_version` に記録します。不一致がある場合はビルドを機械的にブロックします。
 
 ### 2. チャンネルと Bare Workflow 設定
 - EAS Build を介さないローカルビルドでは、`AndroidManifest.xml` に以下の meta-data を明示設定しています：
@@ -105,17 +105,24 @@ npm run update:check
 
 `update:check` は以下の項目を検証します：
 1. 作業ツリーに未コミットの変更がないこと（コミット必須）。
-2. `app.json` と `strings.xml` の `runtimeVersion` が完全一致していること。
-3. 基準コミット（`origin/main` または指定ベース）との差分について、`scripts/lib/check-native-changes.cjs`（CI `native-build` 判定と共用）で以下を検査すること：
-   - `android/`、`app.json`、`app.config.*`、`babel.config.*`、`metro.config.*`、`eas.json` の変更がないこと。
+2. `app.json`（`runtimeVersion: { "policy": "fingerprint" }`）と `strings.xml`（`file:fingerprint`）の整合が取れていること。
+3. `scripts/lib/resolve-android-fingerprint.cjs`（`expo-updates` 本体）により現行 Android fingerprint を算出し、`--expected-fingerprint <hash>`（または `OTA_EXPECTED_FINGERPRINT`）指定時は実機 APK の fingerprint と完全一致すること。
+4. 基準コミット（`--base <ref>` 未指定時はブランチ上なら `origin/main`、`main` 上なら `HEAD~1`）との差分について、`scripts/lib/check-native-changes.cjs`（CI `native-build` 判定と共用）で以下を検査すること：
+   - `android/`、`app.json`、`app.config.*`、`babel.config.*`、`metro.config.*`、`eas.json`、`fingerprint.config.*`、`.fingerprintignore` の変更がないこと。
    - `package.json` / `package-lock.json` に変更がある場合、依存スコープ（`dependencies` / `devDependencies` / `optionalDependencies`）にかかわらず、変更された各パッケージが Tier 1 ネイティブ依存・ネイティブビルド／CLI／Gradle ツール群に該当せず、かつ **`node_modules` 実体検査でバージョン一致かつネイティブ要素（`android/`・`expo-module.config.json`・`react-native.config.*`・`*.podspec`・`codegenConfig`・`app.plugin.*`・`binding.gyp`・`hasInstallScript`）を含まないこと**（プラットフォーム条件外の optional 依存を除き、判定不能時や削除時は fail-closed で該当パッケージ名と理由を表示して遮断）。
 
-### B. OTA アップデートの公開
-検査を通過したら、production チャンネルへ更新を配信します。
+### B. OTA アップデートの公開（および fingerprint 移行／APK 更新時の手順）
+#### 初回／ネイティブ更新後の APK ビルド〜初回 OTA 配信順序
+1. **APK 再ビルド＆再インストール**: 最新 `main` で `npm run release:android` を実行し、`artifacts/android-release/<timestamp>/build-info.txt` の `runtime_version`（40 文字 fingerprint ハッシュ）を確認する。
+2. **実機確認**: 実機で「設定 > アプリ情報」を開き、`Runtime Version` が手順 1 の fingerprint、`Update` が `Embedded (ビルド同梱)` であることを確認する。
+3. **OTA 公開**: 以降の JS 修正コミットで実機 fingerprint との一致確認付きで配信する。
 
 ```bash
-# メッセージを添えて公開
-npm run update:publish -- --message "Fix: 食事詳細画面のメモ下書きプレビュー表示不具合"
+# 実機 APK の fingerprint と一致するか事前確認（任意）
+npm run update:check -- --expected-fingerprint <実機fingerprint>
+
+# メッセージを添えて公開（OTA_EXPECTED_FINGERPRINT で実機一致を強制可能）
+OTA_EXPECTED_FINGERPRINT=<実機fingerprint> npm run update:publish -- --environment production --message "Fix: 食事詳細画面のメモ下書きプレビュー表示不具合"
 ```
 
 > [!NOTE]
@@ -160,3 +167,21 @@ EAS Update の Free Plan は **月間 1,000 MAU** の配信枠が提供されて
 2. **チャンネルの乱立防止**:
    - 原則として `production` チャンネルのみを使用します。
    - 開発時のホットリロードは `npx expo start --dev-client` / Metro Dev Server（ローカル dev build）で行い、EAS Update を開発中のプレビュー用途で常用しないこと（`llama.rn` / MediaPipe 等のネイティブモジュールを含むため Expo Go は非対応）。
+
+---
+
+## 6. アプリバージョン運用ルール (Versioning Policy)
+
+`runtimeVersion` が `fingerprint` により自動管理される一方、ユーザー向け表示バージョン（`app.json` `expo.version`、`package.json` / `package-lock.json` `version`、`android/app/build.gradle` `versionName`）は以下の固定ルールで運用します。
+
+1. **バージョンを上げる条件（APK 再ビルド時のみ）**:
+   - **APK 再ビルドが必要な変更**（ネイティブコード・ネイティブ設定変更、ネイティブ影響のある依存更新、Expo SDK 更新等）を含む PR のときだけバージョンを上げます。
+   - **JS/TS・ドキュメント・純粋 JS 依存のみの変更（OTA 配信対象）ではバージョンを上げません（据え置き）**。
+2. **上げ幅（SemVer 運用）**:
+   - **大きな機能追加**（新しい画面が増える、使い方の流れが変わる）および **リファクタリング**: **真ん中（minor: `x.Y.0`）を上げ、末尾（patch）は `0` に戻す**（例: `1.0.0` → `1.1.0`、`1.1.3` → `1.2.0`）。
+   - **小さな機能追加・不具合修正・小さな調整**: **末尾（patch: `x.y.Z`）を上げる**（例: `1.1.0` → `1.1.1`）。
+3. **リリース履歴（`CHANGELOG.md`）の追記**:
+   - **真ん中（minor: `x.Y.0`）を上げるときは、その PR で [CHANGELOG.md](../../CHANGELOG.md) に前の真ん中バージョン期間の変更を数行（1期間あたり数行まで）でまとめて追記します**。各区切り・主な変更には時期の日付（年月、大きな節目は年月日）を付けます。末尾（patch）だけのアップでは追記しません。
+4. **PR 本文への必須記載**:
+   - すべての PR 本文でバージョンの扱いを明記します（上げた場合は「旧→新」と理由、上げない場合は据え置き理由）。
+   - 今後の PR では AI エージェント・実装担当がこのルールに従って自ら判断し、更新（および必要時の `CHANGELOG.md` 追記）または据え置きを実施します。
