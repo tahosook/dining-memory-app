@@ -96,7 +96,7 @@
 
 ### Expo / Android / Build / OTA Update
 - Read first: [README.md](../../README.md), [docs/architecture/tech-spec.md](../architecture/tech-spec.md), [docs/engineering/release-keystore-guidelines.md](release-keystore-guidelines.md), [docs/engineering/eas-update-guidelines.md](eas-update-guidelines.md)
-- Common files: `app.json`, `app.config.js`, `eas.json`, `fingerprint.config.js`, `metro.config.js`, `babel.config.js`, `android/app/build.gradle`, `scripts/verify-ota-compatibility.sh`, `scripts/lib/check-native-changes.cjs`, `scripts/lib/resolve-android-fingerprint.cjs`, `scripts/build-android-release.sh`, `.github/workflows/ci.yml`
+- Common files: `app.json`, `app.config.js`, `eas.json`, `fingerprint.config.js`, `metro.config.js`, `babel.config.js`, `android/app/build.gradle`, `scripts/verify-ota-compatibility.sh`, `scripts/lib/check-native-changes.cjs`, `scripts/lib/mediapipe-fingerprint-source.cjs`, `scripts/lib/resolve-android-fingerprint.cjs`, `scripts/build-android-release.sh`, `.github/workflows/ci.yml`
 - Common tests: `tests/verifyOtaCompatibility.test.ts`, `tests/buildAndroidRelease.test.ts`, `tests/appConfig.test.ts`
 - If dependency or runtime assumptions change, also read `package.json`, `package-lock.json`, [docs/engineering/development-workflow.md](development-workflow.md), and [docs/engineering/dependency-policy.md](dependency-policy.md)
 

@@ -1,7 +1,7 @@
 # Scripts Catalog (scripts/)
 
 ## Meta
-- Purpose: `scripts/` 配下に実在する全スクリプト群（MediaPipe 関連 32 本および共通・ツール 15 本、計 47 本）の役割、入出力、実行例、および対応テストスイートを一覧化するカタログ。
+- Purpose: `scripts/` 配下に実在する全スクリプト群（MediaPipe 関連 32 本および共通・ツール 16 本、計 48 本）の役割、入出力、実行例、および対応テストスイートを一覧化するカタログ。
 - Audience: ML/パイプライン開発者、保守者、AI エージェント。
 - Update trigger: `scripts/` 配下にスクリプトやテストを追加・変更・削除したとき。
 - Related docs: [docs/engineering/mediapipe-overview.md](../docs/engineering/mediapipe-overview.md), [docs/engineering/context-map.md](../docs/engineering/context-map.md), [docs/engineering/golden-test-set-v2-specification.md](../docs/engineering/golden-test-set-v2-specification.md)
@@ -10,7 +10,7 @@
 
 ## 1. 概要
 
-`scripts/` には、MediaPipe 食事分類モデルの学習・評価・配布、疑似ラベルのブラインド監査・採用、データセット検証、ラベル探索、および食事分類刷新（Step 1 & Step 2）を行うためのスクリプト群（計 32 本）と、プロジェクト共通の CI・ガバナンス・ビルド・保守・分析用スクリプト群（計 15 本）の合計 47 本が配置されています。
+`scripts/` には、MediaPipe 食事分類モデルの学習・評価・配布、疑似ラベルのブラインド監査・採用、データセット検証、ラベル探索、および食事分類刷新（Step 1 & Step 2）を行うためのスクリプト群（計 32 本）と、プロジェクト共通の CI・ガバナンス・ビルド・保守・分析用スクリプト群（計 16 本）の合計 48 本が配置されています。
 
 ---
 
@@ -90,7 +90,7 @@
 
 ---
 
-## 3. プロジェクト共通 / ガバナンス / ビルド / ツール関連スクリプト (参考・15 本)
+## 3. プロジェクト共通 / ガバナンス / ビルド / ツール関連スクリプト (参考・16 本)
 
 | スクリプト名 | 役割 / 責務 | 主要な用途 | 実行コマンド例 |
 |---|---|---|---|
@@ -100,6 +100,7 @@
 | `verify-ota-compatibility.sh` | OTA (EAS Update) 配信前に `app.json`（`fingerprint` ポリシー）と `strings.xml`（`file:fingerprint`）の整合、Android fingerprint 解決／`--expected-fingerprint` 一致、および `lib/check-native-changes.cjs` によるネイティブファイル／依存差分検査を行い、不適合または判定不能な更新を遮断する。 | CI / OTA 配信事前検査 (`npm run update:check`) | `bash ./scripts/verify-ota-compatibility.sh` |
 | `lib/check-native-changes.cjs` | `package.json` / `package-lock.json` の変更を依存スコープにかかわらずパッケージ単位（Tier 1／ビルドツール判定＋`node_modules` ネイティブ構造検査＋fail-closed）で検証する共通判定モジュール。 | OTA ゲート・CI `native-build` フィルタ（preflight／install 後判定）共用 | `node ./scripts/lib/check-native-changes.cjs --mode ota --base origin/main` |
 | `lib/resolve-android-fingerprint.cjs` | `expo-updates` 本体の `resolveRuntimeVersionAsync` を呼び出し、Android 向け `fingerprint` ランタイムバージョン（40 文字ハッシュ）を算出する。 | OTA 事前検証・リリース APK 内 `assets/fingerprint` 照合共用 | `node ./scripts/lib/resolve-android-fingerprint.cjs --root .` |
+| `lib/mediapipe-fingerprint-source.cjs` | 同梱 MediaPipe モデル（`mediapipe/*.task`）の実 SHA-256（未配置時はリリース固定 SHA-256 フォールバック）から fingerprint 用 `extraSources` を生成する。 | `fingerprint.config.js` のモデル変更検知とローカル/CI 一致保証 | —（`fingerprint.config.js` から読込） |
 | `check-docs.cjs` | Canonical docs 実在確認、内部相対リンク切れ、退役仕様語・ツール中立性違反を機械的検査する。 | CI (`npm run check:docs`) | `node ./scripts/check-docs.cjs` |
 | `check-react-versions.cjs` | `react` と `react-dom` のバージョン一致を機械的検査する。 | CI (`npm run check:react-versions`) | `node ./scripts/check-react-versions.cjs` |
 | `build-android-release.sh` | Android リリース APK のビルド・同梱 4 モデル SHA-256 検証・`runtimeVersion` / `assets/fingerprint` 検証を行う。 | ローカル / CI ビルド (`npm run build:android:release`) | `bash ./scripts/build-android-release.sh` |

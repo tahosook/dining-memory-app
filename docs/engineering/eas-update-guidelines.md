@@ -77,7 +77,7 @@ flowchart TD
 Bare Workflow の Android アプリでは、ネイティブ側の Kotlin コード（`UpdatesConfiguration.kt`）が `AndroidManifest.xml` および `strings.xml` から `runtimeVersion` を読み取ります。
 - `app.json` の `expo.runtimeVersion`: `{ "policy": "fingerprint" }`
 - `android/app/src/main/res/values/strings.xml` の `expo_runtime_version`: `file:fingerprint`（`UpdatesConfiguration` が APK 内 `assets/fingerprint` を読み込むセンチネル値）
-- `fingerprint.config.js`: `app.config.js` が毎回注入する `extra.commitHash` / `extra.buildDate`・`package.json` の `scripts`・ローカル環境にのみ存在する `.task` / `ggml-hexagon` / `local.properties` を計算対象から除外し、純粋 JS 変更で fingerprint が不変のまま保たれる決定論性を保証します（モデル SHA-256 変更は `android/app/build.gradle` で検知）。
+- `fingerprint.config.js`: `app.config.js` が毎回注入する `extra.commitHash` / `extra.buildDate`・`package.json` の `scripts`・ローカル環境にのみ存在する `ggml-hexagon` / `local.properties` を計算対象から除外し、純粋 JS 変更で fingerprint が不変のまま保たれる決定論性を保証します。同梱 MediaPipe モデル（`android/app/src/main/assets/mediapipe/*.task`）は生ファイル走査を除外する代わりに `scripts/lib/mediapipe-fingerprint-source.cjs` 経由で実ファイルの SHA-256（未配置のクリーン環境ではリリース固定 SHA-256 フォールバック）を `extraSources` に組み込み、モデル差し替えで fingerprint が更新されつつローカル有無による揺れを防止します。
 - Gradle ビルド時は autolink 済みの `expo-updates-gradle-plugin`（`createReleaseUpdatesResources` / `createDebugUpdatesResources`）が `assets/fingerprint` を自動生成し、リリースビルドでは `verifyReleaseExpoUpdatesConfig` と `scripts/build-android-release.sh` が `policy == "fingerprint"`・`file:fingerprint`・APK 内 `assets/fingerprint` の一致を検証して `build-info.txt` の `runtime_version` に記録します。不一致がある場合はビルドを機械的にブロックします。
 
 ### 2. チャンネルと Bare Workflow 設定

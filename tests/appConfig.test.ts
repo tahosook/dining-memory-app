@@ -99,10 +99,16 @@ describe('app.config.js Expo config resolution', () => {
     }
   });
 
-  it('defines deterministic fingerprint.config.js skips and local android artifact exclusions', () => {
+  it('defines deterministic fingerprint.config.js skips, exclusions, and MediaPipe model extraSources', () => {
     const fingerprintConfig = require('../fingerprint.config.js') as {
       sourceSkips?: string[];
       ignorePaths?: string[];
+      extraSources?: Array<{
+        type: string;
+        id: string;
+        contents: string;
+        reasons: string[];
+      }>;
     };
 
     expect(fingerprintConfig.sourceSkips).toEqual(
@@ -120,5 +126,67 @@ describe('app.config.js Expo config resolution', () => {
         'android/local.properties',
       ])
     );
+    expect(fingerprintConfig.extraSources).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: 'contents',
+          id: 'mediapipe-bundled-models-sha256',
+          reasons: ['mediapipe-bundled-models'],
+        }),
+      ])
+    );
+  });
+
+  it('tracks real MediaPipe .task SHA-256s in fingerprint sources without drifting between local and clean checkouts', () => {
+    const crypto = require('node:crypto') as typeof import('node:crypto');
+    const fs = require('node:fs') as typeof import('node:fs');
+    const os = require('node:os') as typeof import('node:os');
+    const { BUNDLED_MEDIAPIPE_MODELS, buildMediaPipeModelFingerprintSources } =
+      require('../scripts/lib/mediapipe-fingerprint-source.cjs') as {
+        BUNDLED_MEDIAPIPE_MODELS: Array<{ fileName: string; defaultSha256: string }>;
+        buildMediaPipeModelFingerprintSources: (
+          projectRoot: string,
+          env?: Record<string, string | undefined>
+        ) => Array<{ type: string; id: string; contents: string; reasons: string[] }>;
+      };
+
+    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'mp-fp-test-'));
+    try {
+      const assetsDir = path.join(tempRoot, 'android', 'app', 'src', 'main', 'assets', 'mediapipe');
+      fs.mkdirSync(assetsDir, { recursive: true });
+
+      // Clean checkout without local `.task` binaries falls back to pinned release SHA-256s
+      const [cleanSource] = buildMediaPipeModelFingerprintSources(tempRoot, {});
+      expect(cleanSource.contents).toBe(
+        JSON.stringify(
+          BUNDLED_MEDIAPIPE_MODELS.map(model => ({
+            fileName: model.fileName,
+            sha256: model.defaultSha256,
+          }))
+        )
+      );
+
+      // Replacing a local `.task` file updates the SHA-256 input in `extraSources`
+      const modelPath = path.join(assetsDir, BUNDLED_MEDIAPIPE_MODELS[0].fileName);
+      const customPayload = Buffer.from('updated-mediapipe-model-binary');
+      const customSha = crypto.createHash('sha256').update(customPayload).digest('hex');
+      fs.writeFileSync(modelPath, customPayload);
+
+      const [updatedSource] = buildMediaPipeModelFingerprintSources(tempRoot, {});
+      expect(updatedSource.contents).not.toBe(cleanSource.contents);
+      expect(JSON.parse(updatedSource.contents)[0]).toEqual({
+        fileName: BUNDLED_MEDIAPIPE_MODELS[0].fileName,
+        sha256: customSha,
+      });
+
+      // Adding an unexpected `.task` file is also reflected in `extraSources`
+      fs.writeFileSync(path.join(assetsDir, 'experimental_custom.task'), Buffer.from('extra-task'));
+      const [withExtraSource] = buildMediaPipeModelFingerprintSources(tempRoot, {});
+      expect(JSON.parse(withExtraSource.contents)).toHaveLength(
+        BUNDLED_MEDIAPIPE_MODELS.length + 1
+      );
+    } finally {
+      fs.rmSync(tempRoot, { recursive: true, force: true });
+    }
   });
 });

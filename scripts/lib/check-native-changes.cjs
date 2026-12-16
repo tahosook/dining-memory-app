@@ -14,6 +14,7 @@ const STATIC_NATIVE_PATTERNS = [
   /^eas\.json$/,
   /^fingerprint\.config\..*/,
   /^\.fingerprintignore$/,
+  /^scripts\/lib\/mediapipe-fingerprint-source\.cjs$/,
 ];
 
 const REACT_NATIVE_CONFIG_FILES = [

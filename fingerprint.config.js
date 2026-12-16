@@ -1,3 +1,7 @@
+const {
+  buildMediaPipeModelFingerprintSources,
+} = require('./scripts/lib/mediapipe-fingerprint-source.cjs');
+
 /** @type {import('@expo/fingerprint').Config} */
 module.exports = {
   // Keep `balanced` preset skips while excluding volatile build-time `extra` metadata
@@ -11,9 +15,9 @@ module.exports = {
     'Easignore',
     'AutolinkingConfigPaths',
   ],
-  // Exclude untracked or build-generated local artifacts under `android/` so clean CI
-  // checkouts, `eas update`, and local Gradle builds compute identical fingerprints.
-  // Model checksums remain covered by `android/app/build.gradle`.
+  // Exclude raw untracked/generated artifacts under `android/` so missing gitignored `.task` files
+  // on clean CI checkouts do not diverge from local builds; MediaPipe `.task` contents are tracked
+  // deterministically via `extraSources` (`mediapipe-bundled-models-sha256`) below.
   ignorePaths: [
     'android/local.properties',
     'android/.kotlin/**/*',
@@ -24,4 +28,5 @@ module.exports = {
     'android/**/*.iml',
     'android/**/*.hprof',
   ],
+  extraSources: buildMediaPipeModelFingerprintSources(__dirname, process.env),
 };

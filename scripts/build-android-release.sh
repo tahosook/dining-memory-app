@@ -273,9 +273,26 @@ if [[ "$APP_RUNTIME_POLICY" == "fingerprint" ]]; then
     echo "error: APK verification failed - 'assets/fingerprint' is empty in $APK_PATH" >&2
     exit 1
   fi
-  if [[ "${BUILD_SKIP_LIVE_FINGERPRINT:-false}" != "true" && -d "$ROOT_DIR/node_modules/expo-updates" && -f "$RESOLVE_FINGERPRINT_SCRIPT" ]]; then
-    EXPECTED_FINGERPRINT="$(node "$RESOLVE_FINGERPRINT_SCRIPT" --root "$ROOT_DIR" || true)"
-    if [[ -n "$EXPECTED_FINGERPRINT" && "$APK_FINGERPRINT" != "$EXPECTED_FINGERPRINT" ]]; then
+  if [[ "${BUILD_SKIP_LIVE_FINGERPRINT:-false}" != "true" ]]; then
+    if [[ ! -d "$ROOT_DIR/node_modules/expo-updates" && -z "${RESOLVE_FINGERPRINT_SCRIPT_OVERRIDE:-}" ]]; then
+      echo "error: APK verification failed - expo-updates is missing under $ROOT_DIR/node_modules/expo-updates (set BUILD_SKIP_LIVE_FINGERPRINT=true only for isolated mock tests)" >&2
+      exit 1
+    fi
+    TARGET_RESOLVER="${RESOLVE_FINGERPRINT_SCRIPT_OVERRIDE:-$RESOLVE_FINGERPRINT_SCRIPT}"
+    if [[ ! -f "$TARGET_RESOLVER" ]]; then
+      echo "error: APK verification failed - fingerprint resolver script not found at $TARGET_RESOLVER" >&2
+      exit 1
+    fi
+    if ! EXPECTED_FINGERPRINT="$(node "$TARGET_RESOLVER" --root "$ROOT_DIR")"; then
+      echo "error: APK verification failed - failed to resolve expected fingerprint runtimeVersion" >&2
+      exit 1
+    fi
+    EXPECTED_FINGERPRINT="$(printf '%s' "$EXPECTED_FINGERPRINT" | tr -d '[:space:]')"
+    if [[ -z "$EXPECTED_FINGERPRINT" ]]; then
+      echo "error: APK verification failed - resolved fingerprint runtimeVersion is empty" >&2
+      exit 1
+    fi
+    if [[ "$APK_FINGERPRINT" != "$EXPECTED_FINGERPRINT" ]]; then
       echo "error: APK verification failed - bundled assets/fingerprint ($APK_FINGERPRINT) != resolved fingerprint ($EXPECTED_FINGERPRINT)" >&2
       exit 1
     fi
