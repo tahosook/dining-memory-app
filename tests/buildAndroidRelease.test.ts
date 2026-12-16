@@ -132,11 +132,11 @@ describe('build-android-release.sh and MediaPipe Model Bundling Verification', (
     // Mock app.json, strings.xml, and AndroidManifest.xml for EAS Update verification
     fs.writeFileSync(
       path.join(testCaseDir, 'app.json'),
-      JSON.stringify({ expo: { runtimeVersion: '1.0.0' } })
+      JSON.stringify({ expo: { runtimeVersion: { policy: 'fingerprint' } } })
     );
     fs.writeFileSync(
       path.join(mockValuesDir, 'strings.xml'),
-      '<resources><string name="expo_runtime_version">1.0.0</string></resources>'
+      '<resources><string name="expo_runtime_version">file:fingerprint</string></resources>'
     );
     fs.writeFileSync(
       path.join(mockManifestDir, 'AndroidManifest.xml'),
@@ -189,6 +189,10 @@ describe('build-android-release.sh and MediaPipe Model Bundling Verification', (
     fs.mkdirSync(mockApkAssetsDir, { recursive: true });
 
     if (!options.skipApkCreation) {
+      fs.writeFileSync(
+        path.join(mockApkStagingDir, 'assets/fingerprint'),
+        'e8f889e1791e99746e0b2393587d339344f4a321'
+      );
       for (const [filename, defaultPayload] of Object.entries(dummyPayloads)) {
         const override = options.apkAssetOverrides?.[filename];
         if (override?.delete) {
@@ -569,6 +573,8 @@ ${mappingScriptCommands}${
       expect(buildGradleContent).toContain('expo_runtime_version');
       expect(buildGradleContent).toContain('app.json');
       expect(buildGradleContent).toContain('runtimeVersion');
+      expect(buildGradleContent).toContain('file:fingerprint');
+      expect(buildGradleContent).toContain('appRuntimeVersion instanceof Map');
       expect(buildGradleContent).toMatch(
         /tasks\.matching\s*\{\s*it\.name\s*==\s*"mergeReleaseAssets"\s*\}\.configureEach\s*\{\s*dependsOn\s*"verifyReleaseExpoUpdatesConfig"\s*\}/
       );
@@ -620,6 +626,37 @@ ${mappingScriptCommands}${
       const res = spawnSync('bash', ['-c', checkScript], { encoding: 'utf-8' });
       expect(res.status).toBe(1);
       expect(res.stderr).toContain('error: runtimeVersion mismatch');
+    });
+
+    test('fails release build script when assets/fingerprint is missing under fingerprint policy', () => {
+      const testCaseDir = path.join(tempTestDir, 'missing-apk-fingerprint');
+      const { baseEnv } = setupMockBuildEnvironment(testCaseDir);
+      fs.rmSync(path.join(testCaseDir, 'apk-staging/assets/fingerprint'), { force: true });
+
+      const res = spawnSync('bash', [releaseScript], {
+        env: baseEnv,
+        encoding: 'utf-8',
+      });
+
+      expect(res.status).toBe(1);
+      expect(res.stderr).toContain("'assets/fingerprint' is missing");
+    });
+
+    test('records bundled fingerprint runtime_version into build-info.txt on release success', () => {
+      const testCaseDir = path.join(tempTestDir, 'fingerprint-build-info');
+      const { baseEnv, mockArtifactDir } = setupMockBuildEnvironment(testCaseDir);
+
+      const res = spawnSync('bash', [releaseScript], {
+        env: baseEnv,
+        encoding: 'utf-8',
+      });
+
+      expect(res.status).toBe(0);
+      expect(res.stdout).toContain(
+        'Bundled fingerprint runtimeVersion verified in APK: e8f889e1791e99746e0b2393587d339344f4a321'
+      );
+      const buildInfo = fs.readFileSync(path.join(mockArtifactDir, 'build-info.txt'), 'utf-8');
+      expect(buildInfo).toContain('runtime_version=e8f889e1791e99746e0b2393587d339344f4a321');
     });
   });
 });

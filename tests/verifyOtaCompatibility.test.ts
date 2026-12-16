@@ -1018,4 +1018,107 @@ describe('verify-ota-compatibility.sh', () => {
     );
     expect(staticPreflight.status).toBe(2);
   });
+
+  test('supports fingerprint policy alignment and --expected-fingerprint validation', () => {
+    const repoDir = setupTestRepo('fingerprint-policy-test');
+    fs.writeFileSync(
+      path.join(repoDir, 'app.json'),
+      JSON.stringify(
+        { expo: { name: 'dining-memory', runtimeVersion: { policy: 'fingerprint' } } },
+        null,
+        2
+      )
+    );
+    fs.writeFileSync(
+      path.join(repoDir, 'android/app/src/main/res/values/strings.xml'),
+      '<resources><string name="expo_runtime_version">file:fingerprint</string></resources>'
+    );
+    spawnSync('git', ['commit', '-am', 'switch to fingerprint policy'], {
+      cwd: repoDir,
+      encoding: 'utf-8',
+    });
+
+    // Pure-JS commit after fingerprint setup -> passes with automatic HEAD~1 base
+    fs.writeFileSync(path.join(repoDir, 'src/App.tsx'), 'export const App = () => "v2";\n');
+    spawnSync('git', ['commit', '-am', 'pure js change'], {
+      cwd: repoDir,
+      encoding: 'utf-8',
+    });
+
+    const mockResolver = path.join(repoDir, 'mock-resolver.cjs');
+    fs.writeFileSync(
+      mockResolver,
+      'process.stdout.write("abc1234567890def1234567890abc1234567890ab");\n'
+    );
+    fs.writeFileSync(path.join(repoDir, '.gitignore'), 'mock-resolver.cjs\n');
+    spawnSync('git', ['add', '.gitignore'], { cwd: repoDir, encoding: 'utf-8' });
+    spawnSync('git', ['commit', '-m', 'ignore mock resolver'], {
+      cwd: repoDir,
+      encoding: 'utf-8',
+    });
+
+    const passWithExpected = spawnSync(
+      'bash',
+      [scriptPath, '--expected-fingerprint', 'abc1234567890def1234567890abc1234567890ab'],
+      {
+        cwd: repoDir,
+        env: {
+          ...process.env,
+          ROOT_DIR: repoDir,
+          RESOLVE_FINGERPRINT_SCRIPT_OVERRIDE: mockResolver,
+        },
+        encoding: 'utf-8',
+      }
+    );
+    expect(passWithExpected.status).toBe(0);
+    expect(passWithExpected.stdout).toContain('runtimeVersion policy is fingerprint');
+    expect(passWithExpected.stdout).toContain('matches expected device runtimeVersion');
+
+    const failMismatch = spawnSync(
+      'bash',
+      [scriptPath, '--expected-fingerprint', '0000000000000000000000000000000000000000'],
+      {
+        cwd: repoDir,
+        env: {
+          ...process.env,
+          ROOT_DIR: repoDir,
+          RESOLVE_FINGERPRINT_SCRIPT_OVERRIDE: mockResolver,
+        },
+        encoding: 'utf-8',
+      }
+    );
+    expect(failMismatch.status).toBe(1);
+    expect(failMismatch.stderr).toContain('Android fingerprint mismatch');
+
+    // Mismatched strings.xml under fingerprint policy must fail
+    fs.writeFileSync(
+      path.join(repoDir, 'android/app/src/main/res/values/strings.xml'),
+      '<resources><string name="expo_runtime_version">1.0.0</string></resources>'
+    );
+    spawnSync('git', ['commit', '-am', 'break strings.xml sentinel'], {
+      cwd: repoDir,
+      encoding: 'utf-8',
+    });
+    const failSentinel = spawnSync('bash', [scriptPath, '--base', 'HEAD~1'], {
+      cwd: repoDir,
+      env: { ...process.env, ROOT_DIR: repoDir },
+      encoding: 'utf-8',
+    });
+    expect(failSentinel.status).toBe(1);
+    expect(failSentinel.stderr).toContain('runtimeVersion mismatch');
+
+    // fingerprint.config.js modification must be classified as native-sensitive
+    fs.writeFileSync(path.join(repoDir, 'fingerprint.config.js'), 'module.exports = {};\n');
+    spawnSync('git', ['add', 'fingerprint.config.js'], { cwd: repoDir, encoding: 'utf-8' });
+    spawnSync('git', ['commit', '-m', 'add fingerprint config'], {
+      cwd: repoDir,
+      encoding: 'utf-8',
+    });
+    const configNativeStatus = spawnSync(
+      process.execPath,
+      [checkNativeScriptPath, '--mode', 'ci-preflight', '--root', repoDir, '--base', 'HEAD~1'],
+      { encoding: 'utf-8' }
+    );
+    expect(configNativeStatus.status).toBe(2);
+  });
 });

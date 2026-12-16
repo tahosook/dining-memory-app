@@ -94,7 +94,7 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         // versionCode is read from expo config (app.json) via Expo CLI
         versionCode findProperty('androidVersionCode') ? findProperty('androidVersionCode') as Integer : 1
-        versionName "1.0.0"
+        versionName "1.1.0"
 
         buildConfigField "String", "REACT_NATIVE_RELEASE_LEVEL", "\"${findProperty('reactNativeReleaseLevel') ?: 'stable'}\""
         buildConfigField "String", "COMMIT_HASH", "\"${project.hasProperty('COMMIT_HASH') ? COMMIT_HASH : ''}\""
@@ -298,6 +298,16 @@ tasks.register("verifyReleaseExpoUpdatesConfig") {
         if (!appRuntimeVersion) {
             throw new GradleException("Release build failed: 'expo.runtimeVersion' is missing or empty in app.json.")
         }
+        def expectedStringsRuntimeVersion
+        if (appRuntimeVersion instanceof Map) {
+            def policy = appRuntimeVersion.policy?.toString()?.trim()
+            if (policy != "fingerprint") {
+                throw new GradleException("Release build failed: unsupported bare workflow runtimeVersion policy '${policy}' in app.json. Expected 'fingerprint' or an explicit string.")
+            }
+            expectedStringsRuntimeVersion = "file:fingerprint"
+        } else {
+            expectedStringsRuntimeVersion = appRuntimeVersion.toString().trim()
+        }
 
         if (!stringsXmlFile.exists()) {
             throw new GradleException("Release build failed: strings.xml is missing at '${stringsXmlFile.absolutePath}'.")
@@ -308,8 +318,8 @@ tasks.register("verifyReleaseExpoUpdatesConfig") {
             throw new GradleException("Release build failed: 'expo_runtime_version' string resource is missing in '${stringsXmlFile.absolutePath}'.")
         }
         def stringsRuntimeVersion = runtimeVersionMatcher.group(1).trim()
-        if (stringsRuntimeVersion != appRuntimeVersion.toString().trim()) {
-            throw new GradleException("Release build failed: runtimeVersion mismatch! app.json (${appRuntimeVersion}) != strings.xml (${stringsRuntimeVersion}).")
+        if (stringsRuntimeVersion != expectedStringsRuntimeVersion) {
+            throw new GradleException("Release build failed: runtimeVersion mismatch! app.json expects '${expectedStringsRuntimeVersion}' != strings.xml (${stringsRuntimeVersion}).")
         }
 
         if (!manifestFile.exists()) {

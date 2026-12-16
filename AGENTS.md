@@ -64,6 +64,15 @@ AI エージェントがこの repo で自律的に活動しつつ品質とガ�
 - product / UX / data / engineering convention が変わる場合は、対応する canonical doc も同じタスクで更新する。
 - タスク完了時は、対応する `TASKS.md` や `docs/issues/` のステータス・受入基準を同じ PR/コミットで更新する（[docs/engineering/development-workflow.md](docs/engineering/development-workflow.md) 参照）。
 
+## Versioning Policy (バージョン運用ルール)
+詳細は [docs/engineering/eas-update-guidelines.md](docs/engineering/eas-update-guidelines.md#6-アプリバージョン運用ルール-versioning-policy) を参照してください。
+1. **更新タイミング**: アプリバージョン（`app.json` の `expo.version`、`package.json`・`package-lock.json` の `version`、`android/app/build.gradle` の `versionName`）を上げるのは **APK 再ビルドが必要な変更（ネイティブ変更・ネイティブ影響依存更新・Expo SDK 更新等）のときだけ** とし、**JS のみの変更（OTA 配信対象）では上げない**。
+2. **上げ幅の基準**:
+   - 大きな機能追加（新しい画面が増える、使い方の流れが変わる）とリファクタリング: **真ん中（minor: `x.Y.0`）を上げ、末尾（patch）は `0` に戻す**。
+   - 小さな機能追加・不具合修正・小さな調整: **末尾（patch: `x.y.Z`）を上げる**。
+3. **リリース履歴（[CHANGELOG.md](CHANGELOG.md)）の更新**: **真ん中（minor: `x.Y.0`）を上げるときは、その PR で [CHANGELOG.md](CHANGELOG.md) に前の真ん中バージョン期間の変更を数行（1期間あたり数行まで）でまとめて追記する**。各区切り・主な変更には時期の日付（年月、大きな節目は年月日）を付ける。末尾（patch）だけのアップでは追記しない。
+4. **PR 本文への記載義務**: すべての PR 本文にバージョンの扱い（上げた場合は「旧→新」と理由、上げない場合は据え置き理由）を明記する。今後の PR ではエージェントがこのルールに従って自ら判断し、更新（および必要時の `CHANGELOG.md` 追記）または据え置きを行う。
+
 ## AI & Privacy Rules
 - 未承認の実験的モデルやプロトタイプ機能（`llama.rn` GGUF 補助パス等）は、指示なく current default runtime（`mediapipe-static-image`）の置き換えや永続化契約へ昇格しない。
 - AI 入力補助は optional で、manual save を妨げない。

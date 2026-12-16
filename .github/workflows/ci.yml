@@ -87,7 +87,7 @@ jobs:
             if ! echo "$file" | grep -Eq '^(docs/.*\.md|(README|AGENTS|TASKS|PLANS)\.md|scripts/README\.md|\.github/pull_request_template\.md|\.rgignore)$'; then
               DOCS_ONLY="false"
             fi
-            if echo "$file" | grep -Eq '^(package\.json|package-lock\.json|app\.json|eas\.json|\.github/workflows/ci\.yml)$|^(app\.config\.|babel\.config\.|metro\.config\.|android/)'; then
+            if echo "$file" | grep -Eq '^(package\.json|package-lock\.json|app\.json|eas\.json|\.fingerprintignore|\.github/workflows/ci\.yml)$|^(app\.config\.|babel\.config\.|metro\.config\.|fingerprint\.config\.|android/)'; then
               RUN_EXPO_DOCTOR="true"
             fi
           done <<< "$CHANGED_FILES"

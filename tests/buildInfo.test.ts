@@ -258,6 +258,17 @@ describe('buildInfo utilities', () => {
         delete (mockExpoConfig as any).runtimeVersion;
       });
 
+      it('should return Updates.runtimeVersion fingerprint hash and ignore policy object fallback', () => {
+        const hash = 'e8f889e1791e99746e0b2393587d339344f4a321';
+        (Updates as any).__setMockUpdates({ runtimeVersion: hash });
+        expect(getRuntimeVersion()).toBe(hash);
+
+        (Updates as any).__setMockUpdates({ runtimeVersion: null });
+        (mockExpoConfig as any).runtimeVersion = { policy: 'fingerprint' };
+        expect(getRuntimeVersion()).toBeNull();
+        delete (mockExpoConfig as any).runtimeVersion;
+      });
+
       it('should return null when runtimeVersion is undefined everywhere', () => {
         (Updates as any).__setMockUpdates({ runtimeVersion: null });
         delete (mockExpoConfig as any).runtimeVersion;

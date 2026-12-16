@@ -244,7 +244,7 @@ npm run build:android:debug
     - `npm run type-check`
     - `npm run lint`
     - `npm run format:check`
-    - `npm run check:expo-doctor` (**条件付き実質的CIゲート**: `main` push 時、または `package.json` / `package-lock.json` / `app.json` / `app.config.*` / `eas.json` / `babel.config.*` / `metro.config.*` / `android/**` / `.github/workflows/ci.yml` 変更時に実行）
+    - `npm run check:expo-doctor` (**条件付き実質的CIゲート**: `main` push 時、または `package.json` / `package-lock.json` / `app.json` / `eas.json` / `.fingerprintignore` / `app.config.*` / `babel.config.*` / `metro.config.*` / `fingerprint.config.*` / `android/**` / `.github/workflows/ci.yml` 変更時に実行）
 - **`test` ジョブ**:
   - docs-only PR では JS/Python スイートおよび `npm ci` を安全にスキップ（`main` push 時・非 docs-only PR で実行）：
     - `npm ci`
@@ -258,6 +258,7 @@ npm run build:android:debug
     - `babel.config.*`
     - `metro.config.*`
     - `eas.json`
+    - `fingerprint.config.*` / `.fingerprintignore`
     - `package.json` / `package-lock.json` 内の native compatibility に影響する依存関係変更（[scripts/lib/check-native-changes.cjs](../../scripts/lib/check-native-changes.cjs) により、静的ネイティブファイル変更がなくても依存変更がある場合は `npm ci` 後に `dev: true` を含む全変更パッケージを実体検査し、純粋 JS と検証された更新はビルドをスキップし、Tier 1 依存・ネイティブ構造を含む依存・判定不能な変更ではビルドを実行）
   - 純粋な JS/TS（`src/**`）やドキュメント（`docs/**`）、純粋 JS と実体検証された `devDependencies` / 依存パッチ更新のみの PR ではネイティブビルドを安全にスキップし、CI コストと実行時間を最適化。
 
@@ -270,8 +271,8 @@ CI での自動実行に加え、以下のいずれかに該当する PR / コ�
 
 ### OTA (EAS Update) 互換性ゲート
 EAS Update による OTA 配信では、端末側のネイティブ実装と配信 JS コードの完全な整合性が要求されます。
-- `npm run update:check`（`scripts/verify-ota-compatibility.sh` → 共用判定モジュール `scripts/lib/check-native-changes.cjs`）により、依存スコープ（`dependencies` / `devDependencies` / `optionalDependencies`）にかかわらず Tier 1 ネイティブ依存・ビルドツール群・ネイティブ構成・`hasInstallScript` を含む依存（直接・間接）、`android/` 配下、ビルド設定ファイル（`app.json`, `babel.config.js`, `metro.config.js`, `eas.json` 等）、および `node_modules` 不在等で判定不能な変更があるコミットの OTA 配信を fail-closed で機械的に遮断します。一方、実体検査でネイティブ要素がない純粋 JS パッケージの更新（dev ツール含む）は通過させます。
-- ネイティブ変更を伴う場合は、`app.json` および `strings.xml` の `runtimeVersion` をバンプし、ローカルフルビルド（`npm run release:android`）を実施します（詳細は [docs/engineering/eas-update-guidelines.md](eas-update-guidelines.md) を参照）。
+- `npm run update:check`（`scripts/verify-ota-compatibility.sh` → `scripts/lib/resolve-android-fingerprint.cjs` / `scripts/lib/check-native-changes.cjs`）により、`runtimeVersion: { "policy": "fingerprint" }` と `strings.xml`（`file:fingerprint`）の整合、現行 Android fingerprint 解決（`--expected-fingerprint` 指定時は一致検証）、および依存スコープ（`dependencies` / `devDependencies` / `optionalDependencies`）にかかわらず Tier 1 ネイティブ依存・ビルドツール群・ネイティブ構成・`hasInstallScript` を含む依存（直接・間接）、`android/` 配下、ビルド設定ファイル（`app.json`, `babel.config.js`, `metro.config.js`, `eas.json`, `fingerprint.config.js` 等）、判定不能な変更があるコミットの OTA 配信を fail-closed で機械的に遮断します。一方、実体検査でネイティブ要素がない純粋 JS パッケージの更新（dev ツール含む）は通過させます。
+- ネイティブ変更やネイティブ影響依存変更を伴う場合は、fingerprint が自動更新されるためローカルフルビルド（`npm run release:android`）を実施し、[eas-update-guidelines.md](eas-update-guidelines.md#6-アプリバージョン運用ルール-versioning-policy) のバージョン運用ルールに従ってアプリバージョンを更新します。
 
 ---
 

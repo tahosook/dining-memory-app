@@ -4,7 +4,7 @@ import { getConfig } from 'expo/config';
 const appJson = require('../app.json') as {
   expo: {
     version: string;
-    runtimeVersion: string;
+    runtimeVersion: string | { policy: string };
     updates: {
       enabled: boolean;
       url: string;
@@ -40,8 +40,9 @@ describe('app.config.js Expo config resolution', () => {
       skipSDKVersionRequirement: true,
     });
 
-    expect(exp.runtimeVersion).toBe(appJson.expo.runtimeVersion);
-    expect(exp.runtimeVersion).toBe('1.0.0');
+    expect(exp.runtimeVersion).toEqual(appJson.expo.runtimeVersion);
+    expect(exp.runtimeVersion).toEqual({ policy: 'fingerprint' });
+    expect(appJson.expo.version).toBe('1.1.0');
     expect(exp.updates?.enabled).toBe(true);
     expect(exp.updates?.url).toBe(appJson.expo.updates.url);
     expect(exp.updates?.requestHeaders).toEqual(appJson.expo.updates.requestHeaders);
@@ -96,5 +97,28 @@ describe('app.config.js Expo config resolution', () => {
         process.env.BUILD_DATE = prevBuildDate;
       }
     }
+  });
+
+  it('defines deterministic fingerprint.config.js skips and local android artifact exclusions', () => {
+    const fingerprintConfig = require('../fingerprint.config.js') as {
+      sourceSkips?: string[];
+      ignorePaths?: string[];
+    };
+
+    expect(fingerprintConfig.sourceSkips).toEqual(
+      expect.arrayContaining([
+        'ExpoConfigVersions',
+        'ExpoConfigRuntimeVersionIfString',
+        'ExpoConfigExtraSection',
+        'PackageJsonScriptsAll',
+      ])
+    );
+    expect(fingerprintConfig.ignorePaths).toEqual(
+      expect.arrayContaining([
+        'android/app/src/main/assets/mediapipe/*.task',
+        'android/app/src/main/assets/ggml-hexagon/**/*',
+        'android/local.properties',
+      ])
+    );
   });
 });
