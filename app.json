@@ -2,7 +2,7 @@
   "expo": {
     "name": "Dining Memory",
     "slug": "dining-memory-app",
-    "version": "1.1.0",
+    "version": "1.1.1",
     "runtimeVersion": {
       "policy": "fingerprint"
     },

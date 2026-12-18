@@ -42,7 +42,7 @@ describe('app.config.js Expo config resolution', () => {
 
     expect(exp.runtimeVersion).toEqual(appJson.expo.runtimeVersion);
     expect(exp.runtimeVersion).toEqual({ policy: 'fingerprint' });
-    expect(appJson.expo.version).toBe('1.1.0');
+    expect(appJson.expo.version).toBe('1.1.1');
     expect(exp.updates?.enabled).toBe(true);
     expect(exp.updates?.url).toBe(appJson.expo.updates.url);
     expect(exp.updates?.requestHeaders).toEqual(appJson.expo.updates.requestHeaders);
