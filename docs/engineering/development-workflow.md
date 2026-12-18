@@ -4,7 +4,7 @@
 - Purpose: define how developers and AI agents should work in this repository.
 - Audience: developers, AI agents, and code reviewers.
 - Update trigger: when the team changes how developers or AI agents should read, edit, or verify work.
-- Related docs: [AGENTS.md](../../AGENTS.md), [docs/engineering/context-map.md](context-map.md), [docs/index.md](../index.md), [docs/engineering/coding-standards.md](coding-standards.md)
+- Related docs: [AGENTS.md](../../AGENTS.md), [docs/engineering/context-map.md](context-map.md), [docs/index.md](../index.md), [docs/engineering/coding-standards.md](coding-standards.md), [docs/engineering/verification-checklist.md](verification-checklist.md)
 
 ## Workflow
 1. Read `AGENTS.md`.
@@ -197,7 +197,8 @@ PR を起票する際は、CI の Evidence Gate（`verify:pr-gates`）で検査�
      - 動作確認前の段階で、全件テスト（`npm test` / `test:python:fast`）や台帳同期を毎回回してユーザーを待たせない。
   2. **コミット・PR作成時 (Commit / PR Gate)**:
      - ユーザーが手元で動作を確認し、コミットや PR 作成へ進む段階で、**本リポジトリの標準検証コマンド `npm run verify`（フルゲート）** を実行し、全チェックが PASS（exit 0）することを確認する。
-     - ネイティブ変更や Expo SDK 変更時は加えて `npm run build:android:debug` を実行する。重要イベント時（Expo SDK 更新・Tier 1 ネイティブ依存変更・`app.json`/`app.config.*`/`metro.config.*`/`babel.config.*`/`android/` 等のビルド構成変更・`npm run release:android` 伴う更新）は `npm run check:expo-doctor` も確認する。
+     - ネイティブ変更や Expo SDK 変更時は加えて `npm run build:android:debug` を実行し、`android/` のネイティブ実装変更時は `cd android && ./gradlew :app:testDebugUnitTest` も確認する。重要イベント時（Expo SDK 更新・Tier 1 ネイティブ依存変更・`app.json`/`app.config.*`/`metro.config.*`/`babel.config.*`/`android/` 等のビルド構成変更・`npm run release:android` 伴う更新）は `npm run check:expo-doctor` も確認する。
+     - **実機確認の要否と正本チェックリスト**: 実機確認の要否判定（Tier 0〜3）、自動化済みカバレッジ対応表、および実機必須チェックリストは [docs/engineering/verification-checklist.md](verification-checklist.md) を唯一の正本とする。**Tier 0（docs/scripts/tests）および Tier 1（日常の JS/TS・UI・純粋 JS 依存）PR は、`npm run verify`・CI・`npm run update:check` により定型的な実機確認を必須としない**。カメラ実撮影・MediaPipe 実推論・署名済み Release APK・OTA 実配信に関わる **Tier 2 / Tier 3** のみ該当ブロック（A〜D）を確認し、個人データや API キーを含まない形式で証跡を記録する。
      - 同時に対応する `TASKS.md` や `docs/issues/` の台帳更新を実施する。
 - Run the most relevant checks for the change.
 - For behavior changes, verify the affected path with tests.

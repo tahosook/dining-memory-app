@@ -26,6 +26,7 @@
 - [docs/domain/database-design.md](./domain/database-design.md): current storage rules
 - [docs/engineering/coding-standards.md](./engineering/coding-standards.md): coding rules
 - [docs/engineering/development-workflow.md](./engineering/development-workflow.md): verification and workflow
+- [docs/engineering/verification-checklist.md](./engineering/verification-checklist.md): 変更区分（Tier 0〜3）別の実機要否基準・自動化カバレッジ・実機必須チェックリスト正本
 - [docs/engineering/github-security-settings.md](./engineering/github-security-settings.md): GitHub security / quality settings and manual setup checklist
 - [docs/engineering/release-keystore-guidelines.md](./engineering/release-keystore-guidelines.md): Android release signing key generation, secure storage, and CI/EAS secret injection procedures
 - [docs/engineering/eas-update-guidelines.md](./engineering/eas-update-guidelines.md): OTA (EAS Update) operational criteria, runbook, rollback procedures, and native compatibility boundary
@@ -64,6 +65,7 @@
 - [Golden Test Set v2 Specification](./engineering/golden-test-set-v2-specification.md): MediaPipe 食事分類 Golden Test Set v2 (106枚) の仕様、選定根拠、制約事項、運用方法.
 - [Coding Standards](./engineering/coding-standards.md): code-level conventions, review checks, and implementation discipline.
 - [Development Workflow](./engineering/development-workflow.md): task flow, verification, prohibited shortcuts, and definition of done.
+- [Verification Checklist](./engineering/verification-checklist.md): 変更区分（Tier 0〜3）別の実機確認要否基準、自動化済みカバレッジ対応表、および実機必須チェックリスト正本.
 - [GitHub Security Settings](./engineering/github-security-settings.md): CodeQL, Dependabot, Secret scanning, branch protection, and Actions permission setup.
 - [Release Keystore Guidelines](./engineering/release-keystore-guidelines.md): Android 本番リリース署名鍵（Keystore）の生成規格、多重保管・バックアップ運用、および各ビルド環境へのシークレット注入方針.
 - [EAS Update Guidelines](./engineering/eas-update-guidelines.md): EAS Update (expo-updates) を用いた OTA 緊急配信の運用基準、公開手順、ロールバック手順、および互換性保護.

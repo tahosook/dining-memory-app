@@ -24,6 +24,7 @@
 - [DB設計](docs/domain/database-design.md): current schema and storage rules
 - [実装規約](docs/engineering/coding-standards.md): coding rules
 - [開発ワークフロー](docs/engineering/development-workflow.md): review and verification workflow
+- [検証チェックリスト](docs/engineering/verification-checklist.md): 変更区分別の実機確認要否基準と実機必須チェックリスト正本
 - [GitHub セキュリティ設定](docs/engineering/github-security-settings.md): CodeQL、Dependabot、Secret scanning、branch protection、Actions permissions の運用手順
 - [リリース署名鍵ガイドライン](docs/engineering/release-keystore-guidelines.md): Android 本番リリース署名鍵の生成・保管・注入手順
 - [EAS Update ガイドライン](docs/engineering/eas-update-guidelines.md): OTA (EAS Update) 緊急配信の運用基準、公開・ロールバック手順、互換性保護
@@ -151,10 +152,8 @@ EXPO_PUBLIC_APP_VERSION=1.1.1
 `.env.example` をテンプレートとして使い、`.env` はローカル専用ファイルとして扱います（任意の Gemini API キーはビルド時環境変数ではなくアプリ内「設定」画面から端末内 DB `DiningMemoryGeminiConfig.db` へ登録します）。
 
 ### 動作確認
-1. dev build か native build を物理デバイスに入れて起動する
-2. Settings 画面で AI 入力補助の状態（`利用可能` / `未準備`）とトグルを確認する
-3. カメラタブから写真を撮影し、料理名などを入力して保存する
-4. 記録タブと検索タブで保存結果を確認する
+- **日常の変更（ドキュメント・JS/TS・純粋 JS 依存）**: `npm run verify`（9 ゲート）および CI により検証し、定型的な実機確認は不要です。
+- **実機確認が必要な変更（ネイティブ境界・カメラ・MediaPipe・署名 APK・OTA 配信）**: 正本 [検証チェックリスト](docs/engineering/verification-checklist.md) の該当ブロック（A〜D）のみを実施します。
 
 ## 検証の考え方
 - ユニットテスト: 個別ロジックやサービス
