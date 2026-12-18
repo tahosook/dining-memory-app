@@ -114,7 +114,7 @@ npm run update:check
 ### B. OTA アップデートの公開（および fingerprint 移行／APK 更新時の手順）
 #### 初回／ネイティブ更新後の APK ビルド〜初回 OTA 配信順序
 1. **APK 再ビルド＆再インストール**: 最新 `main` で `npm run release:android` を実行し、`artifacts/android-release/<timestamp>/build-info.txt` の `runtime_version`（40 文字 fingerprint ハッシュ）を確認する。
-2. **実機確認**: 実機で「設定 > アプリ情報」を開き、`Runtime Version` が手順 1 の fingerprint、`Update` が `Embedded (ビルド同梱)` であることを確認する。
+2. **実機確認**: [verification-checklist.md](verification-checklist.md) ブロック C に従い、実機で「設定 > アプリ情報」の `Runtime Version` が手順 1 の fingerprint、`Update` が `Embedded (ビルド同梱)` であることを確認する。
 3. **OTA 公開**: 以降の JS 修正コミットで実機 fingerprint との一致確認付きで配信する。
 
 ```bash
@@ -129,6 +129,7 @@ OTA_EXPECTED_FINGERPRINT=<実機fingerprint> npm run update:publish -- --environ
 > 初回実行時に `eas-cli` の Expo アカウントログインが求められる場合があります。
 
 ### C. 実機での確認
+実機での OTA 適用確認項目（自動／手動更新・`Update` 表示切替・適用後スモーク）は正本 [verification-checklist.md](verification-checklist.md) ブロック D を参照してください。
 1. **自動適用**: アプリを起動するとバックグラウンドで更新がダウンロードされ、次回のアプリ再起動時に適用されます。
 2. **手動適用**: アプリの「設定」画面 ＞「アプリ情報」セクションにある **「アプリの更新を確認」** ボタンをタップすると、即座に更新の有無を確認・適用できます。更新が適用されると、Update 行の表示が `Embedded (ビルド同梱)` から `OTA (<update-id 先頭8文字>)` に変化します。
 

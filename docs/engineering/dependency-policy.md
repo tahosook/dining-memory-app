@@ -149,7 +149,7 @@ CI の単体テストを通過してもネイティブ連携や間接的な依�
    - `npm run check:expo-doctor`
    - `npm test`
    - `npm run build:android:debug`（ネイティブモジュールまたは package.json/lockfile が関係する場合）
-   - 実機またはエミュレータでのスモークテスト
+   - 必要に応じて [verification-checklist.md](verification-checklist.md) の該当ブロック（Tier 2 / 3 実機確認）を実施
 6. **手動 PR 作成とマージ**:
    - 自動マージは一切行わず、影響範囲と検証ログを明記した PR を作成してマージ。
 
@@ -210,12 +210,10 @@ npm run check:docs
 # 12. Android ネイティブデバッグビルド検証 (必須!)
 npm run build:android:debug
 
-# 13. 実機 / エミュレータ スモークテスト
-#     - カメラ撮影と保存 (expo-camera, photoStorage)
-#     - EXIF 情報保存 (piexifjs, photoExif)
-#     - 画像回転・リサイズ (@bam.tech/react-native-image-resizer)
-#     - ローカル AI 推論 (llama.rn)
-#     - バックアップ / リストア (expo-file-system, react-native-zip-archive)
+# 13. 実機必須スモークテスト（docs/engineering/verification-checklist.md ブロック A〜C 参照）
+#     - ブロック A: カメラ撮影・保存・EXIF・共有 (expo-camera, photoStorage, photoExif, @bam.tech/react-native-image-resizer)
+#     - ブロック B: MediaPipe 実推論 (mediapipe-static-image)
+#     - ブロック C: Release APK ビルド・上書きインストール・Backup/Restore (react-native-zip-archive)
 
 # 14. 変更差分の確認と PR 作成 (実装担当)
 #     - package.json / package-lock.json / android/ 設定差分を確認
