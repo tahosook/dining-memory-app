@@ -43,6 +43,7 @@
 - [ ] Updated canonical docs if UX, schema, conventions, or behavior changed
 
 ## 6. 検証チェックリスト (Verification Checklist)
-- [ ] `npm run verify` (runs all 10 gates: verify:pr-gates, check:react-versions, check:deps, check:docs, format:check, lint, type-check, check:expo-doctor, test, test:python:fast)
+- [ ] `npm run verify` (runs all 9 deterministic gates: verify:pr-gates, check:react-versions, check:deps, check:docs, format:check, lint, type-check, test, test:python:fast)
+- [ ] 重要イベント該当時（Expo SDK 更新・Tier 1 ネイティブ依存変更・ビルド構成変更・`npm run release:android` 伴う更新）: `npm run check:expo-doctor` を実行し、構造エラー／メジャー不整合がないことを確認済み
 - [ ] または個別検証（対話フェーズ・docs-only 確認時）: `npm run verify:quick`, `npm run check:docs`, `npm run verify:pr-gates`
 

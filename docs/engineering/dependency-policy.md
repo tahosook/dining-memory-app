@@ -244,7 +244,16 @@ npm run build:android:debug
     - `npm run type-check`
     - `npm run lint`
     - `npm run format:check`
-    - `npm run check:expo-doctor` (**条件付き実質的CIゲート**: `main` push 時、または `package.json` / `package-lock.json` / `app.json` / `eas.json` / `.fingerprintignore` / `app.config.*` / `babel.config.*` / `metro.config.*` / `fingerprint.config.*` / `android/**` / `.github/workflows/ci.yml` 変更時に実行）
+    - `npm run check:expo-doctor` (**条件付き非ブロッキング警告**: `npm ci` 後に `scripts/lib/check-native-changes.cjs --mode ci` でネイティブ／Expo 構成変更または CI ワークフロー変更が検出された場合のみ実行し、`continue-on-error: true` で必須チェック `static-analysis` を落とさずに `::warning::`＋Step Summary へ出力。純粋 JS の Dependabot PR や通常 JS/TS 変更時はスキップし、`main` push 時も `github.event.before..github.sha` で push 全体を比較して同条件判定、`github.event.before` が空・ゼロ SHA や対象コミットが取得不能な場合は fail-safe で実行)
+- **月次定期棚卸しワークフロー (`.github/workflows/expo-doctor.yml`)**:
+  - `schedule`（毎月 1 日 `0 0 * * *` = 09:00 JST）および `workflow_dispatch` で `npm run check:expo-doctor` を独立実行（`permissions: contents: read`、Branch Protection / Ruleset の必須チェック対象外）。
+  - 失敗時は GitHub Actions 標準通知と Step Summary で可視化する。同一 SDK 内のパッチ差異のみであれば、都度単独 PR を作らず **脆弱性 Alert（Dependabot Alerts）・不具合修正・APK 再ビルド（`npm run release:android`）・Expo SDK アップグレード時** にまとめて追従要否を判断する。
+- **ローカルでの `check:expo-doctor` 必須実行イベント**:
+  - `npm run verify`（決定論的 9 ゲート）からは分離し、以下の重要イベント時にのみローカル必須確認とする（構造エラー・メジャー不整合は即解消、パッチ差異のみは記録の上で上記タイミングに集約可能）:
+    1. Expo SDK メジャーアップグレード時（上記 15-Step Protocol に従い `npx expo install --fix` 含め解消）
+    2. Tier 1 ネイティブ依存の追加・削除・メジャー/マイナー更新時
+    3. `app.json` / `app.config.*` / `metro.config.*` / `babel.config.*` / `android/` のビルド構成変更時
+    4. ローカルリリースビルド（`npm run release:android`）を伴うマイルストーン更新時
 - **`test` ジョブ**:
   - docs-only PR では JS/Python スイートおよび `npm ci` を安全にスキップ（`main` push 時・非 docs-only PR で実行）：
     - `npm ci`
