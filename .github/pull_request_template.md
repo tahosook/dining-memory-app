@@ -47,7 +47,7 @@
 - 実機確認: <!-- 不要（Tier 0/1: 機械検証で代替） / 実施済み（該当ブロック A/B/C/D を非機密形式で Evidence に記録） -->
 - [ ] `npm run verify` (runs all 9 deterministic gates: verify:pr-gates, check:react-versions, check:deps, check:docs, format:check, lint, type-check, test, test:python:fast)
 - [ ] JS/TS 変更時: `npm run update:check` を実行し OTA 互換性境界を確認済み（ネイティブ変更時を除く）
-- [ ] `android/` 変更時: `cd android && ./gradlew :app:testDebugUnitTest` および `npm run build:android:debug` を実行済み
+- [ ] `android/` 変更時: `npm run test:android` および `npm run build:android:debug` を実行済み
 - [ ] 重要イベント該当時（Expo SDK 更新・Tier 1 ネイティブ依存変更・ビルド構成変更・`npm run release:android` 伴う更新）: `npm run check:expo-doctor` を実行し、構造エラー／メジャー不整合がないことを確認済み
 - [ ] または個別検証（対話フェーズ・docs-only 確認時）: `npm run verify:quick`, `npm run check:docs`, `npm run verify:pr-gates`
 

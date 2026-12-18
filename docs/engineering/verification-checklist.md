@@ -28,7 +28,7 @@ PR を起票する際は、差分の内容から以下のいずれかの Tier �
 | :--- | :--- | :--- | :--- |
 | **Tier 0**<br>Docs / Scripts / Tests | `docs/**`, `*.md`, `scripts/**`, `tests/**`, `.github/**` | ・`npm run verify`（docs-only 時は `npm run check:docs`＋`npm run verify:pr-gates`）<br>・CI: `static-analysis`（docs-only 以外は `test` も実行） | **不要** |
 | **Tier 1**<br>日常 JS/TS・UI・純粋 JS 依存 | `src/screens/**`, `src/components/**`, `src/hooks/**`, `src/domain/**`, `src/database/**`（スキーマ変更なし）, `src/utils/**`, `src/ai/**`（JS 層）, Tier 3 純粋 JS 依存更新 | ・`npm run verify`<br>・`npm run update:check`（OTA 対象差分としてネイティブ非混入を確認）<br>・CI: `static-analysis`, `test` | **原則不要**<br>（※複雑アニメーションや見た目の目視確認を行いたい場合のみ任意） |
-| **Tier 2**<br>ネイティブ境界・ビルド設定・Tier 1 依存 | `android/**`, `app.json`, `app.config.*`, `babel.config.*`, `metro.config.*`, `eas.json`, `fingerprint.config.*`, `.fingerprintignore`, Tier 1 ネイティブ依存, Expo SDK | ・`npm run verify`<br>・`npm run build:android:debug`（CI `native-build` 含む）<br>・`cd android && ./gradlew :app:testDebugUnitTest`（`android/` 変更時）<br>・`npm run check:expo-doctor`（重要イベント時） | **最小限 / 集約**<br>PR では変更対象のネイティブ境界に該当するブロックのみ確認（または APK 配布前確認へ集約） |
+| **Tier 2**<br>ネイティブ境界・ビルド設定・Tier 1 依存 | `android/**`, `app.json`, `app.config.*`, `babel.config.*`, `metro.config.*`, `eas.json`, `fingerprint.config.*`, `.fingerprintignore`, Tier 1 ネイティブ依存, Expo SDK | ・`npm run verify`<br>・`npm run test:android`（CI `native-build` 含む）<br>・`npm run build:android:debug`（CI `native-build` 含む）<br>・`npm run check:expo-doctor`（重要イベント時） | **最小限 / 集約**<br>PR では変更対象のネイティブ境界に該当するブロックのみ確認（または APK 配布前確認へ集約） |
 | **Tier 3**<br>実機不可分領域 / リリース・OTA 配信 | ① カメラ実撮影・プレビュー・EXIF/回転・権限の実機挙動<br>② MediaPipe 実推論・`.task` モデル更新<br>③ 署名済み Release APK 作成・実機導入<br>④ EAS Update 実配信・実機適用/ロールバック | ・該当フェーズの全機械検証ゲート（`npm run verify`、`build:android:release` または `update:check`） | **必須**<br>第 4 節の該当ブロック（A〜D）のみ実施し、第 5 節の形式で証跡記録 |
 
 ---
@@ -44,7 +44,7 @@ PR を起票する際は、差分の内容から以下のいずれかの Tier �
 | **一覧・詳細・編集・削除・共有導線** | 日付グループ化、カーソルページネーション、前後遷移、編集モーダル、削除確認、X 共有ハッシュタグ・フォールバック | `tests/RecordsScreen.test.tsx`, `tests/MealDetailScreen.test.tsx`, `tests/useMealDetailEdit.test.ts`, `tests/MealService.test.ts`, `tests/mealShare.test.ts`, `tests/RootNavigator.test.tsx` | OS 共有シートからの実アプリ連携（ブロック A） |
 | **検索・統計・設定・バックアップ復元** | クエリ/フィルタ検索、再フォーカス更新、統計集計、AI 設定、ZIP エクスポート/復元検証・Zip Slip 拒否 | `tests/SearchScreen.test.tsx`, `tests/StatsScreen.test.tsx`, `tests/SettingsScreen*.test.tsx`, `tests/BackupService.test.ts`, `tests/backupSerializer.test.ts` | 大容量実データでの端末ストレージ挙動（必要時のみ） |
 | **写真リサイズ・回転・EXIF** | 1600px リサイズ制御、フォールバック、EXIF 保持・日時/GPS 書き込み制御、回転後世代管理 | `tests/photoStorage.test.ts`, `tests/photoExif.test.ts`, `tests/mealPhotoRotation.test.ts`, `tests/mealThumbnail.test.ts`, `tests/photoLifecycle.test.ts` | 実機カメラ出力 JPEG の EXIF 互換性（ブロック A） |
-| **Kotlin Native Support** | URI/パス解決、共有対象パッケージ収集、モデル解決・SHA-256・アトミックコピー、バッチ推論サポート | `android/app/src/test/java/com/tahosook/diningmemory/*Test.kt`（ローカル Gradle 実行） | JNI / Android Framework 実機統合（ブロック A・B） |
+| **Kotlin Native Support** | URI/パス解決、共有対象パッケージ収集、モデル解決・SHA-256・アトミックコピー、バッチ推論サポート | `android/app/src/test/java/com/tahosook/diningmemory/*Test.kt`（`npm run test:android` / CI `native-build` 実行） | JNI / Android Framework 実機統合（ブロック A・B） |
 | **OTA 互換性・ビルド設定** | `runtimeVersion` 整合、ネイティブ変更検出、lockfile パッケージ実体検査、リリースビルドラッパー検証 | `tests/verifyOtaCompatibility.test.ts`, `tests/buildAndroidRelease.test.ts`, `tests/appConfig.test.ts`, `tests/buildInfo.test.ts` | 署名済み APK 実機更新・OTA 実機ダウンロード/再起動反映（ブロック C・D） |
 
 ---

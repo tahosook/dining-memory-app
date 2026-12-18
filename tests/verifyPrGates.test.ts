@@ -46,10 +46,17 @@ describe('verify-pr-gates.sh Machine Gates and Evidence Gate', () => {
     execGit('git add .');
     execGit('git commit -m "initial commit"');
 
-    // Commit 2: valid non-zero diff with a source and test file
+    // Commit 2: valid non-zero diff with source, JS test, and Android Kotlin test files
     fs.mkdirSync(path.join(testRepoDir, 'tests'), { recursive: true });
+    fs.mkdirSync(path.join(testRepoDir, 'android/app/src/test/java/com/example'), {
+      recursive: true,
+    });
     fs.writeFileSync(path.join(testRepoDir, 'src_file.ts'), 'export const initial = 1;\n');
     fs.writeFileSync(path.join(testRepoDir, 'tests/sample.test.ts'), 'test("ok", () => {});\n');
+    fs.writeFileSync(
+      path.join(testRepoDir, 'android/app/src/test/java/com/example/SampleTest.kt'),
+      'class SampleTest { fun ok() {} }\n'
+    );
     execGit('git add .');
     execGit('git commit -m "baseline files"');
     baseCommit = execGit('git rev-parse HEAD').trim();
@@ -388,7 +395,27 @@ describe('verify-pr-gates.sh Machine Gates and Evidence Gate', () => {
       expect(res.stdout).toContain('Test file deletion permitted via ALLOW_TEST_DELETION=true');
     });
 
-    it('テスト弱体化検知: skip / xit / unittest.skip をブロックする', () => {
+    it('テスト保護: android/app/src/test/ 配下の Kotlin テスト削除をブロックし ALLOW_TEST_DELETION=true で許可する', () => {
+      const ktTestRel = 'android/app/src/test/java/com/example/SampleTest.kt';
+      fs.unlinkSync(path.join(testRepoDir, ktTestRel));
+      execGit(`git add ${ktTestRel}`);
+      execGit('git commit -m "delete kotlin test"');
+
+      const blockedRes = runGate(['HEAD~1...HEAD', '--pr-body', fullValidBody]);
+      expect(blockedRes.status).toBe(1);
+      expect(blockedRes.stdout).toContain('Deleted test file(s) detected');
+      expect(blockedRes.stdout).toContain(ktTestRel);
+
+      const allowedRes = runGate(['HEAD~1...HEAD', '--pr-body', fullValidBody], {
+        ALLOW_TEST_DELETION: 'true',
+      });
+      expect(allowedRes.status).toBe(0);
+      expect(allowedRes.stdout).toContain(
+        'Test file deletion permitted via ALLOW_TEST_DELETION=true'
+      );
+    });
+
+    it('テスト弱体化検知: skip / xit / unittest.skip / Kotlin Ignore アノテーションをブロックする', () => {
       const skipWord = 'skip';
       const skipPatterns = [
         `it.${skipWord}("test", () => {});`,
@@ -411,6 +438,40 @@ describe('verify-pr-gates.sh Machine Gates and Evidence Gate', () => {
 
         execGit('git reset --hard HEAD~1');
       }
+
+      const ktTestRel = 'android/app/src/test/java/com/example/SampleTest.kt';
+      const ignoreWord = 'Ignore';
+      const kotlinIgnorePatterns = [
+        `@${ignoreWord}\nfun skippedTest() {}`,
+        `@${ignoreWord}("wip")\nfun skippedWithReason() {}`,
+        `@org.junit.${ignoreWord}\nfun qualifiedSkipped() {}`,
+        `@org.junit.${ignoreWord}("wip")\nfun qualifiedSkippedReason() {}`,
+      ];
+
+      for (const ktPat of kotlinIgnorePatterns) {
+        fs.writeFileSync(path.join(testRepoDir, ktTestRel), ktPat + '\n');
+        execGit(`git add ${ktTestRel}`);
+        execGit('git commit -m "add ignored kotlin test"');
+
+        const res = runGate(['HEAD~1...HEAD', '--pr-body', fullValidBody]);
+        expect(res.status).toBe(1);
+        expect(res.stdout).toContain('Test skipping / weakening detected');
+
+        execGit('git reset --hard HEAD~1');
+      }
+    });
+
+    it('テスト保護: 通常の Kotlin テスト追加は許可する', () => {
+      const ktTestRel = 'android/app/src/test/java/com/example/SampleTest.kt';
+      fs.writeFileSync(
+        path.join(testRepoDir, ktTestRel),
+        'import org.junit.Test\nclass SampleTest { @Test fun validTest() {} }\n'
+      );
+      execGit(`git add ${ktTestRel}`);
+      execGit('git commit -m "add valid kotlin test"');
+
+      const res = runGate(['HEAD~1...HEAD', '--pr-body', fullValidBody]);
+      expect(res.status).toBe(0);
     });
 
     it('.jules/ ディレクトリ保護: 許可フラグなしでの変更をブロックする', () => {

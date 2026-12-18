@@ -25,6 +25,7 @@
     "check:expo-doctor": "npx --yes expo-doctor",
     "test": "jest",
     "test:coverage": "npm test -- --coverage",
+    "test:android": "cd android && ./gradlew :app:testDebugUnitTest --stacktrace",
     "test:python": "python3 -m unittest discover -s scripts/tests -p 'test_*.py'",
     "test:python:fast": "python3 -m unittest discover -s scripts/tests -p 'test_*.py'",
     "lint": "eslint App.tsx index.ts src tests --cache --cache-location .eslintcache",
