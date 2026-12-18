@@ -119,10 +119,34 @@ jobs:
       - name: Classify Expo Doctor scope
         id: expo_doctor_scope
         if: steps.scope.outputs.docs_only != 'true'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_BRANCH: ${{ github.base_ref }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_AFTER: ${{ github.sha }}
         run: |
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            BASE_REF="origin/${{ github.base_ref }}"
-            DIFF_TARGET="origin/${{ github.base_ref }}...HEAD"
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            BASE_REF="origin/${BASE_BRANCH}"
+            DIFF_TARGET="origin/${BASE_BRANCH}...HEAD"
+          elif [ "$EVENT_NAME" = "push" ]; then
+            if [ -z "$PUSH_BEFORE" ] || echo "$PUSH_BEFORE" | grep -Eq '^0+$' || [ -z "$PUSH_AFTER" ]; then
+              echo "run_expo_doctor=true" >> "$GITHUB_OUTPUT"
+              echo "Classified Expo Doctor scope: run_expo_doctor=true (push base unavailable; fail-safe)"
+              exit 0
+            fi
+
+            if ! git cat-file -e "${PUSH_BEFORE}^{commit}" 2>/dev/null; then
+              git fetch --no-tags origin "$PUSH_BEFORE" 2>/dev/null || true
+            fi
+
+            if ! git cat-file -e "${PUSH_BEFORE}^{commit}" 2>/dev/null || ! git cat-file -e "${PUSH_AFTER}^{commit}" 2>/dev/null; then
+              echo "run_expo_doctor=true" >> "$GITHUB_OUTPUT"
+              echo "Classified Expo Doctor scope: run_expo_doctor=true (push commits unavailable locally; fail-safe)"
+              exit 0
+            fi
+
+            BASE_REF="$PUSH_BEFORE"
+            DIFF_TARGET="${PUSH_BEFORE}..${PUSH_AFTER}"
           else
             BASE_REF="HEAD~1"
             DIFF_TARGET="HEAD~1...HEAD"
@@ -141,7 +165,7 @@ jobs:
           fi
 
           echo "run_expo_doctor=$RUN_EXPO_DOCTOR" >> "$GITHUB_OUTPUT"
-          echo "Classified Expo Doctor scope: run_expo_doctor=$RUN_EXPO_DOCTOR (native_check_status=$CHECK_STATUS)"
+          echo "Classified Expo Doctor scope: run_expo_doctor=$RUN_EXPO_DOCTOR (native_check_status=$CHECK_STATUS, diff_target=$DIFF_TARGET)"
 
       - name: Run Expo Doctor (non-blocking)
         id: expo_doctor
