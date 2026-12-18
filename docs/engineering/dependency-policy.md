@@ -244,7 +244,7 @@ npm run build:android:debug
     - `npm run type-check`
     - `npm run lint`
     - `npm run format:check`
-    - `npm run check:expo-doctor` (**条件付き非ブロッキング警告**: `npm ci` 後に `scripts/lib/check-native-changes.cjs --mode ci` でネイティブ／Expo 構成変更または CI ワークフロー変更が検出された場合のみ実行し、`continue-on-error: true` で必須チェック `static-analysis` を落とさずに `::warning::`＋Step Summary へ出力。純粋 JS の Dependabot PR や通常 JS/TS 変更時はスキップし、`main` push 時も直前コミットとの差分ベースで同条件判定)
+    - `npm run check:expo-doctor` (**条件付き非ブロッキング警告**: `npm ci` 後に `scripts/lib/check-native-changes.cjs --mode ci` でネイティブ／Expo 構成変更または CI ワークフロー変更が検出された場合のみ実行し、`continue-on-error: true` で必須チェック `static-analysis` を落とさずに `::warning::`＋Step Summary へ出力。純粋 JS の Dependabot PR や通常 JS/TS 変更時はスキップし、`main` push 時も `github.event.before..github.sha` で push 全体を比較して同条件判定、`github.event.before` が空・ゼロ SHA や対象コミットが取得不能な場合は fail-safe で実行)
 - **月次定期棚卸しワークフロー (`.github/workflows/expo-doctor.yml`)**:
   - `schedule`（毎月 1 日 `0 0 * * *` = 09:00 JST）および `workflow_dispatch` で `npm run check:expo-doctor` を独立実行（`permissions: contents: read`、Branch Protection / Ruleset の必須チェック対象外）。
   - 失敗時は GitHub Actions 標準通知と Step Summary で可視化する。同一 SDK 内のパッチ差異のみであれば、都度単独 PR を作らず **脆弱性 Alert（Dependabot Alerts）・不具合修正・APK 再ビルド（`npm run release:android`）・Expo SDK アップグレード時** にまとめて追従要否を判断する。
