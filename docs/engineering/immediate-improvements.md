@@ -31,7 +31,7 @@
 ### CI とローカル gate の常設運用を定着させる
 - status: done
 - 問題点: standard gate は文書にある一方、GitHub Actions と pre-commit / pre-push 相当が未整備でした。
-- 現状: `.github/workflows/ci.yml` が `main` push / pull request で `static-analysis`（`verify-pr-gates`, `check:react-versions`, `check:deps`, `check:docs`, `type-check`, `lint`, `format:check`, `check:expo-doctor`）、`test`（`test:coverage`, `test:python:fast`）、条件付き `native-build`（`build:android:debug`）の 3 ジョブを実行します。
+- 現状: `.github/workflows/ci.yml` が `main` push / pull request で `static-analysis`（`verify-pr-gates`, `check:react-versions`, `check:deps`, `check:docs`, `type-check`, `lint`, `format:check`、およびネイティブ／Expo 構成変更時のみの非ブロッキング `check:expo-doctor`）、`test`（`test:coverage`, `test:python:fast`）、条件付き `native-build`（`build:android:debug`）の 3 ジョブを実行し、定期棚卸しとして `.github/workflows/expo-doctor.yml`（月次＋手動）を実行します。
 - リスク: 手元では通っていたつもりの lint/type-check/test 不整合が main に入りやすくなります。
 - 推奨修正: GitHub Actions CI を main 向けに常設し、必要なら次段階で `pre-commit` / `pre-push` の軽量フックを追加します。
 - 関連ファイル: [docs/engineering/development-workflow.md](development-workflow.md), [package.json](../../package.json), [.github/workflows/ci.yml](../../.github/workflows/ci.yml)

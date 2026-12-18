@@ -68,7 +68,6 @@ jobs:
           # would let a PR body edit turn a failing code check green.
           if [ "${{ github.event_name }}" != "pull_request" ]; then
             echo "docs_only=false" >> "$GITHUB_OUTPUT"
-            echo "run_expo_doctor=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -76,25 +75,19 @@ jobs:
           CHANGED_FILES=$(git diff --name-only "$DIFF_TARGET" || true)
           if [ -z "$CHANGED_FILES" ]; then
             echo "docs_only=false" >> "$GITHUB_OUTPUT"
-            echo "run_expo_doctor=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
           DOCS_ONLY="true"
-          RUN_EXPO_DOCTOR="false"
           while IFS= read -r file; do
             [ -z "$file" ] && continue
             if ! echo "$file" | grep -Eq '^(docs/.*\.md|(README|AGENTS|TASKS|PLANS)\.md|scripts/README\.md|\.github/pull_request_template\.md|\.rgignore)$'; then
               DOCS_ONLY="false"
             fi
-            if echo "$file" | grep -Eq '^(package\.json|package-lock\.json|app\.json|eas\.json|\.fingerprintignore|\.github/workflows/ci\.yml)$|^(app\.config\.|babel\.config\.|metro\.config\.|fingerprint\.config\.|android/)'; then
-              RUN_EXPO_DOCTOR="true"
-            fi
           done <<< "$CHANGED_FILES"
 
           echo "docs_only=$DOCS_ONLY" >> "$GITHUB_OUTPUT"
-          echo "run_expo_doctor=$RUN_EXPO_DOCTOR" >> "$GITHUB_OUTPUT"
-          echo "Classified PR scope: docs_only=$DOCS_ONLY, run_expo_doctor=$RUN_EXPO_DOCTOR"
+          echo "Classified PR scope: docs_only=$DOCS_ONLY"
 
       - name: Install dependencies
         if: steps.scope.outputs.docs_only != 'true'
@@ -123,9 +116,49 @@ jobs:
         if: steps.scope.outputs.docs_only != 'true'
         run: npm run format:check
 
-      - name: Run Expo Doctor
-        if: steps.scope.outputs.docs_only != 'true' && steps.scope.outputs.run_expo_doctor == 'true'
+      - name: Classify Expo Doctor scope
+        id: expo_doctor_scope
+        if: steps.scope.outputs.docs_only != 'true'
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE_REF="origin/${{ github.base_ref }}"
+            DIFF_TARGET="origin/${{ github.base_ref }}...HEAD"
+          else
+            BASE_REF="HEAD~1"
+            DIFF_TARGET="HEAD~1...HEAD"
+          fi
+
+          set +e
+          node ./scripts/lib/check-native-changes.cjs --mode ci --base "$BASE_REF" --diff-target "$DIFF_TARGET"
+          CHECK_STATUS=$?
+          set -e
+
+          RUN_EXPO_DOCTOR="false"
+          if [ "$CHECK_STATUS" -ne 0 ]; then
+            RUN_EXPO_DOCTOR="true"
+          elif git diff --name-only "$DIFF_TARGET" | grep -Eq '^\.github/workflows/(ci|expo-doctor)\.yml$'; then
+            RUN_EXPO_DOCTOR="true"
+          fi
+
+          echo "run_expo_doctor=$RUN_EXPO_DOCTOR" >> "$GITHUB_OUTPUT"
+          echo "Classified Expo Doctor scope: run_expo_doctor=$RUN_EXPO_DOCTOR (native_check_status=$CHECK_STATUS)"
+
+      - name: Run Expo Doctor (non-blocking)
+        id: expo_doctor
+        if: steps.scope.outputs.docs_only != 'true' && steps.expo_doctor_scope.outputs.run_expo_doctor == 'true'
+        continue-on-error: true
         run: npm run check:expo-doctor
+
+      - name: Report Expo Doctor warning (non-blocking)
+        if: steps.expo_doctor.outcome == 'failure'
+        run: |
+          echo "::warning title=Expo Doctor (non-blocking)::expo-doctor reported issues. Check whether they are structural/SDK errors or same-SDK patch mismatches (patch updates are batched on vulnerability alerts, bug fixes, APK rebuilds, or SDK upgrades)."
+          {
+            echo "### Expo Doctor Warning (Non-blocking)"
+            echo ""
+            echo "- \`npm run check:expo-doctor\` exited with non-zero status, but \`static-analysis\` remains green because \`expo-doctor\` is configured as a non-blocking check."
+            echo "- Inspect the step log above: resolve structural/schema errors or major SDK mismatches immediately; same-SDK patch mismatches may be batched per \`docs/engineering/dependency-policy.md\`."
+          } >> "$GITHUB_STEP_SUMMARY"
 
   test:
     runs-on: ubuntu-latest

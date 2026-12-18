@@ -197,7 +197,7 @@ PR を起票する際は、CI の Evidence Gate（`verify:pr-gates`）で検査�
      - 動作確認前の段階で、全件テスト（`npm test` / `test:python:fast`）や台帳同期を毎回回してユーザーを待たせない。
   2. **コミット・PR作成時 (Commit / PR Gate)**:
      - ユーザーが手元で動作を確認し、コミットや PR 作成へ進む段階で、**本リポジトリの標準検証コマンド `npm run verify`（フルゲート）** を実行し、全チェックが PASS（exit 0）することを確認する。
-     - ネイティブ変更や Expo SDK 変更時は加えて `npm run build:android:debug` を実行する。
+     - ネイティブ変更や Expo SDK 変更時は加えて `npm run build:android:debug` を実行する。重要イベント時（Expo SDK 更新・Tier 1 ネイティブ依存変更・`app.json`/`app.config.*`/`metro.config.*`/`babel.config.*`/`android/` 等のビルド構成変更・`npm run release:android` 伴う更新）は `npm run check:expo-doctor` も確認する。
      - 同時に対応する `TASKS.md` や `docs/issues/` の台帳更新を実施する。
 - Run the most relevant checks for the change.
 - For behavior changes, verify the affected path with tests.
@@ -206,7 +206,7 @@ PR を起票する際は、CI の Evidence Gate（`verify:pr-gates`）で検査�
 
 ## Review Gate
 - **PR 作成時の標準検証コマンド (Standard PR Gate)**: **`npm run verify`**
-  - PR 作成前に手元で必ず実行し、以下の全 10 ゲートが exit 0 でパスすることを確認する:
+  - PR 作成前に手元で必ず実行し、以下の決定論的全 9 ゲートが exit 0 でパスすることを確認する:
     1. `npm run verify:pr-gates`（Machine gate: 差分ゼロ、eslint-disable、テスト削除・弱体化、.jules/ 保護、PR 本文 Evidence Gate）
     2. `npm run check:react-versions`（React / React Native バージョン整合性）
     3. `npm run check:deps`（Knip による依存関係チェック）
@@ -214,12 +214,19 @@ PR を起票する際は、CI の Evidence Gate（`verify:pr-gates`）で検査�
     5. `npm run format:check`（Prettier フォーマットチェック）
     6. `npm run lint`（ESLint 静的解析・型安全性）
     7. `npm run type-check`（TypeScript 型チェック）
-    8. `npm run check:expo-doctor`（Expo プロジェクト健全性）
-    9. `npm test`（Jest フルテストスイート）
-    10. `npm run test:python:fast`（Python 単体テスト）
+    8. `npm test`（Jest フルテストスイート）
+    9. `npm run test:python:fast`（Python 単体テスト）
+- **`npm run check:expo-doctor` の運用境界（非ブロッキング警告＋定期棚卸し＋重要イベント必須実行）**:
+  - `expo-doctor` は外部 API の最新推奨パッチ値に依存する非決定論的チェックであるため、`npm run verify`（決定論的ゲート）からは除外し、単体コマンド（`npm run check:expo-doctor`）として維持する。
+  - CI `static-analysis` では `scripts/lib/check-native-changes.cjs --mode ci` によりネイティブ・Expo 構成影響または CI ワークフロー変更が検出された場合のみ実行し、`continue-on-error: true` による **non-blocking 警告**（`::warning::`＋Step Summary 出力）とする（純粋 JS の Dependabot PR や通常 JS/TS 変更時はスキップ）。定期棚卸しは月次ワークフロー（`.github/workflows/expo-doctor.yml`）で実施する。
+  - ローカルでは、以下の **重要イベント 4 条件** に該当する場合に `npm run check:expo-doctor` の実行を必須とし、構造エラーおよびメジャー/マイナー SDK 不整合が 0 であることを確認する（同一 SDK 内パッチ差異のみの場合は内容を記録し、脆弱性 Alert・不具合修正・APK 再ビルド・Expo SDK アップグレード時にまとめて判断・追従する）:
+    1. Expo SDK メジャーアップグレード時
+    2. Tier 1 ネイティブ依存の追加・削除・メジャー/マイナー更新時
+    3. `app.json` / `app.config.*` / `metro.config.*` / `babel.config.*` / `android/` のビルド構成変更時
+    4. ローカルリリースビルド（`npm run release:android`）を伴うマイルストーン更新時
 - Test-only PR gate: PRs that add or update tests must pass the full test suite (`npm test`) across the entire repository. Running only the single targeted test file (e.g. `npx jest tests/myTest.test.ts`) is strictly insufficient to prevent Jest global mock collisions and cross-suite regressions.
 - Machine gate for PRs: `npm run verify:pr-gates` (`bash scripts/verify-pr-gates.sh`). Automatically enforced in CI for pull requests (zero diff check, `eslint-disable` escape-hatch check across `*.ts`/`*.tsx`/`*.js`/`*.jsx`/`*.cjs`/`*.mjs`, test protection, `.jules/` protection, and PR body Evidence Gate). Supports `--working-tree` for pre-commit local validation.
-- The same standard gate runs in GitHub Actions CI for `main` pushes and pull requests (`pull_request` では変更ファイルに基づき fail-closed で docs-only 時の不要ジョブスキップ、および未変更時の `check:expo-doctor` / `test:python:fast` スキップを行う。`main` push 時は全項目を実行し、コード変更 PR の `edited`/`labeled` でもコード検査は省略しない)。
+- The same standard gate runs in GitHub Actions CI for `main` pushes and pull requests (`pull_request` では変更ファイルに基づき fail-closed で docs-only 時の不要ジョブスキップ、および未変更時の `test:python:fast` スキップを行う。`check:expo-doctor` は `pull_request` / `main` push ともに差分ベースでネイティブ・Expo 構成・ワークフロー変更時のみ non-blocking 実行する。コード変更 PR の `edited`/`labeled` でもコード検査は省略しない)。
 - Add `npm run check:deps` and `npm run check:react-versions` when dependencies are added, removed, or reorganized. Follow [docs/engineering/dependency-policy.md](dependency-policy.md).
 - If native dependencies (Tier 1) or Expo SDK change, run `npm run build:android:debug` locally (Jest tests pass via mocks and do not guarantee native compatibility). In CI, the `native-build` job automatically runs `build:android:debug` when native-sensitive files change.
 - If `package.json`, `package-lock.json`, or `.github/workflows/ci.yml` changes, run `npm ci` before finishing the task.
@@ -261,7 +268,7 @@ PR を起票する際は、CI の Evidence Gate（`verify:pr-gates`）で検査�
 - Type or interface changes: run `npm run type-check`.
 - Behavior changes: run `npm test`, and run `npm run lint` if touched files include application code.
 - Test-only changes (`tests/` additions or updates): run full `npm test` across the entire repository (never stop at single-file validation) to guard against Jest global mock collisions and verify cross-suite isolation, plus `npm run type-check`.
-- Dependency changes: run `npm run check:deps`, `npm run check:react-versions`, and follow [docs/engineering/dependency-policy.md](dependency-policy.md). If native modules (Tier 1) change, also run `npm run build:android:debug`.
+- Dependency changes: run `npm run check:deps`, `npm run check:react-versions`, and follow [docs/engineering/dependency-policy.md](dependency-policy.md). If Tier 1 native modules, Expo SDK, or build configuration (`app.json`, `app.config.*`, `metro.config.*`, `babel.config.*`, `android/`) change, also run `npm run check:expo-doctor` and `npm run build:android:debug`.
 - Dependency or CI runtime changes: run `npm ci` and confirm `README.md` and `.github/workflows/ci.yml` still describe the same runtime expectation.
 - Permission, export, backup, location, file, or external-send changes: confirm what data is accessed, stored, logged, or sent.
 

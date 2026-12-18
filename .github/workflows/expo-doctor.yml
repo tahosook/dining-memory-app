@@ -1,0 +1,44 @@
+name: Expo Doctor Monthly Audit
+
+on:
+  schedule:
+    # Run monthly on the 1st at 00:00 UTC (09:00 JST)
+    - cron: '0 0 1 * *'
+  workflow_dispatch:
+
+concurrency:
+  group: expo-doctor-scheduled
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  expo-doctor:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26.x
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run Expo Doctor
+        run: npm run check:expo-doctor
+
+      - name: Summarize Expo Doctor findings on failure
+        if: failure()
+        run: |
+          {
+            echo "### Expo Doctor Monthly Audit Failed"
+            echo ""
+            echo "- Review the \`Run Expo Doctor\` step output to separate structural/SDK mismatches from same-SDK patch advisories."
+            echo "- Patch alignments do not require an immediate standalone PR unless triggered by a Dependabot security alert, bug fix, planned APK rebuild, or Expo SDK upgrade (see \`docs/engineering/dependency-policy.md\`)."
+          } >> "$GITHUB_STEP_SUMMARY"
