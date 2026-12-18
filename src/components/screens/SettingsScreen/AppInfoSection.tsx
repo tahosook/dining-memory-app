@@ -16,12 +16,20 @@ import {
 import { SettingsSection } from './SettingsSection';
 import { settingsStyles } from './settingsStyles';
 
-function BuildInfoRow({ label, value }: { label: string; value: string | number | null }) {
+function BuildInfoRow({
+  label,
+  value,
+  testID,
+}: {
+  label: string;
+  value: string | number | null;
+  testID?: string;
+}) {
   if (value === null || value === undefined) {
     return null;
   }
   return (
-    <View style={localStyles.buildInfoRow}>
+    <View style={localStyles.buildInfoRow} testID={testID}>
       <Text style={localStyles.buildInfoLabel}>{label}</Text>
       <Text style={localStyles.buildInfoValue}>{String(value)}</Text>
     </View>
@@ -44,7 +52,11 @@ export function AppInfoSection({
       <BuildInfoRow label="Commit" value={getGitCommitHash()} />
       <BuildInfoRow label="Built" value={getBuildDate()} />
       <BuildInfoRow label="Expo SDK" value={getExpoSdkVersion()} />
-      <BuildInfoRow label="Runtime Version" value={getRuntimeVersion()} />
+      <BuildInfoRow
+        label="Runtime Version"
+        value={getRuntimeVersion()}
+        testID="app-info-runtime-version-row"
+      />
       <BuildInfoRow label="Update" value={getUpdateSummary()} />
       {isUpdatesEnabled() ? (
         <TouchableOpacity
@@ -76,15 +88,24 @@ const localStyles = StyleSheet.create({
   buildInfoRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'center',
+    alignItems: 'flex-start',
+    gap: 12,
   },
   buildInfoLabel: {
     fontSize: 14,
+    lineHeight: 20,
     color: Colors.gray,
+    flexShrink: 0,
+    maxWidth: '45%',
   },
   buildInfoValue: {
     fontSize: 14,
+    lineHeight: 20,
     color: Colors.text,
     fontWeight: '500',
+    flex: 1,
+    flexShrink: 1,
+    minWidth: 0,
+    textAlign: 'right',
   },
 });

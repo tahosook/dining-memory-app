@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   ScrollView,
+  StyleSheet,
   Switch,
   Text,
   TextInput,
@@ -137,6 +138,52 @@ describe('SettingsScreen (AI & Updates)', () => {
       expect(await findByText('Update')).toBeTruthy();
       expect(await findByText('OTA (a1b2c3d4)')).toBeTruthy();
       expect(queryByTestId('settings-check-update-button')).toBeNull();
+    });
+
+    test('wraps long Runtime Version fingerprint without truncation or row overflow', async () => {
+      const longFingerprint = 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2';
+      expect(longFingerprint).toHaveLength(40);
+      (getRuntimeVersion as jest.Mock).mockReturnValue(longFingerprint);
+
+      const { findByTestId, getByText } = render(<SettingsScreen />);
+      await triggerLatestFocus();
+
+      const row = await findByTestId('app-info-runtime-version-row');
+      const label = getByText('Runtime Version');
+      const value = getByText(longFingerprint);
+
+      expect(value.props.children).toBe(longFingerprint);
+      expect(value.props.numberOfLines).toBeUndefined();
+
+      expect(StyleSheet.flatten(row.props.style)).toMatchObject({
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'flex-start',
+        gap: 12,
+      });
+      expect(StyleSheet.flatten(label.props.style)).toMatchObject({
+        flexShrink: 0,
+        maxWidth: '45%',
+        lineHeight: 20,
+      });
+      expect(StyleSheet.flatten(value.props.style)).toMatchObject({
+        flex: 1,
+        flexShrink: 1,
+        minWidth: 0,
+        textAlign: 'right',
+        lineHeight: 20,
+      });
+    });
+
+    test('hides Runtime Version row when getRuntimeVersion returns null', async () => {
+      (getRuntimeVersion as jest.Mock).mockReturnValue(null);
+
+      const { queryByTestId, queryByText, findByText } = render(<SettingsScreen />);
+      await triggerLatestFocus();
+
+      expect(await findByText('アプリ情報')).toBeTruthy();
+      expect(queryByTestId('app-info-runtime-version-row')).toBeNull();
+      expect(queryByText('Runtime Version')).toBeNull();
     });
 
     test('renders manual check button and updates successfully when updates enabled', async () => {
