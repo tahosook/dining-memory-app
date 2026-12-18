@@ -145,7 +145,7 @@ python3 scripts/mediapipe_labeling_loop.py \
 ### 環境変数
 ```env
 EXPO_PUBLIC_APP_NAME=Dining Memory
-EXPO_PUBLIC_APP_VERSION=1.1.0
+EXPO_PUBLIC_APP_VERSION=1.1.1
 ```
 
 `.env.example` をテンプレートとして使い、`.env` はローカル専用ファイルとして扱います（任意の Gemini API キーはビルド時環境変数ではなくアプリ内「設定」画面から端末内 DB `DiningMemoryGeminiConfig.db` へ登録します）。

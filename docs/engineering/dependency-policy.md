@@ -76,7 +76,7 @@ Dependabot の通常更新からは **完全に `ignore`** します。
 | `react-native-reanimated` | Bundled Native Module | Expo SDK 58 では `4.7.1` に固定。C++ ネイティブランタイム含む。 |
 | `react-native-screens` | Bundled Native Module | Expo SDK 58 では `~4.31.0` に固定。Fragment / Activity ネイティブ連携。 |
 | `react-native-safe-area-context` | Bundled Native Module | Expo SDK 58 では `~5.11.1` に固定。ネイティブ Inset 連携。 |
-| `react-native-worklets` | Bundled Native Module | Expo SDK 58 では `0.13.0` に固定。Reanimated 依存。 |
+| `react-native-worklets` | Bundled Native Module | Expo SDK 58 では `0.13.3` に固定。Reanimated 依存。 |
 | `llama.rn` | Out-of-tree Native Module | ローカル AI 推論用 C++ / CMake / NDK ネイティブライブラリ。 |
 | `react-native-zip-archive` | Out-of-tree Native Module | バックアップ・復元（`BackupService`）用ネイティブ ZIP ストリーミングライブラリ。 |
 | `@bam.tech/react-native-image-resizer` | Out-of-tree Native Module | 画像回転・リサイズ用 Android/iOS ネイティブコード含む。 |
