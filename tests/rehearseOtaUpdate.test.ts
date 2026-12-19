@@ -292,6 +292,69 @@ describe('rehearse-ota-update.sh', () => {
     expect(summary.reason).toBe('metadata_or_asset_invalid');
   });
 
+  test.each([
+    { label: 'missing', androidMeta: { bundle: '_expo/static/js/android/index-test.hbc' } },
+    {
+      label: 'null',
+      androidMeta: { bundle: '_expo/static/js/android/index-test.hbc', assets: null },
+    },
+    {
+      label: 'object',
+      androidMeta: { bundle: '_expo/static/js/android/index-test.hbc', assets: {} },
+    },
+    {
+      label: 'string',
+      androidMeta: {
+        bundle: '_expo/static/js/android/index-test.hbc',
+        assets: 'assets/icon.png',
+      },
+    },
+    {
+      label: 'number',
+      androidMeta: { bundle: '_expo/static/js/android/index-test.hbc', assets: 1 },
+    },
+  ])('fails at bundle_validation when metadata.json assets is $label', ({ label, androidMeta }) => {
+    const repoDir = setupTestRepo(`invalid-assets-${label}`);
+    fs.writeFileSync(path.join(repoDir, 'src/App.tsx'), 'export const App = () => "ok";\n');
+    spawnSync('git', ['add', 'src/App.tsx'], { cwd: repoDir, encoding: 'utf-8' });
+    spawnSync('git', ['commit', '-m', 'JS update'], { cwd: repoDir, encoding: 'utf-8' });
+
+    const resolver = writeMockResolver(`invalid-assets-${label}`);
+    const metadataJson = JSON.stringify({
+      version: 0,
+      bundler: 'metro',
+      fileMetadata: { android: androidMeta },
+    });
+    const invalidAssetsExport = writeMockExport(`invalid-assets-${label}`, [
+      'OUT_DIR=""',
+      'while [[ $# -gt 0 ]]; do',
+      '  if [[ "$1" == "--output-dir" ]]; then OUT_DIR="$2"; shift 2; else shift; fi',
+      'done',
+      'mkdir -p "$OUT_DIR/_expo/static/js/android"',
+      'printf "hermes-bytecode" > "$OUT_DIR/_expo/static/js/android/index-test.hbc"',
+      `printf '%s' '${metadataJson}' > "$OUT_DIR/metadata.json"`,
+    ]);
+    const summaryPath = path.join(tempBaseDir, `invalid-assets-${label}-summary.json`);
+
+    const res = spawnSync('bash', [scriptPath, '--base', 'HEAD~1', '--summary-json', summaryPath], {
+      cwd: repoDir,
+      env: {
+        ...process.env,
+        ROOT_DIR: repoDir,
+        RESOLVE_FINGERPRINT_SCRIPT_OVERRIDE: resolver,
+        EXPO_EXPORT_CMD: invalidAssetsExport,
+      },
+      encoding: 'utf-8',
+    });
+
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain('metadata.json fileMetadata.android.assets must be an array');
+    const summary = JSON.parse(fs.readFileSync(summaryPath, 'utf-8'));
+    expect(summary.eligible).toBe(false);
+    expect(summary.stage).toBe('bundle_validation');
+    expect(summary.reason).toBe('metadata_or_asset_invalid');
+  });
+
   test('supports --skip-export for fast compatibility and fingerprint-only checks', () => {
     const repoDir = setupTestRepo('skip-export');
     fs.writeFileSync(path.join(repoDir, 'src/App.tsx'), 'export const App = () => "fast";\n');

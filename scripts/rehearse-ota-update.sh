@@ -346,7 +346,11 @@ INSPECT_OUTPUT="$(node -e '
     process.exit(1);
   }
 
-  const assets = Array.isArray(androidMeta.assets) ? androidMeta.assets : [];
+  if (!Array.isArray(androidMeta.assets)) {
+    console.error("metadata.json fileMetadata.android.assets must be an array");
+    process.exit(1);
+  }
+  const assets = androidMeta.assets;
   let totalAssetsBytes = 0;
   for (const asset of assets) {
     if (!asset || typeof asset.path !== "string" || !asset.path.trim()) {
