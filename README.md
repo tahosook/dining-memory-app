@@ -209,9 +209,11 @@ npm run install:android:release
 JS/TS のみの修正や文言・スタイル修正は、160MB の APK を再ビルド・再インストールすることなく、EAS Update（無料枠 1,000 MAU / 月）経由で OTA 配信できます。
 詳細な運用基準やロールバック手順は [EAS Update ガイドライン](docs/engineering/eas-update-guidelines.md) を参照してください。
 
-### 配信前チェック
+### 配信前チェック / リハーサル
 ```bash
 npm run update:check
+# Stage 1 Dry-Run（互換性 + base/HEAD fingerprint 不変 + Android Hermes バンドル生成、無配信）
+npm run update:rehearse
 ```
 ※ `runtimeVersion: { "policy": "fingerprint" }`（`strings.xml` は `file:fingerprint`）および `scripts/lib/check-native-changes.cjs` により、ネイティブコード（`android/`）、設定ファイル（`app.json`, `app.config.*`, `babel.config.*`, `metro.config.*`, `eas.json`, `fingerprint.config.*`, `.fingerprintignore`）、または `package.json` / `package-lock.json` 内のネイティブ影響パッケージ変更・判定不能な依存変更（`node_modules` 不在等）・`--expected-fingerprint` 不一致がある場合は fail-closed で配信がブロックされます（純粋 JS パッケージのみの更新は通過します）。
 

@@ -92,18 +92,41 @@ Bare Workflow の Android アプリでは、ネイティブ側の Kotlin コー�
 
 ## 4. 運用 Runbook
 
-### A. 公開前チェック（事前検証）
-JS 修正のコミット後、配信して安全かどうかをローカルで検査します。
+### A. 公開前チェック・OTA リハーサル（2 段階）
+
+#### Stage 1: 自動 / ローカル Dry-Run リハーサル（無配信・MAU 消費 0）
+Expo アカウントログインや `production` チャンネルへの配信を伴わずに、互換性・fingerprint 不変性・本番同等バンドル生成までを一括検証します。
 
 ```bash
 # 1. リポジトリの標準検証を通過していることを確認
 npm run verify:quick
 
-# 2. OTA 互換性チェックを実行
+# 2. OTA 互換性チェックのみを実行する場合
 npm run update:check
+
+# 3. Stage 1 Dry-Run リハーサル（互換性 + base/HEAD fingerprint 不変 + Android Hermes バンドル生成）
+npm run update:rehearse
+
+# 実機 APK の fingerprint と一致するか強制確認し、JSON サマリを保存する場合
+npm run update:rehearse -- --expected-fingerprint <実機fingerprint> --summary-json /tmp/ota-rehearsal-summary.json
 ```
 
-`update:check` は以下の項目を検証します：
+- CI（`native-build` ジョブ）では、非 docs-only かつネイティブ変更のない PR（日常の JS/TS・純粋 JS 依存 PR）で `npm run update:rehearse` が自動実行され、サマリ JSON（`ota-rehearsal-summary`）が Artifact として 14 日間保存されます。ネイティブ変更 PR では「OTA 非対象・APK 再ビルド要」としてスキップされます（失敗しません）。
+- `update:rehearse` は一時ディレクトリにのみ `expo export --platform android` 出力および比較用 detached worktree を作成し、終了時に必ず削除します。
+
+#### Stage 2: EAS ステージング事前確認（任意・OTA 公開オペレーション時のみ）
+`production` チャンネルへ公開する前に EAS サーバー上でのマニフェスト／`runtimeVersion` 解決を確認したい場合のみ、既存の `preview` ブランチ（[eas.json](../../eas.json) 定義）へ非本番アップロードしてリハーサルできます。
+
+```bash
+# 本番端末（expo-channel-name: "production"）へは配信されない
+OTA_EXPECTED_FINGERPRINT=<実機fingerprint> npm run update:check -- --expected-fingerprint <実機fingerprint>
+npx --yes eas-cli update --branch preview --platform android --message "Rehearsal: <概要>"
+```
+
+> [!NOTE]
+> `AndroidManifest.xml` の `expo-channel-name: "production"` は変更しません（現行 APK の fingerprint を維持するため）。Free Plan の枠を意識し、Stage 2 はリリース前や大規模 JS 修正時の任意確認に留めてください。
+
+`update:check`（および `update:rehearse` の互換性ゲート）は以下の項目を検証します：
 1. 作業ツリーに未コミットの変更がないこと（コミット必須）。
 2. `app.json`（`runtimeVersion: { "policy": "fingerprint" }`）と `strings.xml`（`file:fingerprint`）の整合が取れていること。
 3. `scripts/lib/resolve-android-fingerprint.cjs`（`expo-updates` 本体）により現行 Android fingerprint を算出し、`--expected-fingerprint <hash>`（または `OTA_EXPECTED_FINGERPRINT`）指定時は実機 APK の fingerprint と完全一致すること。
