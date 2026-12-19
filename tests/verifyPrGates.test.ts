@@ -46,10 +46,17 @@ describe('verify-pr-gates.sh Machine Gates and Evidence Gate', () => {
     execGit('git add .');
     execGit('git commit -m "initial commit"');
 
-    // Commit 2: valid non-zero diff with a source and test file
+    // Commit 2: valid non-zero diff with source, JS test, and Android Kotlin test files
     fs.mkdirSync(path.join(testRepoDir, 'tests'), { recursive: true });
+    fs.mkdirSync(path.join(testRepoDir, 'android/app/src/test/java/com/example'), {
+      recursive: true,
+    });
     fs.writeFileSync(path.join(testRepoDir, 'src_file.ts'), 'export const initial = 1;\n');
     fs.writeFileSync(path.join(testRepoDir, 'tests/sample.test.ts'), 'test("ok", () => {});\n');
+    fs.writeFileSync(
+      path.join(testRepoDir, 'android/app/src/test/java/com/example/SampleTest.kt'),
+      'class SampleTest { fun ok() {} }\n'
+    );
     execGit('git add .');
     execGit('git commit -m "baseline files"');
     baseCommit = execGit('git rev-parse HEAD').trim();
@@ -388,7 +395,27 @@ describe('verify-pr-gates.sh Machine Gates and Evidence Gate', () => {
       expect(res.stdout).toContain('Test file deletion permitted via ALLOW_TEST_DELETION=true');
     });
 
-    it('テスト弱体化検知: skip / xit / unittest.skip をブロックする', () => {
+    it('テスト保護: android/app/src/test/ 配下の Kotlin テスト削除をブロックし ALLOW_TEST_DELETION=true で許可する', () => {
+      const ktTestRel = 'android/app/src/test/java/com/example/SampleTest.kt';
+      fs.unlinkSync(path.join(testRepoDir, ktTestRel));
+      execGit(`git add ${ktTestRel}`);
+      execGit('git commit -m "delete kotlin test"');
+
+      const blockedRes = runGate(['HEAD~1...HEAD', '--pr-body', fullValidBody]);
+      expect(blockedRes.status).toBe(1);
+      expect(blockedRes.stdout).toContain('Deleted test file(s) detected');
+      expect(blockedRes.stdout).toContain(ktTestRel);
+
+      const allowedRes = runGate(['HEAD~1...HEAD', '--pr-body', fullValidBody], {
+        ALLOW_TEST_DELETION: 'true',
+      });
+      expect(allowedRes.status).toBe(0);
+      expect(allowedRes.stdout).toContain(
+        'Test file deletion permitted via ALLOW_TEST_DELETION=true'
+      );
+    });
+
+    it('テスト弱体化検知: skip / xit / unittest.skip / Kotlin Ignore アノテーションをブロックする', () => {
       const skipWord = 'skip';
       const skipPatterns = [
         `it.${skipWord}("test", () => {});`,
@@ -411,6 +438,178 @@ describe('verify-pr-gates.sh Machine Gates and Evidence Gate', () => {
 
         execGit('git reset --hard HEAD~1');
       }
+
+      const ktTestRel = 'android/app/src/test/java/com/example/SampleTest.kt';
+      const ignoreWord = 'Ignore';
+      const kotlinIgnorePatterns = [
+        `@${ignoreWord}\nfun skippedTest() {}`,
+        `@${ignoreWord}("wip")\nfun skippedWithReason() {}`,
+        `@org.junit.${ignoreWord}\nfun qualifiedSkipped() {}`,
+        `@org.junit.${ignoreWord}("wip")\nfun qualifiedSkippedReason() {}`,
+      ];
+
+      for (const ktPat of kotlinIgnorePatterns) {
+        fs.writeFileSync(path.join(testRepoDir, ktTestRel), ktPat + '\n');
+        execGit(`git add ${ktTestRel}`);
+        execGit('git commit -m "add ignored kotlin test"');
+
+        const res = runGate(['HEAD~1...HEAD', '--pr-body', fullValidBody]);
+        expect(res.status).toBe(1);
+        expect(res.stdout).toContain('Test skipping / weakening detected');
+
+        execGit('git reset --hard HEAD~1');
+      }
+
+      // Same-commit alias import / typealias + annotation (including backticked, multiline & chained)
+      const kotlinAliasPatterns = [
+        `import org.junit.${ignoreWord} as Disabled\nclass SampleTest { @Disabled fun skippedAlias() {} }`,
+        `import org.junit.${ignoreWord} as Disabled\nclass SampleTest { @Disabled("wip") fun skippedAliasReason() {} }`,
+        `import kotlin.test.${ignoreWord} as SkipTest\nclass SampleTest { @SkipTest fun skippedKotlinTestAlias() {} }`,
+        `import org.junit.${ignoreWord}\n  as Disabled\nclass SampleTest { @Disabled fun skippedMultilineAlias() {} }`,
+        `import org.junit.${ignoreWord} as \`Disabled\`\nclass SampleTest { @\`Disabled\` fun skippedBacktickAlias() {} }`,
+        `typealias Disabled = org.junit.${ignoreWord}\nclass SampleTest { @Disabled fun skippedTypealias() {} }`,
+        `typealias Disabled = kotlin.test.${ignoreWord}\nclass SampleTest { @Disabled("wip") fun skippedKotlinTestTypealias() {} }`,
+        `private typealias Disabled =\n  org.junit.${ignoreWord}\nclass SampleTest { @Disabled fun skippedMultilineTypealias() {} }`,
+        `import org.junit.${ignoreWord}\ntypealias Disabled = ${ignoreWord}\nclass SampleTest { @Disabled fun skippedImportedTypealias() {} }`,
+        `typealias BaseDisabled = org.junit.${ignoreWord}\ntypealias Disabled = BaseDisabled\nclass SampleTest { @Disabled fun skippedChainedTypealias() {} }`,
+      ];
+
+      for (const aliasPat of kotlinAliasPatterns) {
+        fs.writeFileSync(path.join(testRepoDir, ktTestRel), aliasPat + '\n');
+        execGit(`git add ${ktTestRel}`);
+        execGit('git commit -m "add aliased ignored kotlin test"');
+
+        const res = runGate(['HEAD~1...HEAD', '--pr-body', fullValidBody]);
+        expect(res.status).toBe(1);
+        expect(res.stdout).toContain('Test skipping / weakening detected');
+
+        execGit('git reset --hard HEAD~1');
+      }
+    });
+
+    it('テスト弱体化検知: 既存の別名定義 (import/typealias) への新規アノテーション追加や既存利用への新規 binding もブロックする', () => {
+      const ktTestRel = 'android/app/src/test/java/com/example/SampleTest.kt';
+      const ignoreWord = 'Ignore';
+
+      // Case 1: Base commit already has `import org.junit.Ignore as Disabled`, PR adds `@Disabled`
+      fs.writeFileSync(
+        path.join(testRepoDir, ktTestRel),
+        `import org.junit.${ignoreWord} as Disabled\nimport org.junit.Test\nclass SampleTest { @Test fun ok() {} }\n`
+      );
+      execGit(`git add ${ktTestRel}`);
+      execGit('git commit -m "base with alias import"');
+
+      fs.writeFileSync(
+        path.join(testRepoDir, ktTestRel),
+        `import org.junit.${ignoreWord} as Disabled\nimport org.junit.Test\nclass SampleTest {\n  @Test fun ok() {}\n  @Disabled fun newlyDisabled() {}\n}\n`
+      );
+      execGit(`git add ${ktTestRel}`);
+      execGit('git commit -m "use pre-existing alias import"');
+
+      const resExistingImport = runGate(['HEAD~1...HEAD', '--pr-body', fullValidBody]);
+      expect(resExistingImport.status).toBe(1);
+      expect(resExistingImport.stdout).toContain('Test skipping / weakening detected');
+
+      // Also verify --working-tree catches uncommitted aliased annotation
+      execGit('git reset --hard HEAD~1');
+      fs.writeFileSync(
+        path.join(testRepoDir, ktTestRel),
+        `import org.junit.${ignoreWord} as Disabled\nimport org.junit.Test\nclass SampleTest {\n  @Test fun ok() {}\n  @Disabled fun uncommittedDisabled() {}\n}\n`
+      );
+      const resWorkingTree = runGate(['--working-tree', 'HEAD', '--pr-body', fullValidBody]);
+      expect(resWorkingTree.status).toBe(1);
+      expect(resWorkingTree.stdout).toContain('Test skipping / weakening detected');
+
+      execGit('git checkout -- .');
+
+      // Case 2: Base commit has `@Disabled` (custom), PR rewires `import org.junit.Ignore as Disabled`
+      fs.writeFileSync(
+        path.join(testRepoDir, ktTestRel),
+        'annotation class Disabled\nclass SampleTest { @Disabled fun custom() {} }\n'
+      );
+      execGit(`git add ${ktTestRel}`);
+      execGit('git commit -m "base with custom Disabled"');
+
+      fs.writeFileSync(
+        path.join(testRepoDir, ktTestRel),
+        `import org.junit.${ignoreWord} as Disabled\nclass SampleTest { @Disabled fun custom() {} }\n`
+      );
+      execGit(`git add ${ktTestRel}`);
+      execGit('git commit -m "wire alias import to existing annotation"');
+
+      const resWiredImport = runGate(['HEAD~1...HEAD', '--pr-body', fullValidBody]);
+      expect(resWiredImport.status).toBe(1);
+      expect(resWiredImport.stdout).toContain('Test skipping / weakening detected');
+
+      // Case 3: Base commit already has `typealias Disabled = org.junit.Ignore`, PR adds `@Disabled`
+      execGit('git reset --hard HEAD~1');
+      fs.writeFileSync(
+        path.join(testRepoDir, ktTestRel),
+        `typealias Disabled = org.junit.${ignoreWord}\nimport org.junit.Test\nclass SampleTest { @Test fun ok() {} }\n`
+      );
+      execGit(`git add ${ktTestRel}`);
+      execGit('git commit -m "base with typealias"');
+
+      fs.writeFileSync(
+        path.join(testRepoDir, ktTestRel),
+        `typealias Disabled = org.junit.${ignoreWord}\nimport org.junit.Test\nclass SampleTest {\n  @Test fun ok() {}\n  @Disabled fun newlyDisabledByTypealias() {}\n}\n`
+      );
+      execGit(`git add ${ktTestRel}`);
+      execGit('git commit -m "use pre-existing typealias"');
+
+      const resExistingTypealias = runGate(['HEAD~1...HEAD', '--pr-body', fullValidBody]);
+      expect(resExistingTypealias.status).toBe(1);
+      expect(resExistingTypealias.stdout).toContain('Test skipping / weakening detected');
+
+      // Case 4: Base commit has `@Disabled` (custom), PR rewires `typealias Disabled = org.junit.Ignore`
+      execGit('git reset --hard HEAD~1');
+      fs.writeFileSync(
+        path.join(testRepoDir, ktTestRel),
+        'annotation class Disabled\nclass SampleTest { @Disabled fun custom() {} }\n'
+      );
+      execGit(`git add ${ktTestRel}`);
+      execGit('git commit -m "base custom Disabled for typealias"');
+
+      fs.writeFileSync(
+        path.join(testRepoDir, ktTestRel),
+        `typealias Disabled = org.junit.${ignoreWord}\nclass SampleTest { @Disabled fun custom() {} }\n`
+      );
+      execGit(`git add ${ktTestRel}`);
+      execGit('git commit -m "wire typealias to existing annotation"');
+
+      const resWiredTypealias = runGate(['HEAD~1...HEAD', '--pr-body', fullValidBody]);
+      expect(resWiredTypealias.status).toBe(1);
+      expect(resWiredTypealias.stdout).toContain('Test skipping / weakening detected');
+    });
+
+    it('テスト保護: 通常の Kotlin テストや無関係なカスタムアノテーション・typealias・コメント内記述は許可する', () => {
+      const ktTestRel = 'android/app/src/test/java/com/example/SampleTest.kt';
+      const ignoreWord = 'Ignore';
+      fs.writeFileSync(
+        path.join(testRepoDir, ktTestRel),
+        [
+          'import org.junit.Test',
+          `// import org.junit.${ignoreWord} as Disabled`,
+          `// typealias Disabled = org.junit.${ignoreWord}`,
+          `/* @${ignoreWord} */`,
+          'annotation class CustomFlag',
+          'typealias FlagAlias = CustomFlag',
+          'annotation class Disabled',
+          'class SampleTest {',
+          '  @FlagAlias',
+          '  @Disabled',
+          '  @Test fun validTest() {',
+          `    val note = "@${ignoreWord} typealias X = org.junit.${ignoreWord}"`,
+          '  }',
+          '}',
+          '',
+        ].join('\n')
+      );
+      execGit(`git add ${ktTestRel}`);
+      execGit('git commit -m "add valid kotlin test"');
+
+      const res = runGate(['HEAD~1...HEAD', '--pr-body', fullValidBody]);
+      expect(res.status).toBe(0);
     });
 
     it('.jules/ ディレクトリ保護: 許可フラグなしでの変更をブロックする', () => {

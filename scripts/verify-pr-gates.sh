@@ -97,13 +97,13 @@ echo "  ✓ No 'eslint-disable' escape hatches introduced."
 
 # 3. Test protection check
 # 3a. Deletion check
-DELETED_TESTS=$(git diff --name-only --diff-filter=D "$TARGET_REF" -- 'tests/*' 'scripts/tests/*' 2>/dev/null || true)
+DELETED_TESTS=$(git diff --name-only --diff-filter=D "$TARGET_REF" -- 'tests/*' 'scripts/tests/*' 'android/app/src/test/*' 2>/dev/null || true)
 
 if [ -n "$DELETED_TESTS" ]; then
   if [ "${ALLOW_TEST_DELETION:-false}" != "true" ]; then
-    echo "❌ [GATE FAIL] Deleted test file(s) detected in tests/ (or scripts/tests/):"
+    echo "❌ [GATE FAIL] Deleted test file(s) detected in tests/ (or scripts/tests/ or android/app/src/test/):"
     echo "$DELETED_TESTS"
-    echo "   Core Principle: Machine-enforced test protection. Deleting test files under tests/ or scripts/tests/ is blocked."
+    echo "   Core Principle: Machine-enforced test protection. Deleting test files under tests/, scripts/tests/, or android/app/src/test/ is blocked."
     echo "   To legitimately retire obsolete tests as maintainer, set ALLOW_TEST_DELETION=true."
     exit 1
   fi
@@ -113,15 +113,42 @@ else
   echo "  ✓ No test files deleted."
 fi
 
-# 3b. Test weakening check (blocks it.skip, test.skip, describe.skip, xit, xdescribe, @unittest.skip, self.skipTest)
-TEST_WEAKENING_MATCHES=$(git diff -U0 "$TARGET_REF" -- 'tests/*' 'scripts/tests/*' 2>/dev/null \
+# 3b. Test weakening check (blocks it.skip, test.skip, describe.skip, xit, xdescribe, @unittest.skip, self.skipTest, @Ignore and aliased org.junit.Ignore)
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+JS_PY_WEAKENING_MATCHES=$(git diff -U0 "$TARGET_REF" -- 'tests/*' 'scripts/tests/*' 2>/dev/null \
   | grep '^\+[^+]' \
   | grep -E '(\b(it|test|describe)\.skip\b|\b(xit|xdescribe)\s*\(|@unittest\.skip|\bself\.skipTest\s*\()' || true)
 
+KOTLIN_ARGS=(--target "$TARGET_REF")
+if [ "$WORKING_TREE" = "true" ]; then
+  KOTLIN_ARGS+=(--working-tree)
+fi
+
+set +e
+KOTLIN_WEAKENING_MATCHES=$(node "$SCRIPT_DIR/lib/check-kotlin-test-weakening.cjs" "${KOTLIN_ARGS[@]}" 2>&1)
+KOTLIN_CHECK_STATUS=$?
+set -e
+
+if [ "$KOTLIN_CHECK_STATUS" -ne 0 ] && [ "$KOTLIN_CHECK_STATUS" -ne 2 ]; then
+  echo "❌ [GATE FAIL] Failed to inspect Kotlin tests in android/app/src/test/ (exit $KOTLIN_CHECK_STATUS):"
+  echo "$KOTLIN_WEAKENING_MATCHES"
+  exit 1
+fi
+
+TEST_WEAKENING_MATCHES=""
+if [ -n "$JS_PY_WEAKENING_MATCHES" ] && [ "$KOTLIN_CHECK_STATUS" -eq 2 ]; then
+  TEST_WEAKENING_MATCHES="${JS_PY_WEAKENING_MATCHES}"$'\n'"${KOTLIN_WEAKENING_MATCHES}"
+elif [ -n "$JS_PY_WEAKENING_MATCHES" ]; then
+  TEST_WEAKENING_MATCHES="$JS_PY_WEAKENING_MATCHES"
+elif [ "$KOTLIN_CHECK_STATUS" -eq 2 ]; then
+  TEST_WEAKENING_MATCHES="$KOTLIN_WEAKENING_MATCHES"
+fi
+
 if [ -n "$TEST_WEAKENING_MATCHES" ]; then
-  echo "❌ [GATE FAIL] Test skipping / weakening detected in tests/ (or scripts/tests/):"
+  echo "❌ [GATE FAIL] Test skipping / weakening detected in tests/ (or scripts/tests/ or android/app/src/test/):"
   echo "$TEST_WEAKENING_MATCHES"
-  echo "   Core Principle: Machine-enforced test integrity. Adding skipped tests (it.skip, test.skip, describe.skip, xit, xdescribe, @unittest.skip, self.skipTest) is blocked."
+  echo "   Core Principle: Machine-enforced test integrity. Adding skipped tests (it.skip, test.skip, describe.skip, xit, xdescribe, @unittest.skip, self.skipTest, @Ignore) is blocked."
   exit 1
 fi
 echo "  ✓ No skipped or weakened tests introduced."
