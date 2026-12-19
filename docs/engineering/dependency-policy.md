@@ -258,7 +258,7 @@ npm run build:android:debug
     - `npm run test:coverage`
     - `npm run test:python:fast`（`main` push 時、または `scripts/**` / `config/**` / `prompts/**` / `requirements*.txt` / `package.json` / `.github/workflows/ci.yml` 変更時に実行）
 - **`native-build` ジョブ** (**条件付きネイティブビルドゲート**):
-  - 以下のいずれかのネイティブ影響ファイル・依存関係が変更された場合のみ、Ubuntu runner 上で Java 17 環境（Gradle キャッシュ有効）をセットアップし `npm run test:android`（Kotlin 単体テスト）および `npm run build:android:debug` を実行（`.github/workflows/ci.yml` 自体の変更時は `npm run test:android` を実行して CI 経路を検証）：
+  - 以下のいずれかのネイティブ影響ファイル・依存関係が変更された場合のみ、Ubuntu runner 上で Java 17 環境（Gradle キャッシュ有効）をセットアップし `npm run test:android`（Kotlin 単体テスト）・`npm run build:android:debug`・debug 署名フォールバック `npm run build:android:release` 検証（MediaPipe 4 モデルキャッシュ＋軽量メタデータ Artifact 保存、本番 Keystore 未使用）を実行（`.github/workflows/ci.yml` 自体の変更時は `npm run test:android` および `npm run build:android:release` を実行して CI 経路を検証。定期検証は週次 `.github/workflows/android-release-verify.yml`）：
     - `android/**`
     - `app.json`
     - `app.config.*`
