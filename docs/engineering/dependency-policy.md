@@ -267,7 +267,7 @@ npm run build:android:debug
     - `eas.json`
     - `fingerprint.config.*` / `.fingerprintignore`
     - `package.json` / `package-lock.json` 内の native compatibility に影響する依存関係変更（[scripts/lib/check-native-changes.cjs](../../scripts/lib/check-native-changes.cjs) により、静的ネイティブファイル変更がなくても依存変更がある場合は `npm ci` 後に `dev: true` を含む全変更パッケージを実体検査し、純粋 JS と検証された更新はビルドをスキップし、Tier 1 依存・ネイティブ構造を含む依存・判定不能な変更ではビルドを実行）
-  - 純粋な JS/TS（`src/**`）やドキュメント（`docs/**`）、純粋 JS と実体検証された `devDependencies` / 依存パッチ更新のみの PR ではネイティブビルドを安全にスキップし、CI コストと実行時間を最適化。
+  - 純粋な JS/TS（`src/**`）やドキュメント（`docs/**`）、純粋 JS と実体検証された `devDependencies` / 依存パッチ更新のみの PR ではネイティブビルドを安全にスキップし、非 docs-only であれば代わりに Stage 1 OTA Dry-Run リハーサル（`npm run update:rehearse`）を実行してバンドル生成と fingerprint 不変を検証。
 
 ### ネイティブビルド検証ルール
 CI での自動実行に加え、以下のいずれかに該当する PR / コミットでは、ローカル開発環境でも **`npm run build:android:debug`** の実行を必須とします。

@@ -38,6 +38,7 @@
     "verify:pr-gates": "bash ./scripts/verify-pr-gates.sh",
     "verify": "npm run verify:pr-gates && npm run check:react-versions && npm run check:deps && npm run check:docs && npm run format:check && npm run lint && npm run type-check && npm test && npm run test:python:fast",
     "update:check": "bash ./scripts/verify-ota-compatibility.sh",
+    "update:rehearse": "bash ./scripts/rehearse-ota-update.sh",
     "update:publish": "bash ./scripts/verify-ota-compatibility.sh && npx --yes eas-cli update --branch production --platform android"
   },
   "dependencies": {

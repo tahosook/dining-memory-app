@@ -1,7 +1,7 @@
 # Scripts Catalog (scripts/)
 
 ## Meta
-- Purpose: `scripts/` 配下に実在する全スクリプト群（MediaPipe 関連 32 本および共通・ツール 17 本、計 49 本）の役割、入出力、実行例、および対応テストスイートを一覧化するカタログ。
+- Purpose: `scripts/` 配下に実在する全スクリプト群（MediaPipe 関連 32 本および共通・ツール 18 本、計 50 本）の役割、入出力、実行例、および対応テストスイートを一覧化するカタログ。
 - Audience: ML/パイプライン開発者、保守者、AI エージェント。
 - Update trigger: `scripts/` 配下にスクリプトやテストを追加・変更・削除したとき。
 - Related docs: [docs/engineering/mediapipe-overview.md](../docs/engineering/mediapipe-overview.md), [docs/engineering/context-map.md](../docs/engineering/context-map.md), [docs/engineering/golden-test-set-v2-specification.md](../docs/engineering/golden-test-set-v2-specification.md)
@@ -10,7 +10,7 @@
 
 ## 1. 概要
 
-`scripts/` には、MediaPipe 食事分類モデルの学習・評価・配布、疑似ラベルのブラインド監査・採用、データセット検証、ラベル探索、および食事分類刷新（Step 1 & Step 2）を行うためのスクリプト群（計 32 本）と、プロジェクト共通の CI・ガバナンス・ビルド・保守・分析用スクリプト群（計 17 本）の合計 49 本が配置されています。
+`scripts/` には、MediaPipe 食事分類モデルの学習・評価・配布、疑似ラベルのブラインド監査・採用、データセット検証、ラベル探索、および食事分類刷新（Step 1 & Step 2）を行うためのスクリプト群（計 32 本）と、プロジェクト共通の CI・ガバナンス・ビルド・保守・分析用スクリプト群（計 18 本）の合計 50 本が配置されています。
 
 ---
 
@@ -90,7 +90,7 @@
 
 ---
 
-## 3. プロジェクト共通 / ガバナンス / ビルド / ツール関連スクリプト (参考・17 本)
+## 3. プロジェクト共通 / ガバナンス / ビルド / ツール関連スクリプト (参考・18 本)
 
 | スクリプト名 | 役割 / 責務 | 主要な用途 | 実行コマンド例 |
 |---|---|---|---|
@@ -99,6 +99,7 @@
 | `lib/check-kotlin-test-weakening.cjs` | `android/app/src/test/` 配下の変更に対して、直接の `@Ignore` / `@org.junit.Ignore` に加えて `import org.junit.Ignore as <Alias>` や `typealias <Alias> = org.junit.Ignore` 等の別名定義と対応アノテーションによるテスト弱体化を検知する。 | `verify-pr-gates.sh` からの Kotlin テスト保護検査 (`verifyPrGates.test.ts` 対応) | `node ./scripts/lib/check-kotlin-test-weakening.cjs --target origin/main...HEAD` |
 | `lib/check-pr-label-actor.cjs` | GitHub issues timeline API をページネーション走査し、`allow-test-deletion` ラベルの直近の `labeled` イベントの `actor` がリポジトリオーナーか検証する（失敗時は fail-closed で `false`）。 | CI `Verify Machine PR Gates` のテスト削除許可判定 (`checkPrLabelActor.test.ts` 対応) | `node ./scripts/lib/check-pr-label-actor.cjs` |
 | `verify-ota-compatibility.sh` | OTA (EAS Update) 配信前に `app.json`（`fingerprint` ポリシー）と `strings.xml`（`file:fingerprint`）の整合、Android fingerprint 解決／`--expected-fingerprint` 一致、および `lib/check-native-changes.cjs` によるネイティブファイル／依存差分検査を行い、不適合または判定不能な更新を遮断する。 | CI / OTA 配信事前検査 (`npm run update:check`) | `bash ./scripts/verify-ota-compatibility.sh` |
+| `rehearse-ota-update.sh` | Stage 1 OTA Dry-Run リハーサルとして、`verify-ota-compatibility.sh`・base/HEAD Android fingerprint 不変検証・一時ディレクトリへの `expo export --platform android` 検証を実行し、JSON サマリを出力して一時領域を自動削除する。 | CI `native-build`（JS PR）・ローカル事前リハーサル (`npm run update:rehearse`, `rehearseOtaUpdate.test.ts` 対応) | `bash ./scripts/rehearse-ota-update.sh --base origin/main` |
 | `lib/check-native-changes.cjs` | `package.json` / `package-lock.json` の変更を依存スコープにかかわらずパッケージ単位（Tier 1／ビルドツール判定＋`node_modules` ネイティブ構造検査＋fail-closed）で検証する共通判定モジュール。 | OTA ゲート・CI `native-build` フィルタ（preflight／install 後判定）共用 | `node ./scripts/lib/check-native-changes.cjs --mode ota --base origin/main` |
 | `lib/resolve-android-fingerprint.cjs` | `expo-updates` 本体の `resolveRuntimeVersionAsync` を呼び出し、Android 向け `fingerprint` ランタイムバージョン（40 文字ハッシュ）を算出する。 | OTA 事前検証・リリース APK 内 `assets/fingerprint` 照合共用 | `node ./scripts/lib/resolve-android-fingerprint.cjs --root .` |
 | `lib/mediapipe-fingerprint-source.cjs` | 同梱 MediaPipe モデル（`mediapipe/*.task`）の実 SHA-256（未配置時はリリース固定 SHA-256 フォールバック）から fingerprint 用 `extraSources` を生成する。 | `fingerprint.config.js` のモデル変更検知とローカル/CI 一致保証 | —（`fingerprint.config.js` から読込） |
