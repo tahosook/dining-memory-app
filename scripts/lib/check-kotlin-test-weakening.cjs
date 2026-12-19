@@ -179,9 +179,19 @@ function parseAddedLineNumbers(unifiedZeroDiff) {
   return added;
 }
 
+function unbacktickIdentifier(identifier) {
+  const trimmed = identifier.trim();
+  return trimmed.startsWith('`') && trimmed.endsWith('`') ? trimmed.slice(1, -1) : trimmed;
+}
+
+function normalizeQualifiedTypeName(rawTarget) {
+  return rawTarget.replace(/\s+/g, '').replace(/`/g, '');
+}
+
 /**
  * Finds direct (@Ignore, @org.junit.Ignore, @kotlin.test.Ignore) and
- * import-aliased (`import org.junit.Ignore as Alias` + `@Alias`) test skips.
+ * aliased (`import org.junit.Ignore as Alias`, `typealias Alias = org.junit.Ignore`,
+ * or chained aliases + `@Alias`) test skips.
  */
 function findKotlinWeakeningViolations({ relPath, targetContent, addedLineNumbers }) {
   const violations = [];
@@ -213,33 +223,107 @@ function findKotlinWeakeningViolations({ relPath, targetContent, addedLineNumber
     }
   }
 
-  // 2. Import alias correspondence: `import org.junit.Ignore as Alias` <-> `@Alias`
-  const importRegex =
-    /\bimport\s+(?:org\s*\.\s*junit|kotlin\s*\.\s*test)\s*\.\s*Ignore\s+as\s+(`[^`\r\n]+`|[A-Za-z_][A-Za-z0-9_]*)/g;
+  // 2. Collect ignored symbol bindings from `import` and `typealias` declarations
+  const aliasMap = new Map();
+  const registerAlias = (cleanAlias, bindingAdded, bindingLine) => {
+    const existing = aliasMap.get(cleanAlias);
+    if (!existing) {
+      aliasMap.set(cleanAlias, { cleanAlias, bindingAdded, bindingLine });
+    } else if (bindingAdded && !existing.bindingAdded) {
+      existing.bindingAdded = true;
+      existing.bindingLine = bindingLine;
+    }
+  };
 
-  const aliases = [];
-  while ((match = importRegex.exec(stripped)) !== null) {
-    const rawAlias = match[1];
-    const cleanAlias =
-      rawAlias.startsWith('`') && rawAlias.endsWith('`') ? rawAlias.slice(1, -1) : rawAlias;
-    const importHit = rangeTouchesAddedLine(
+  // 2a. Unaliased or wildcard imports (`import org.junit.Ignore`, `import org.junit.*`, etc.)
+  const bareImportRegex =
+    /\bimport\s+(?:org\s*\.\s*junit|kotlin\s*\.\s*test)\s*\.\s*(Ignore|\*)(?!\s+as\b)/g;
+  while ((match = bareImportRegex.exec(stripped)) !== null) {
+    const hit = rangeTouchesAddedLine(
       lineStarts,
       match.index,
       match.index + match[0].length,
       addedLineNumbers
     );
-    aliases.push({
-      rawAlias,
-      cleanAlias,
-      importAdded: importHit.touched,
-      importLine: importHit.line,
+    registerAlias('Ignore', hit.touched, hit.line);
+  }
+
+  // 2b. Aliased imports (`import org.junit.Ignore as Alias`, `import kotlin.test.Ignore as Alias`)
+  const aliasedImportRegex =
+    /\bimport\s+(?:org\s*\.\s*junit|kotlin\s*\.\s*test)\s*\.\s*Ignore\s+as\s+(`[^`\r\n]+`|[A-Za-z_][A-Za-z0-9_]*)/g;
+  while ((match = aliasedImportRegex.exec(stripped)) !== null) {
+    const cleanAlias = unbacktickIdentifier(match[1]);
+    const hit = rangeTouchesAddedLine(
+      lineStarts,
+      match.index,
+      match.index + match[0].length,
+      addedLineNumbers
+    );
+    registerAlias(cleanAlias, hit.touched, hit.line);
+  }
+
+  // 2c. Typealias declarations (`typealias Alias = org.junit.Ignore` / chained `typealias B = A`)
+  const typealiasRegex =
+    /\btypealias\s+(`[^`\r\n]+`|[A-Za-z_][A-Za-z0-9_]*)\s*=\s*((?:`[^`\r\n]+`|[A-Za-z_][A-Za-z0-9_]*)(?:\s*\.\s*(?:`[^`\r\n]+`|[A-Za-z_][A-Za-z0-9_]*))*)/g;
+  const typealiases = [];
+  while ((match = typealiasRegex.exec(stripped)) !== null) {
+    const cleanLhs = unbacktickIdentifier(match[1]);
+    const normalizedRhs = normalizeQualifiedTypeName(match[2]);
+    const hit = rangeTouchesAddedLine(
+      lineStarts,
+      match.index,
+      match.index + match[0].length,
+      addedLineNumbers
+    );
+    typealiases.push({
+      cleanLhs,
+      normalizedRhs,
+      declAdded: hit.touched,
+      declLine: hit.line,
     });
   }
 
-  for (const aliasInfo of aliases) {
+  // Fixed-point resolution for chained `typealias` (e.g. `typealias A = org.junit.Ignore; typealias B = A`)
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const ta of typealiases) {
+      let targetBindingAdded = false;
+      let targetMatches =
+        ta.normalizedRhs === 'org.junit.Ignore' || ta.normalizedRhs === 'kotlin.test.Ignore';
+
+      if (!targetMatches && aliasMap.has(ta.normalizedRhs)) {
+        targetMatches = true;
+        targetBindingAdded = aliasMap.get(ta.normalizedRhs).bindingAdded;
+      }
+
+      if (targetMatches) {
+        const before = aliasMap.get(ta.cleanLhs);
+        const combinedAdded = ta.declAdded || targetBindingAdded;
+        if (!before || (combinedAdded && !before.bindingAdded)) {
+          registerAlias(ta.cleanLhs, combinedAdded, ta.declLine);
+          changed = true;
+        }
+      }
+    }
+  }
+
+  // Optional current file package prefix for qualified `@pkg.Alias` usage
+  const pkgMatch = stripped.match(
+    /\bpackage\s+((?:`[^`\r\n]+`|[A-Za-z_][A-Za-z0-9_]*)(?:\s*\.\s*(?:`[^`\r\n]+`|[A-Za-z_][A-Za-z0-9_]*))*)/
+  );
+  const pkgPrefixPattern = pkgMatch
+    ? `(?:${pkgMatch[1]
+        .split('.')
+        .map(seg => escapeRegExp(unbacktickIdentifier(seg)))
+        .join('\\s*\\.\\s*')}\\s*\\.\\s*)?`
+    : '';
+
+  // 3. Check `@Alias` occurrences against resolved bindings
+  for (const aliasInfo of aliasMap.values()) {
     const escapedClean = escapeRegExp(aliasInfo.cleanAlias);
     const annotationRegex = new RegExp(
-      `@\\s*(?:\\\`${escapedClean}\\\`|${escapedClean}\\b)`,
+      `@\\s*${pkgPrefixPattern}(?:\\\`${escapedClean}\\\`|${escapedClean}\\b)`,
       'g'
     );
     while ((match = annotationRegex.exec(stripped)) !== null) {
@@ -250,14 +334,17 @@ function findKotlinWeakeningViolations({ relPath, targetContent, addedLineNumber
         addedLineNumbers
       );
       if (annHit.touched) {
+        // Bare `@Ignore` on added lines was already reported by Step 1 above.
+        if (aliasInfo.cleanAlias !== 'Ignore') {
+          pushViolation(
+            annHit.line,
+            `aliased JUnit Ignore annotation (@${aliasInfo.cleanAlias}) added`
+          );
+        }
+      } else if (aliasInfo.bindingAdded) {
         pushViolation(
-          annHit.line,
-          `aliased JUnit Ignore annotation (@${aliasInfo.cleanAlias}) added`
-        );
-      } else if (aliasInfo.importAdded) {
-        pushViolation(
-          aliasInfo.importLine,
-          `aliased import for JUnit Ignore (as ${aliasInfo.cleanAlias}) wired to @${aliasInfo.cleanAlias}`
+          aliasInfo.bindingLine,
+          `aliased binding for JUnit Ignore (${aliasInfo.cleanAlias}) wired to @${aliasInfo.cleanAlias}`
         );
       }
     }
