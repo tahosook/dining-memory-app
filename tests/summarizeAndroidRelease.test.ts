@@ -102,4 +102,59 @@ describe('summarize-android-release.cjs', () => {
     expect(md).toContain('**FAIL**');
     expect(md).toContain('欠落');
   });
+
+  test.each([
+    {
+      label: 'seeds.txt',
+      omitFile: 'mapping/seeds.txt',
+      expectedSeeds: false,
+      expectedConfig: true,
+    },
+    {
+      label: 'configuration.txt',
+      omitFile: 'mapping/configuration.txt',
+      expectedSeeds: true,
+      expectedConfig: false,
+    },
+  ])(
+    'marks summary as failed when $label is missing even if APK, mapping.txt, and runtime_version exist',
+    ({ label, omitFile, expectedSeeds, expectedConfig }) => {
+      const dir = path.join(tempBaseDir, `missing-${label}`);
+      fs.mkdirSync(path.join(dir, 'mapping'), { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, 'build-info.txt'),
+        [
+          'build_architectures=arm64-v8a',
+          'runtime_version=de4796180df7fa62dafb772c678ca0e547326a8d',
+        ].join('\n')
+      );
+      fs.writeFileSync(
+        path.join(dir, 'output-metadata.json'),
+        JSON.stringify({
+          elements: [{ versionName: '1.1.1', versionCode: 1 }],
+        })
+      );
+      fs.writeFileSync(path.join(dir, 'app-release.apk'), 'fake-apk-bytes');
+      fs.writeFileSync(
+        path.join(dir, 'app-release.apk.sha256'),
+        'abcdef1234567890  /tmp/app-release.apk\n'
+      );
+      fs.writeFileSync(path.join(dir, 'mapping/mapping.txt'), 'mapping-data');
+      fs.writeFileSync(path.join(dir, 'mapping/seeds.txt'), 'seeds');
+      fs.writeFileSync(path.join(dir, 'mapping/configuration.txt'), 'config');
+      fs.rmSync(path.join(dir, omitFile));
+
+      const summary = buildReleaseSummary({ artifactDir: dir });
+
+      expect(summary.success).toBe(false);
+      expect(summary.apk_bytes).toBe(14);
+      expect(summary.mapping_txt_exists).toBe(true);
+      expect(summary.runtime_version).toBe('de4796180df7fa62dafb772c678ca0e547326a8d');
+      expect(summary.seeds_txt_exists).toBe(expectedSeeds);
+      expect(summary.configuration_txt_exists).toBe(expectedConfig);
+
+      const md = formatSummaryMarkdown(summary);
+      expect(md).toContain('**FAIL**');
+    }
+  );
 });

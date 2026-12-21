@@ -67,11 +67,16 @@ function buildReleaseSummary({ artifactDir, signingMode = 'debug-fallback' }) {
   const seedsTxtBytes = getFileSizeOrNull(seedsTxtPath);
   const configTxtBytes = getFileSizeOrNull(configTxtPath);
 
+  const mappingTxtExists = mappingTxtBytes !== null && mappingTxtBytes > 0;
+  const seedsTxtExists = seedsTxtBytes !== null;
+  const configTxtExists = configTxtBytes !== null;
+
   const success = Boolean(
     apkBytes !== null &&
       apkBytes > 0 &&
-      mappingTxtBytes !== null &&
-      mappingTxtBytes > 0 &&
+      mappingTxtExists &&
+      seedsTxtExists &&
+      configTxtExists &&
       buildInfo.runtime_version
   );
 
@@ -85,9 +90,9 @@ function buildReleaseSummary({ artifactDir, signingMode = 'debug-fallback' }) {
     apk_bytes: apkBytes,
     apk_sha256: apkSha256,
     mapping_txt_bytes: mappingTxtBytes,
-    mapping_txt_exists: mappingTxtBytes !== null && mappingTxtBytes > 0,
-    seeds_txt_exists: seedsTxtBytes !== null,
-    configuration_txt_exists: configTxtBytes !== null,
+    mapping_txt_exists: mappingTxtExists,
+    seeds_txt_exists: seedsTxtExists,
+    configuration_txt_exists: configTxtExists,
   };
 }
 
