@@ -233,7 +233,7 @@ npm run build:android:debug
 ### CI ワークフロー (`.github/workflows/ci.yml`) の構成
 - **同時実行制御 (`concurrency`)**: `pull_request` は PR 単位で進行中の古いランを自動キャンセルし（`main` push は非キャンセル）、連続 push や本文編集時の浪費を防止。
 - **`static-analysis` ジョブ**:
-  - `bash ./scripts/verify-pr-gates.sh`（PR 時のみ、docs-only PR でも必須実行）
+  - `bash ./scripts/verify-pr-gates.sh`（PR 時のみ、docs-only PR でも必須実行。CI `pull_request` 実行で同一リポジトリの `dependabot[bot]` による `dependabot/*` ブランチかつ変更がルート直下の `package.json` / `package-lock.json` の `M` 変更のみである場合に限り Gate 5［PR 本文の必須 4 セクション／Evidence 検査］のみ免除し、Gate 1〜4 および他 CI ジョブは従来どおり必須実行。Tier 4 の `.github/workflows/*.yml` 更新 PR は免除対象外）
   - `npm run check:docs`（Node.js 組み込みモジュールのみで実行されるため docs-only PR でも `npm ci` なしで実行）
   - 以下は `main` push 時および非 docs-only PR で実行（docs-only PR では `npm ci` ごと安全にスキップし、Ruleset の必須チェック自体は常に完了させる）：
     - `npm ci`

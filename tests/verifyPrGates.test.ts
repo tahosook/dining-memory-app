@@ -3,6 +3,20 @@ import fs from 'fs';
 import { spawnSync, execSync } from 'child_process';
 import path from 'path';
 
+const dependabotExemption = require('../scripts/lib/check-dependabot-pr-exemption.cjs') as {
+  isDependabotPullRequestEvent: (event: unknown) => boolean;
+  parseNameStatusZ: (rawOutput: string) => Array<{ status: string; path: string }> | null;
+  isPackageLockOnlyDiff: (entries: Array<{ status: string; path: string }> | null) => boolean;
+  evaluateDependabotExemption: (options: {
+    targetRef?: string;
+    workingTree?: boolean;
+    env?: Record<string, string | undefined>;
+    execFileSyncImpl?: () => string;
+    readFileSyncImpl?: () => string;
+    logger?: { error: (msg: string) => void };
+  }) => { exempt: boolean; reason: string };
+};
+
 describe('verify-pr-gates.sh Machine Gates and Evidence Gate', () => {
   const scriptPath = path.resolve(__dirname, '../scripts/verify-pr-gates.sh');
   const testRepoDir = path.resolve(__dirname, '../node_modules/.cache/gate-test-repo');
@@ -634,6 +648,395 @@ describe('verify-pr-gates.sh Machine Gates and Evidence Gate', () => {
       });
       expect(res.status).toBe(0);
       expect(res.stdout).toContain('.jules/ modification permitted via ALLOW_JULES_CHANGE=true');
+    });
+  });
+
+  describe('Dependabot PR body Evidence Gate exemption', () => {
+    const eventFilePath = path.join(testRepoDir, 'github-event.json');
+    const dependabotBody =
+      'Bumps foo from 1.0.0 to 1.0.1.\n\n- [Release notes](https://example.com/releases)\n- [Changelog](https://example.com/changelog)\n';
+
+    function makeEvent(
+      overrides: {
+        repoFullName?: string;
+        login?: string;
+        type?: string;
+        baseRepoFullName?: string | null;
+        headRepoFullName?: string | null;
+        headRef?: string;
+        senderLogin?: string;
+        senderType?: string;
+        body?: string;
+      } = {}
+    ) {
+      const repoFullName = overrides.repoFullName ?? 'tahosook/dining-memory-app';
+      const baseRepoFullName =
+        overrides.baseRepoFullName === undefined ? repoFullName : overrides.baseRepoFullName;
+      const headRepoFullName =
+        overrides.headRepoFullName === undefined ? repoFullName : overrides.headRepoFullName;
+
+      return {
+        repository: { full_name: repoFullName },
+        sender: {
+          login: overrides.senderLogin ?? 'dependabot[bot]',
+          type: overrides.senderType ?? 'Bot',
+        },
+        pull_request: {
+          body: overrides.body ?? dependabotBody,
+          user: {
+            login: overrides.login ?? 'dependabot[bot]',
+            type: overrides.type ?? 'Bot',
+          },
+          base: {
+            repo: baseRepoFullName === null ? null : { full_name: baseRepoFullName },
+          },
+          head: {
+            ref: overrides.headRef ?? 'dependabot/npm_and_yarn/tooling-123456',
+            repo: headRepoFullName === null ? null : { full_name: headRepoFullName },
+          },
+        },
+      };
+    }
+
+    function writeEvent(eventObj: unknown): string {
+      fs.writeFileSync(eventFilePath, JSON.stringify(eventObj));
+      return eventFilePath;
+    }
+
+    function seedRootPackageFiles() {
+      fs.writeFileSync(
+        path.join(testRepoDir, 'package.json'),
+        '{"name":"test","version":"1.0.0"}\n'
+      );
+      fs.writeFileSync(
+        path.join(testRepoDir, 'package-lock.json'),
+        '{"name":"test","lockfileVersion":3}\n'
+      );
+      execGit('git add package.json package-lock.json');
+      execGit('git commit -m "seed package files"');
+    }
+
+    function ciEnv(eventPath: string, extra: Record<string, string> = {}) {
+      return {
+        GITHUB_ACTIONS: 'true',
+        GITHUB_EVENT_NAME: 'pull_request',
+        GITHUB_EVENT_PATH: eventPath,
+        ...extra,
+      };
+    }
+
+    it('正常系: package.json と package-lock.json の両方変更 (M) で免除 -> PASS', () => {
+      seedRootPackageFiles();
+      fs.writeFileSync(
+        path.join(testRepoDir, 'package.json'),
+        '{"name":"test","version":"1.0.1"}\n'
+      );
+      fs.writeFileSync(
+        path.join(testRepoDir, 'package-lock.json'),
+        '{"name":"test","lockfileVersion":3,"rev":2}\n'
+      );
+      execGit('git add package.json package-lock.json');
+      execGit('git commit -m "bump deps"');
+
+      const evPath = writeEvent(makeEvent());
+      const res = runGate(['HEAD~1...HEAD'], ciEnv(evPath, { PR_BODY: dependabotBody }));
+      expect(res.status).toBe(0);
+      expect(res.stdout).toContain('Dependabot npm dependency PR');
+      expect(res.stdout).toContain('skipping PR body Evidence Gate');
+    });
+
+    it('正常系: package-lock.json のみ変更 (M) で免除 -> PASS', () => {
+      seedRootPackageFiles();
+      fs.writeFileSync(
+        path.join(testRepoDir, 'package-lock.json'),
+        '{"name":"test","lockfileVersion":3,"rev":2}\n'
+      );
+      execGit('git add package-lock.json');
+      execGit('git commit -m "bump transitive dep"');
+
+      const evPath = writeEvent(makeEvent());
+      const res = runGate(['HEAD~1...HEAD'], ciEnv(evPath));
+      expect(res.status).toBe(0);
+      expect(res.stdout).toContain('skipping PR body Evidence Gate');
+    });
+
+    it('正常系: package.json のみ変更 (M) で免除 -> PASS', () => {
+      seedRootPackageFiles();
+      fs.writeFileSync(
+        path.join(testRepoDir, 'package.json'),
+        '{"name":"test","version":"1.0.1"}\n'
+      );
+      execGit('git add package.json');
+      execGit('git commit -m "bump package.json only"');
+
+      const evPath = writeEvent(makeEvent());
+      const res = runGate(['HEAD~1...HEAD'], ciEnv(evPath));
+      expect(res.status).toBe(0);
+      expect(res.stdout).toContain('skipping PR body Evidence Gate');
+    });
+
+    it('正常系: sender がオーナー（ラベル付与・再実行等）でも pull_request.user が dependabot[bot] なら免除 -> PASS', () => {
+      seedRootPackageFiles();
+      fs.writeFileSync(
+        path.join(testRepoDir, 'package-lock.json'),
+        '{"name":"test","lockfileVersion":3,"rev":2}\n'
+      );
+      execGit('git add package-lock.json');
+      execGit('git commit -m "bump transitive dep"');
+
+      const evPath = writeEvent(makeEvent({ senderLogin: 'tahosook', senderType: 'User' }));
+      const res = runGate(['HEAD~1...HEAD'], ciEnv(evPath));
+      expect(res.status).toBe(0);
+      expect(res.stdout).toContain('skipping PR body Evidence Gate');
+    });
+
+    it('非免除: 他ファイル (src_file.ts / workflow / sub/package.json) が含まれる場合は FAIL', () => {
+      seedRootPackageFiles();
+      const baseRef = execGit('git rev-parse HEAD').trim();
+
+      // Case 1: package.json + src_file.ts
+      fs.writeFileSync(
+        path.join(testRepoDir, 'package.json'),
+        '{"name":"test","version":"1.0.1"}\n'
+      );
+      fs.writeFileSync(path.join(testRepoDir, 'src_file.ts'), 'export const initial = 2;\n');
+      execGit('git add package.json src_file.ts');
+      execGit('git commit -m "mixed src change"');
+      let evPath = writeEvent(makeEvent());
+      let res = runGate([`${baseRef}...HEAD`], ciEnv(evPath));
+      expect(res.status).toBe(1);
+      expect(res.stderr).toContain('PR body is missing mandatory section(s)');
+
+      // Case 2: package-lock.json + .github/workflows/ci.yml
+      execGit(`git reset --hard ${baseRef}`);
+      fs.mkdirSync(path.join(testRepoDir, '.github/workflows'), { recursive: true });
+      fs.writeFileSync(
+        path.join(testRepoDir, 'package-lock.json'),
+        '{"name":"test","lockfileVersion":3,"rev":2}\n'
+      );
+      fs.writeFileSync(path.join(testRepoDir, '.github/workflows/ci.yml'), 'name: CI\n');
+      execGit('git add package-lock.json .github/workflows/ci.yml');
+      execGit('git commit -m "mixed workflow change"');
+      evPath = writeEvent(makeEvent());
+      res = runGate([`${baseRef}...HEAD`], ciEnv(evPath));
+      expect(res.status).toBe(1);
+      expect(res.stderr).toContain('PR body is missing mandatory section(s)');
+
+      // Case 3: sub/package.json only
+      execGit(`git reset --hard ${baseRef}`);
+      fs.mkdirSync(path.join(testRepoDir, 'sub'), { recursive: true });
+      fs.writeFileSync(path.join(testRepoDir, 'sub/package.json'), '{"name":"sub"}\n');
+      execGit('git add sub/package.json');
+      execGit('git commit -m "nested package.json"');
+      evPath = writeEvent(makeEvent());
+      res = runGate([`${baseRef}...HEAD`], ciEnv(evPath));
+      expect(res.status).toBe(1);
+      expect(res.stderr).toContain('PR body is missing mandatory section(s)');
+    });
+
+    it('非免除: package-lock.json の削除 (D)・追加 (A)・種別変更 (T) は FAIL', () => {
+      seedRootPackageFiles();
+      const baseRef = execGit('git rev-parse HEAD').trim();
+
+      // Deletion (D)
+      fs.unlinkSync(path.join(testRepoDir, 'package-lock.json'));
+      execGit('git add package-lock.json');
+      execGit('git commit -m "delete lockfile"');
+      let evPath = writeEvent(makeEvent());
+      let res = runGate([`${baseRef}...HEAD`], ciEnv(evPath));
+      expect(res.status).toBe(1);
+      expect(res.stderr).toContain('PR body is missing mandatory section(s)');
+
+      // Addition (A)
+      execGit('git reset --hard HEAD~1');
+      const noLockBase = execGit('git rev-parse HEAD').trim();
+      fs.rmSync(path.join(testRepoDir, 'package-lock.json'), { force: true });
+      execGit('git rm -f package-lock.json');
+      execGit('git commit -m "base without lockfile"');
+      const withoutLockRef = execGit('git rev-parse HEAD').trim();
+      fs.writeFileSync(
+        path.join(testRepoDir, 'package-lock.json'),
+        '{"name":"test","lockfileVersion":3}\n'
+      );
+      execGit('git add package-lock.json');
+      execGit('git commit -m "add lockfile"');
+      evPath = writeEvent(makeEvent());
+      res = runGate([`${withoutLockRef}...HEAD`], ciEnv(evPath));
+      expect(res.status).toBe(1);
+      expect(res.stderr).toContain('PR body is missing mandatory section(s)');
+
+      // Type change regular file -> symlink (T)
+      execGit(`git reset --hard ${noLockBase}`);
+      fs.unlinkSync(path.join(testRepoDir, 'package.json'));
+      fs.symlinkSync('src_file.ts', path.join(testRepoDir, 'package.json'));
+      execGit('git add package.json');
+      execGit('git commit -m "symlink package.json"');
+      evPath = writeEvent(makeEvent());
+      res = runGate([`${noLockBase}...HEAD`], ciEnv(evPath));
+      expect(res.status).toBe(1);
+      expect(res.stderr).toContain('PR body is missing mandatory section(s)');
+    });
+
+    it('非免除: ゼロ差分は Gate 1 でブロックされる', () => {
+      seedRootPackageFiles();
+      const evPath = writeEvent(makeEvent());
+      const res = runGate(['HEAD...HEAD'], ciEnv(evPath));
+      expect(res.status).toBe(1);
+      expect(res.stdout).toContain('Zero diff detected');
+    });
+
+    it('非免除: 作成者・フォーク・ブランチ・実行環境・--working-tree・異常 JSON はすべて FAIL', () => {
+      seedRootPackageFiles();
+      fs.writeFileSync(
+        path.join(testRepoDir, 'package.json'),
+        '{"name":"test","version":"1.0.1"}\n'
+      );
+      fs.writeFileSync(
+        path.join(testRepoDir, 'package-lock.json'),
+        '{"name":"test","lockfileVersion":3,"rev":2}\n'
+      );
+      execGit('git add package.json package-lock.json');
+      execGit('git commit -m "bump deps"');
+
+      const deniedEvents = [
+        { label: 'human user', event: makeEvent({ login: 'someone', type: 'User' }) },
+        { label: 'other bot', event: makeEvent({ login: 'renovate[bot]', type: 'Bot' }) },
+        {
+          label: 'spoofed type User',
+          event: makeEvent({ login: 'dependabot[bot]', type: 'User' }),
+        },
+        { label: 'fork PR', event: makeEvent({ headRepoFullName: 'attacker/dining-memory-app' }) },
+        { label: 'null head repo', event: makeEvent({ headRepoFullName: null }) },
+        { label: 'non-dependabot branch', event: makeEvent({ headRef: 'feat/bump-deps' }) },
+        { label: 'bare dependabot prefix', event: makeEvent({ headRef: 'dependabot/' }) },
+      ];
+
+      for (const tc of deniedEvents) {
+        const evPath = writeEvent(tc.event);
+        const res = runGate(['HEAD~1...HEAD'], ciEnv(evPath));
+        expect({ label: tc.label, status: res.status }).toEqual({ label: tc.label, status: 1 });
+        expect(res.stderr).toContain('PR body is missing mandatory section(s)');
+      }
+
+      const validEvPath = writeEvent(makeEvent());
+
+      // Local run (GITHUB_ACTIONS not true)
+      const localRes = runGate(['HEAD~1...HEAD', '--pr-body', dependabotBody], {
+        GITHUB_ACTIONS: 'false',
+        GITHUB_EVENT_NAME: 'pull_request',
+        GITHUB_EVENT_PATH: validEvPath,
+      });
+      expect(localRes.status).toBe(1);
+      expect(localRes.stderr).toContain('PR body is missing mandatory section(s)');
+
+      // Non-pull_request event
+      const pushRes = runGate(['HEAD~1...HEAD', '--pr-body', dependabotBody], {
+        GITHUB_ACTIONS: 'true',
+        GITHUB_EVENT_NAME: 'push',
+        GITHUB_EVENT_PATH: validEvPath,
+      });
+      expect(pushRes.status).toBe(1);
+      expect(pushRes.stderr).toContain('PR body is missing mandatory section(s)');
+
+      // --working-tree mode even with CI env
+      const wtRes = runGate(
+        ['--working-tree', 'HEAD~1', '--pr-body', dependabotBody],
+        ciEnv(validEvPath)
+      );
+      expect(wtRes.status).toBe(1);
+      expect(wtRes.stderr).toContain('PR body is missing mandatory section(s)');
+
+      // Malformed JSON event file (fail-closed)
+      fs.writeFileSync(eventFilePath, '{not-valid-json');
+      const malformedRes = runGate(
+        ['HEAD~1...HEAD', '--pr-body', dependabotBody],
+        ciEnv(eventFilePath)
+      );
+      expect(malformedRes.status).toBe(1);
+      expect(malformedRes.stderr).toContain('PR body is missing mandatory section(s)');
+
+      // Nonexistent event path (fail-closed)
+      const missingRes = runGate(
+        ['HEAD~1...HEAD', '--pr-body', dependabotBody],
+        ciEnv(path.join(testRepoDir, 'does-not-exist.json'))
+      );
+      expect(missingRes.status).toBe(1);
+      expect(missingRes.stderr).toContain('PR body is missing mandatory section(s)');
+    });
+
+    it('単体テスト: check-dependabot-pr-exemption.cjs の純粋関数が境界ケースを fail-closed で判定する', () => {
+      const {
+        isDependabotPullRequestEvent,
+        parseNameStatusZ,
+        isPackageLockOnlyDiff,
+        evaluateDependabotExemption,
+      } = dependabotExemption;
+
+      expect(isDependabotPullRequestEvent(null)).toBe(false);
+      expect(isDependabotPullRequestEvent([])).toBe(false);
+      expect(isDependabotPullRequestEvent(makeEvent())).toBe(true);
+      expect(
+        isDependabotPullRequestEvent(makeEvent({ repoFullName: ' tahosook/dining-memory-app ' }))
+      ).toBe(false);
+
+      expect(parseNameStatusZ('')).toEqual([]);
+      expect(parseNameStatusZ('M\0package.json\0M\0package-lock.json\0')).toEqual([
+        { status: 'M', path: 'package.json' },
+        { status: 'M', path: 'package-lock.json' },
+      ]);
+      expect(parseNameStatusZ('M\0package.json\nother.txt\0')).toEqual([
+        { status: 'M', path: 'package.json\nother.txt' },
+      ]);
+      expect(parseNameStatusZ('M\0package.json')).toBeNull();
+      expect(parseNameStatusZ('M\0')).toBeNull();
+
+      expect(isPackageLockOnlyDiff([])).toBe(false);
+      expect(isPackageLockOnlyDiff(null)).toBe(false);
+      expect(isPackageLockOnlyDiff([{ status: 'M', path: 'package.json' }])).toBe(true);
+      expect(isPackageLockOnlyDiff([{ status: 'M', path: 'package-lock.json' }])).toBe(true);
+      expect(isPackageLockOnlyDiff([{ status: 'M', path: 'package.json\nother.txt' }])).toBe(false);
+      expect(isPackageLockOnlyDiff([{ status: 'M', path: 'package.json ' }])).toBe(false);
+      expect(isPackageLockOnlyDiff([{ status: 'D', path: 'package.json' }])).toBe(false);
+      expect(isPackageLockOnlyDiff([{ status: 'R100', path: 'package.json' }])).toBe(false);
+      expect(isPackageLockOnlyDiff([{ status: 'T', path: 'package.json' }])).toBe(false);
+
+      const silentLogger = { error: () => {} };
+      const validEnv = {
+        GITHUB_ACTIONS: 'true',
+        GITHUB_EVENT_NAME: 'pull_request',
+        GITHUB_EVENT_PATH: '/mock/event.json',
+      };
+      const readValidEvent = () => JSON.stringify(makeEvent());
+
+      expect(
+        evaluateDependabotExemption({
+          targetRef: '--invalid',
+          env: validEnv,
+          readFileSyncImpl: readValidEvent,
+          logger: silentLogger,
+        }).exempt
+      ).toBe(false);
+
+      expect(
+        evaluateDependabotExemption({
+          targetRef: 'origin/main\0...HEAD',
+          env: validEnv,
+          readFileSyncImpl: readValidEvent,
+          logger: silentLogger,
+        }).exempt
+      ).toBe(false);
+
+      expect(
+        evaluateDependabotExemption({
+          targetRef: 'origin/main...HEAD',
+          env: validEnv,
+          readFileSyncImpl: readValidEvent,
+          execFileSyncImpl: () => {
+            throw new Error('git failed');
+          },
+          logger: silentLogger,
+        }).exempt
+      ).toBe(false);
     });
   });
 });

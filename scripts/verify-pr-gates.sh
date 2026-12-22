@@ -171,106 +171,121 @@ else
 fi
 
 # 5. PR body Evidence Gate
-# Resolve PR body from stdin, file, environment, or GitHub Actions event file if not explicitly passed
-if [ "$PR_BODY_FILE" = "-" ]; then
-  PR_BODY_INPUT=$(cat)
-elif [ -n "$PR_BODY_FILE" ] && [ -f "$PR_BODY_FILE" ]; then
-  PR_BODY_INPUT=$(cat "$PR_BODY_FILE")
-elif [ -z "$PR_BODY_INPUT" ] && [ -n "${GITHUB_EVENT_PATH:-}" ] && [ -f "$GITHUB_EVENT_PATH" ]; then
-  PR_BODY_INPUT=$(node -e '
-    try {
-      const ev = JSON.parse(require("fs").readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
-      if (ev.pull_request && typeof ev.pull_request.body === "string") {
-        process.stdout.write(ev.pull_request.body);
-      }
-    } catch (_) {}
-  ')
+# Exempt only same-repo dependabot[bot] npm PRs in CI pull_request when diff is
+# strictly M modifications to root package.json and/or package-lock.json.
+DEPENDABOT_EXEMPT_OUTPUT=""
+DEPENDABOT_EXEMPT_STATUS=0
+if [ "$WORKING_TREE" != "true" ] && [ "${GITHUB_ACTIONS:-false}" = "true" ] && [ "${GITHUB_EVENT_NAME:-}" = "pull_request" ]; then
+  set +e
+  DEPENDABOT_EXEMPT_OUTPUT=$(node "$SCRIPT_DIR/lib/check-dependabot-pr-exemption.cjs" --target "$TARGET_REF")
+  DEPENDABOT_EXEMPT_STATUS=$?
+  set -e
 fi
 
-if [ -n "$PR_BODY_INPUT" ]; then
-  echo "🔍 Verifying PR body Evidence Gate..."
-  node -e '
-    const body = process.argv[1] || "";
-
-    // Evidence section aliases: Japanese, English, and agent verification terms (Measured Improvement, Benchmark)
-    const evidenceHeaderTerms = "(?:客観的証拠|証拠|Evidence|Verification|Test Results?|Measured Improvement|Benchmark)";
-    const evidenceSectionPattern = new RegExp(`(?:^|\\n)#{1,4}[^\\n]*?${evidenceHeaderTerms}`, "i");
-    const evidenceExtractPattern = new RegExp(`(?:^|\\n)#{1,4}[^\\n]*?${evidenceHeaderTerms}[^\\n]*\\n([\\s\\S]*?)(?=(?:\\n#{1,4}\\s+|\\n---|$(?![\\s\\S])))`, "i");
-
-    // Flexible section matching (level 1-4 headings, Japanese, English, and agent aliases like What/Why/Measured Improvement/Verification)
-    const requiredSections = [
-      {
-        id: "problem",
-        label: "### 具体的な問題 (Problem)",
-        pattern: /(?:^|\n)#{1,4}[^\n]*?(?:具体的な問題|問題点?|Problem|Issue|\bWhat\b)/i,
-        hint: "具体的な問題 (Problem) / Problem / 💡 What"
-      },
-      {
-        id: "evidence",
-        label: "### 客観的証拠 (Evidence)",
-        pattern: evidenceSectionPattern,
-        hint: "客観的証拠 (Evidence) / Evidence / 📊 Measured Improvement / Verification"
-      },
-      {
-        id: "expected_impact",
-        label: "### 期待される効果 (Expected Impact)",
-        pattern: /(?:^|\n)#{1,4}[^\n]*?(?:期待される効果|効果|Expected Impact|\bImpact\b|\bWhy\b)/i,
-        hint: "期待される効果 (Expected Impact) / Expected Impact / 🎯 Why"
-      },
-      {
-        id: "out_of_scope",
-        label: "### 意図して変更しなかったこと (Out of Scope)",
-        pattern: /(?:^|\n)#{1,4}[^\n]*?(?:意図して変更しなかったこと|変更しなかったこと|スコープ外|Out of Scope|Non-?Goals?)/i,
-        hint: "意図して変更しなかったこと (Out of Scope) / Out of Scope / Non-Goals"
-      },
-    ];
-
-    const missing = [];
-    for (const sec of requiredSections) {
-      if (!sec.pattern.test(body)) {
-        missing.push(`${sec.label} (accepted aliases: ${sec.hint})`);
-      }
-    }
-
-    if (missing.length > 0) {
-      console.error("❌ [GATE FAIL] PR body is missing mandatory section(s):");
-      missing.forEach(m => console.error("   - " + m));
-      console.error("   Rule: PR body must contain all 4 standard governance sections. See .jules/rules.md for the template.");
-      process.exit(1);
-    }
-
-    // Extract Evidence section content up to the next heading or horizontal rule
-    const evidenceMatch = body.match(evidenceExtractPattern);
-    const rawEvidence = evidenceMatch ? evidenceMatch[1] : "";
-
-    // Strip HTML comments <!-- ... -->
-    const stripped = rawEvidence.replace(/<!--[\s\S]*?-->/g, "").trim();
-    const placeholderPattern = /^(TODO|TBD|N\/?A|none|なし|null|undefined)$/i;
-
-    if (!stripped) {
-      console.error("❌ [GATE FAIL] Evidence section in PR body is empty (or contains only HTML comments).");
-      console.error("   Core Principle: \"No evidence, no PR\".");
-      console.error("   Provide concrete evidence (failing test, benchmark, trace, or spec/issue reference for features).");
-      process.exit(1);
-    }
-
-    // Check if evidence is a placeholder (only symbols/dashes, or keywords like TODO, TBD, N/A)
-    const strippedWithoutSymbols = stripped.replace(/[\s\-\*\•\d\.\:\(\)\/]+/g, "").trim();
-    if (!strippedWithoutSymbols || placeholderPattern.test(strippedWithoutSymbols) || placeholderPattern.test(stripped.trim())) {
-      console.error("❌ [GATE FAIL] Evidence section contains only a placeholder (\"" + stripped + "\").");
-      console.error("   Core Principle: \"No evidence, no PR\". Genuine verification evidence is required.");
-      process.exit(1);
-    }
-
-    console.log("  ✓ PR body Evidence Gate passed (all 4 sections present with valid evidence content).");
-  ' "$PR_BODY_INPUT"
+if [ "$DEPENDABOT_EXEMPT_STATUS" -eq 0 ] && [ "$DEPENDABOT_EXEMPT_OUTPUT" = "EXEMPT" ]; then
+  echo "  ℹ Dependabot npm dependency PR (root package.json / package-lock.json M-only) detected; skipping PR body Evidence Gate."
 else
-  if [ "${GITHUB_ACTIONS:-false}" = "true" ] && [ "${GITHUB_EVENT_NAME:-}" = "pull_request" ]; then
-    echo "❌ [GATE FAIL] PR body could not be resolved in CI pull_request event."
-    echo "   Ensure PR body is provided or GITHUB_EVENT_PATH is accessible."
-    exit 1
+  # Resolve PR body from stdin, file, environment, or GitHub Actions event file if not explicitly passed
+  if [ "$PR_BODY_FILE" = "-" ]; then
+    PR_BODY_INPUT=$(cat)
+  elif [ -n "$PR_BODY_FILE" ] && [ -f "$PR_BODY_FILE" ]; then
+    PR_BODY_INPUT=$(cat "$PR_BODY_FILE")
+  elif [ -z "$PR_BODY_INPUT" ] && [ -n "${GITHUB_EVENT_PATH:-}" ] && [ -f "$GITHUB_EVENT_PATH" ]; then
+    PR_BODY_INPUT=$(node -e '
+      try {
+        const ev = JSON.parse(require("fs").readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
+        if (ev.pull_request && typeof ev.pull_request.body === "string") {
+          process.stdout.write(ev.pull_request.body);
+        }
+      } catch (_) {}
+    ')
+  fi
+
+  if [ -n "$PR_BODY_INPUT" ]; then
+    echo "🔍 Verifying PR body Evidence Gate..."
+    node -e '
+      const body = process.argv[1] || "";
+
+      // Evidence section aliases: Japanese, English, and agent verification terms (Measured Improvement, Benchmark)
+      const evidenceHeaderTerms = "(?:客観的証拠|証拠|Evidence|Verification|Test Results?|Measured Improvement|Benchmark)";
+      const evidenceSectionPattern = new RegExp(`(?:^|\\n)#{1,4}[^\\n]*?${evidenceHeaderTerms}`, "i");
+      const evidenceExtractPattern = new RegExp(`(?:^|\\n)#{1,4}[^\\n]*?${evidenceHeaderTerms}[^\\n]*\\n([\\s\\S]*?)(?=(?:\\n#{1,4}\\s+|\\n---|$(?![\\s\\S])))`, "i");
+
+      // Flexible section matching (level 1-4 headings, Japanese, English, and agent aliases like What/Why/Measured Improvement/Verification)
+      const requiredSections = [
+        {
+          id: "problem",
+          label: "### 具体的な問題 (Problem)",
+          pattern: /(?:^|\n)#{1,4}[^\n]*?(?:具体的な問題|問題点?|Problem|Issue|\bWhat\b)/i,
+          hint: "具体的な問題 (Problem) / Problem / 💡 What"
+        },
+        {
+          id: "evidence",
+          label: "### 客観的証拠 (Evidence)",
+          pattern: evidenceSectionPattern,
+          hint: "客観的証拠 (Evidence) / Evidence / 📊 Measured Improvement / Verification"
+        },
+        {
+          id: "expected_impact",
+          label: "### 期待される効果 (Expected Impact)",
+          pattern: /(?:^|\n)#{1,4}[^\n]*?(?:期待される効果|効果|Expected Impact|\bImpact\b|\bWhy\b)/i,
+          hint: "期待される効果 (Expected Impact) / Expected Impact / 🎯 Why"
+        },
+        {
+          id: "out_of_scope",
+          label: "### 意図して変更しなかったこと (Out of Scope)",
+          pattern: /(?:^|\n)#{1,4}[^\n]*?(?:意図して変更しなかったこと|変更しなかったこと|スコープ外|Out of Scope|Non-?Goals?)/i,
+          hint: "意図して変更しなかったこと (Out of Scope) / Out of Scope / Non-Goals"
+        },
+      ];
+
+      const missing = [];
+      for (const sec of requiredSections) {
+        if (!sec.pattern.test(body)) {
+          missing.push(`${sec.label} (accepted aliases: ${sec.hint})`);
+        }
+      }
+
+      if (missing.length > 0) {
+        console.error("❌ [GATE FAIL] PR body is missing mandatory section(s):");
+        missing.forEach(m => console.error("   - " + m));
+        console.error("   Rule: PR body must contain all 4 standard governance sections. See .jules/rules.md for the template.");
+        process.exit(1);
+      }
+
+      // Extract Evidence section content up to the next heading or horizontal rule
+      const evidenceMatch = body.match(evidenceExtractPattern);
+      const rawEvidence = evidenceMatch ? evidenceMatch[1] : "";
+
+      // Strip HTML comments <!-- ... -->
+      const stripped = rawEvidence.replace(/<!--[\s\S]*?-->/g, "").trim();
+      const placeholderPattern = /^(TODO|TBD|N\/?A|none|なし|null|undefined)$/i;
+
+      if (!stripped) {
+        console.error("❌ [GATE FAIL] Evidence section in PR body is empty (or contains only HTML comments).");
+        console.error("   Core Principle: \"No evidence, no PR\".");
+        console.error("   Provide concrete evidence (failing test, benchmark, trace, or spec/issue reference for features).");
+        process.exit(1);
+      }
+
+      // Check if evidence is a placeholder (only symbols/dashes, or keywords like TODO, TBD, N/A)
+      const strippedWithoutSymbols = stripped.replace(/[\s\-\*\•\d\.\:\(\)\/]+/g, "").trim();
+      if (!strippedWithoutSymbols || placeholderPattern.test(strippedWithoutSymbols) || placeholderPattern.test(stripped.trim())) {
+        console.error("❌ [GATE FAIL] Evidence section contains only a placeholder (\"" + stripped + "\").");
+        console.error("   Core Principle: \"No evidence, no PR\". Genuine verification evidence is required.");
+        process.exit(1);
+      }
+
+      console.log("  ✓ PR body Evidence Gate passed (all 4 sections present with valid evidence content).");
+    ' "$PR_BODY_INPUT"
   else
-    echo "  ℹ PR body not provided; skipping Evidence Gate (local diff-only mode)."
+    if [ "${GITHUB_ACTIONS:-false}" = "true" ] && [ "${GITHUB_EVENT_NAME:-}" = "pull_request" ]; then
+      echo "❌ [GATE FAIL] PR body could not be resolved in CI pull_request event."
+      echo "   Ensure PR body is provided or GITHUB_EVENT_PATH is accessible."
+      exit 1
+    else
+      echo "  ℹ PR body not provided; skipping Evidence Gate (local diff-only mode)."
+    fi
   fi
 fi
 

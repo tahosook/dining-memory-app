@@ -1,7 +1,7 @@
 # Scripts Catalog (scripts/)
 
 ## Meta
-- Purpose: `scripts/` 配下に実在する全スクリプト群（MediaPipe 関連 32 本および共通・ツール 20 本、計 52 本）の役割、入出力、実行例、および対応テストスイートを一覧化するカタログ。
+- Purpose: `scripts/` 配下に実在する全スクリプト群（MediaPipe 関連 32 本および共通・ツール 21 本、計 53 本）の役割、入出力、実行例、および対応テストスイートを一覧化するカタログ。
 - Audience: ML/パイプライン開発者、保守者、AI エージェント。
 - Update trigger: `scripts/` 配下にスクリプトやテストを追加・変更・削除したとき。
 - Related docs: [docs/engineering/mediapipe-overview.md](../docs/engineering/mediapipe-overview.md), [docs/engineering/context-map.md](../docs/engineering/context-map.md), [docs/engineering/golden-test-set-v2-specification.md](../docs/engineering/golden-test-set-v2-specification.md)
@@ -10,7 +10,7 @@
 
 ## 1. 概要
 
-`scripts/` には、MediaPipe 食事分類モデルの学習・評価・配布、疑似ラベルのブラインド監査・採用、データセット検証、ラベル探索、および食事分類刷新（Step 1 & Step 2）を行うためのスクリプト群（計 32 本）と、プロジェクト共通の CI・ガバナンス・ビルド・保守・分析用スクリプト群（計 20 本）の合計 52 本が配置されています。
+`scripts/` には、MediaPipe 食事分類モデルの学習・評価・配布、疑似ラベルのブラインド監査・採用、データセット検証、ラベル探索、および食事分類刷新（Step 1 & Step 2）を行うためのスクリプト群（計 32 本）と、プロジェクト共通の CI・ガバナンス・ビルド・保守・分析用スクリプト群（計 21 本）の合計 53 本が配置されています。
 
 ---
 
@@ -90,12 +90,13 @@
 
 ---
 
-## 3. プロジェクト共通 / ガバナンス / ビルド / ツール関連スクリプト (参考・20 本)
+## 3. プロジェクト共通 / ガバナンス / ビルド / ツール関連スクリプト (参考・21 本)
 
 | スクリプト名 | 役割 / 責務 | 主要な用途 | 実行コマンド例 |
 |---|---|---|---|
 | `analyze_ai_model_comparison_logs.py` | 設定画面から書き出した AI モデル比較ログ（JSONL）を集計し、`mealId` 単位の上書き統合・由来区分（`capture_only` / `capture_overwritten_by_edit` / `edit_only_no_capture_log`）・ローカル3モデル＋任意 Gemini 候補別の採用率（全件比/実行内比）・最終確定値一致率・遅延 p50/p95・下書き残存/編集率・改善ギャップを Markdown/JSON 出力する。 | PC でのモデル精度比較・語彙ギャップ分析 (`test_analyze_ai_model_comparison_logs.py` 対応) | `python3 scripts/analyze_ai_model_comparison_logs.py dining-memory-ai-comparison-*.jsonl` |
-| `verify-pr-gates.sh` | PR 作成時の機械的ガバナンス（差分ゼロ拒否、テスト削除拒否、Evidence Gate 等）を検証する。 | CI / ローカル PR 事前検査 | `bash ./scripts/verify-pr-gates.sh` |
+| `verify-pr-gates.sh` | PR 作成時の機械的ガバナンス（差分ゼロ拒否、テスト削除拒否、Evidence Gate 等）を検証する。CI `pull_request` の同一リポジトリ `dependabot[bot]`（`dependabot/*`）かつルート直下 `package.json` / `package-lock.json` の `M` 変更のみの場合に限り Evidence Gate を免除する。 | CI / ローカル PR 事前検査 | `bash ./scripts/verify-pr-gates.sh` |
+| `lib/check-dependabot-pr-exemption.cjs` | CI `pull_request` イベント JSON と `git diff --name-status --no-renames -z` を検証し、同一リポジトリの `dependabot[bot]`（`type: "Bot"`, `dependabot/*`）かつルート直下の `package.json` / `package-lock.json` の `M` 変更のみかを fail-closed で判定する。 | `verify-pr-gates.sh` からの Gate 5 免除判定 (`verifyPrGates.test.ts` 対応) | `node ./scripts/lib/check-dependabot-pr-exemption.cjs --target origin/main...HEAD` |
 | `lib/check-kotlin-test-weakening.cjs` | `android/app/src/test/` 配下の変更に対して、直接の `@Ignore` / `@org.junit.Ignore` に加えて `import org.junit.Ignore as <Alias>` や `typealias <Alias> = org.junit.Ignore` 等の別名定義と対応アノテーションによるテスト弱体化を検知する。 | `verify-pr-gates.sh` からの Kotlin テスト保護検査 (`verifyPrGates.test.ts` 対応) | `node ./scripts/lib/check-kotlin-test-weakening.cjs --target origin/main...HEAD` |
 | `lib/check-pr-label-actor.cjs` | GitHub issues timeline API をページネーション走査し、`allow-test-deletion` ラベルの直近の `labeled` イベントの `actor` がリポジトリオーナーか検証する（失敗時は fail-closed で `false`）。 | CI `Verify Machine PR Gates` のテスト削除許可判定 (`checkPrLabelActor.test.ts` 対応) | `node ./scripts/lib/check-pr-label-actor.cjs` |
 | `verify-ota-compatibility.sh` | OTA (EAS Update) 配信前に `app.json`（`fingerprint` ポリシー）と `strings.xml`（`file:fingerprint`）の整合、Android fingerprint 解決／`--expected-fingerprint` 一致、および `lib/check-native-changes.cjs` によるネイティブファイル／依存差分検査を行い、不適合または判定不能な更新を遮断する。 | CI / OTA 配信事前検査 (`npm run update:check`) | `bash ./scripts/verify-ota-compatibility.sh` |
