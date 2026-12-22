@@ -49,9 +49,9 @@
 
 ## Settings Flow
 1. Open Settings.
-2. Review privacy guidance, confirm MediaPipe availability (`状態: 利用可能` / `未準備`), toggle `AI入力補助を使う`, and optionally register an API key + enable `Gemini（Flash-Lite）を候補に追加` in the cloud AI subsection.
+2. Review privacy guidance, confirm local MediaPipe availability (`利用可能` / `未準備` badge), toggle `AI入力補助を使う`, and in the cloud AI block follow **1. API キー** (register/edit/delete) → **2. 候補への追加** (`クラウドAI（Gemini / Gemma）を候補に追加`, enabled only when local AI is ready, main toggle is ON, and an API key is saved) → **3. 使用モデル** (expand the collapsed summary row to choose a preset or custom ID).
 3. In `__DEV__` builds, optionally inspect, download, or delete the MediaPipe model via the developer section (`MediaPipeDevSection`).
-4. In the AI comparison log block, check accumulated log count and estimated text size, export standalone lightweight `.jsonl` comparison logs via the OS share sheet (separate from meal ZIP backups), or delete comparison logs with confirmation.
+4. Expand the collapsed AI comparison log summary row to inspect accumulated log count and estimated text size, export standalone lightweight `.jsonl` comparison logs via the OS share sheet (separate from meal ZIP backups), or delete comparison logs with confirmation.
 5. Export meal records and original photos as a single backup ZIP file, or select a backup ZIP to restore data after reviewing the confirmation summary (date, record count, and overwrite warning).
 6. Optionally change the AI setting or delete local data.
 7. Review the remaining feature scope and app info.

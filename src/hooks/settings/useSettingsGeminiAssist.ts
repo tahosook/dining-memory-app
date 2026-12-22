@@ -76,18 +76,20 @@ export function useSettingsGeminiAssist() {
     [syncModelInputFromStatus]
   );
 
-  const handleSaveGeminiApiKey = useCallback(async () => {
+  const handleSaveGeminiApiKey = useCallback(async (): Promise<boolean> => {
     setGeminiActionState('saving');
     try {
       const nextStatus = await geminiAssistConfigStore.setApiKey(geminiApiKeyInput);
       syncModelInputFromStatus(nextStatus);
       setGeminiApiKeyInput('');
       Alert.alert('保存完了', 'Gemini API キーを端末内に保存しました。');
+      return true;
     } catch (error) {
       console.warn('Failed to save Gemini API key:', sanitizeLogObject(error));
       const message =
         error instanceof Error && error.message ? error.message : 'API キーの保存に失敗しました。';
       Alert.alert('保存できません', message);
+      return false;
     } finally {
       setGeminiActionState('idle');
     }
@@ -95,12 +97,14 @@ export function useSettingsGeminiAssist() {
 
   const handleSelectGeminiModelPreset = useCallback(
     async (modelId: string) => {
+      const prevCustomSelected = geminiCustomModelSelected;
       setGeminiCustomModelSelected(false);
       setGeminiActionState('saving');
       try {
         const nextStatus = await geminiAssistConfigStore.setModelId(modelId);
         syncModelInputFromStatus(nextStatus);
       } catch (error) {
+        setGeminiCustomModelSelected(prevCustomSelected);
         console.warn('Failed to update Gemini model selection:', sanitizeLogObject(error));
         const message =
           error instanceof Error && error.message
@@ -111,7 +115,7 @@ export function useSettingsGeminiAssist() {
         setGeminiActionState('idle');
       }
     },
-    [syncModelInputFromStatus]
+    [geminiCustomModelSelected, syncModelInputFromStatus]
   );
 
   const handleSelectGeminiCustomModel = useCallback(() => {

@@ -13,7 +13,10 @@ import {
   installMediaPipeModel,
   redownloadMediaPipeModel,
 } from '../../src/ai/mealInputAssist/modelInstaller';
-import { getMediaPipeStaticImageAvailability } from '../../src/ai/mealInputAssist/mediapipeStaticImageProvider';
+import {
+  getMediaPipeMultiModelAvailability,
+  getMediaPipeStaticImageAvailability,
+} from '../../src/ai/mealInputAssist/mediapipeStaticImageProvider';
 
 export function createMediaPipeModelStatus(kind: 'not_installed' | 'ready' | 'error') {
   return {
@@ -33,6 +36,12 @@ export function installSettingsScreenDefaultMocks() {
   (AppSettingsService.getAiInputAssistEnabled as jest.Mock).mockResolvedValue(false);
   (AppSettingsService.setAiInputAssistEnabled as jest.Mock).mockResolvedValue(undefined);
   (AppSettingsService.migrateLegacyMediaPipeModelSettings as jest.Mock).mockResolvedValue(false);
+  (getMediaPipeMultiModelAvailability as jest.Mock).mockResolvedValue({
+    kind: 'unavailable',
+    mode: 'mediapipe-static-image',
+    code: 'runtime_unavailable',
+    reason: 'MediaPipe unavailable',
+  });
   (getMediaPipeStaticImageAvailability as jest.Mock).mockResolvedValue({
     kind: 'unavailable',
     mode: 'mediapipe-static-image',

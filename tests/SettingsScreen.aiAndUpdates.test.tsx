@@ -25,8 +25,10 @@ jest.mock('@react-navigation/native', () => ({
 }));
 
 import SettingsScreen from '../src/screens/SettingsScreen/SettingsScreen';
+import { AppSettingsService } from '../src/database/services/AppSettingsService';
 import { aiComparisonLogRepository } from '../src/database/services/aiComparisonLogRepository';
 import { geminiAssistConfigStore } from '../src/database/services/geminiAssistConfigStore';
+import { getMediaPipeMultiModelAvailability } from '../src/ai/mealInputAssist/mediapipeStaticImageProvider';
 import {
   checkAndApplyOtaUpdate,
   isUpdatesEnabled,
@@ -78,6 +80,7 @@ jest.mock('../src/database/services/geminiAssistConfigStore', () => ({
 }));
 
 jest.mock('../src/ai/mealInputAssist/mediapipeStaticImageProvider', () => ({
+  getMediaPipeMultiModelAvailability: jest.fn(),
   getMediaPipeStaticImageAvailability: jest.fn(),
 }));
 
@@ -246,20 +249,36 @@ describe('SettingsScreen (AI & Updates)', () => {
   });
 
   describe('AI comparison logs management', () => {
+    test('shows loading summary initially before focus load completes', () => {
+      const { getByTestId, queryByTestId } = render(<SettingsScreen />);
+
+      expect(getByTestId('ai-comparison-log-summary').props.children).toBe('確認中...');
+      expect(queryByTestId('ai-comparison-log-details')).toBeNull();
+    });
+
     test('displays count and disables export/delete buttons when zero logs exist', async () => {
       (aiComparisonLogRepository.getSummary as jest.Mock).mockResolvedValue({
         count: 0,
         estimatedBytes: 0,
       });
 
-      const { findByTestId } = render(<SettingsScreen />);
+      const { findByTestId, queryByTestId } = render(<SettingsScreen />);
       await triggerLatestFocus();
 
       const summary = await findByTestId('ai-comparison-log-summary');
-      expect(summary.props.children).toBe('蓄積件数: 0件（推定 0 B）');
+      expect(summary.props.children).toBe('0件（推定 0 B）');
+      expect(queryByTestId('ai-comparison-log-details')).toBeNull();
+
+      const toggle = await findByTestId('ai-comparison-log-toggle');
+      expect(toggle.props.accessibilityRole).toBe('button');
+      expect(toggle.props.accessibilityState).toEqual({ expanded: false });
+
+      fireEvent.press(toggle);
+      expect(toggle.props.accessibilityState).toEqual({ expanded: true });
 
       const exportButton = await findByTestId('export-ai-comparison-logs-button');
       const deleteButton = await findByTestId('delete-ai-comparison-logs-button');
+      expect(StyleSheet.flatten(exportButton.props.style)?.flex).toBeUndefined();
       expect(exportButton.props.accessibilityState).toEqual({ disabled: true });
       expect(deleteButton.props.accessibilityState).toEqual({ disabled: true });
       fireEvent.press(exportButton);
@@ -278,7 +297,9 @@ describe('SettingsScreen (AI & Updates)', () => {
       await triggerLatestFocus();
 
       const summary = await findByTestId('ai-comparison-log-summary');
-      expect(summary.props.children).toBe('蓄積件数: 3件（推定 2.5 KB）');
+      expect(summary.props.children).toBe('3件（推定 2.5 KB）');
+
+      fireEvent.press(await findByTestId('ai-comparison-log-toggle'));
 
       const exportButton = await findByTestId('export-ai-comparison-logs-button');
       expect(exportButton.props.accessibilityState).toEqual({ disabled: false });
@@ -322,26 +343,87 @@ describe('SettingsScreen (AI & Updates)', () => {
         expect(Alert.alert).toHaveBeenCalledWith('削除完了', 'AI比較ログを削除しました。');
       });
       expect((await findByTestId('ai-comparison-log-summary')).props.children).toBe(
-        '蓄積件数: 0件（推定 0 B）'
+        '0件（推定 0 B）'
       );
     });
   });
 
-  describe('Gemini Flash-Lite settings management', () => {
-    test('keeps Gemini toggle disabled without API key, saves key, toggles on, and clears key', async () => {
-      const { findByTestId, getByTestId, queryByTestId } = render(<SettingsScreen />);
+  describe('Cloud AI (Gemini / Gemma) settings management', () => {
+    test('keeps cloud toggle disabled when main AI assist is unavailable or off', async () => {
+      (geminiAssistConfigStore.getStatus as jest.Mock).mockResolvedValue({
+        enabled: true,
+        hasApiKey: true,
+        maskedApiKey: '••••••••1234',
+        modelId: 'gemini-flash-lite-latest',
+      });
+      (getMediaPipeMultiModelAvailability as jest.Mock).mockResolvedValue({
+        kind: 'unavailable',
+        mode: 'mediapipe-static-image',
+        code: 'runtime_unavailable',
+        reason: 'MediaPipe unavailable',
+      });
+
+      const unavailableView = render(<SettingsScreen />);
+      await triggerLatestFocus();
+
+      expect((await unavailableView.findByTestId('gemini-status-badge')).props.children).toBe(
+        '利用不可'
+      );
+      expect(unavailableView.getByTestId('gemini-assist-toggle').props.disabled).toBe(true);
+      expect(
+        unavailableView.getByText('端末内AIが利用可能なビルドで有効にできます。')
+      ).toBeTruthy();
+
+      (AppSettingsService.getAiInputAssistEnabled as jest.Mock).mockResolvedValue(false);
+      (getMediaPipeMultiModelAvailability as jest.Mock).mockResolvedValue({
+        kind: 'ready',
+        mode: 'mediapipe-static-image',
+        readyModelIds: ['cooking_method_9class'],
+      });
+
+      const mainOffView = render(<SettingsScreen />);
+      await triggerLatestFocus();
+
+      expect((await mainOffView.findByTestId('gemini-status-badge')).props.children).toBe('停止中');
+      expect(mainOffView.getByTestId('gemini-assist-toggle').props.disabled).toBe(true);
+      expect(
+        mainOffView.getByText('上の「AI入力補助を使う」をオンにすると利用できます。')
+      ).toBeTruthy();
+    });
+
+    test('keeps cloud toggle disabled without API key, saves key, collapses input, toggles on, and clears key', async () => {
+      (AppSettingsService.getAiInputAssistEnabled as jest.Mock).mockResolvedValue(true);
+      (getMediaPipeMultiModelAvailability as jest.Mock).mockResolvedValue({
+        kind: 'ready',
+        mode: 'mediapipe-static-image',
+        readyModelIds: ['cooking_method_9class', 'universal_dining_23class', 'personal_dual_dish'],
+      });
+
+      const { findByTestId, getByTestId, queryByTestId, getByText } = render(<SettingsScreen />);
       await triggerLatestFocus();
 
       const statusText = await findByTestId('gemini-api-key-status');
       expect(statusText.props.children).toBe('API キー: 未登録');
+      expect(getByText('1. API キー')).toBeTruthy();
+      expect(getByText('2. 候補への追加')).toBeTruthy();
+      expect(getByText('3. 使用モデル')).toBeTruthy();
+      expect(
+        getByText(
+          'メインの「AI入力補助を使う」がオンのとき、ローカル3モデルに加えてクラウドAIの判定を4つ目の候補として並べます。オン時のみ EXIF（位置情報等）を除去した縮小写真を Google Gemini API へ送信し、メモや位置情報は送信しません。API キーとこの設定はバックアップ ZIP に含めません。'
+        )
+      ).toBeTruthy();
+
+      const saveButton = getByTestId('save-gemini-api-key-button');
+      expect(StyleSheet.flatten(saveButton.props.style)?.flex).toBeUndefined();
 
       const toggle = getByTestId('gemini-assist-toggle');
       expect(toggle.props.disabled).toBe(true);
       expect(toggle.props.value).toBe(false);
+      expect(toggle.props.accessibilityLabel).toBe('クラウドAI（Gemini / Gemma）を候補に追加');
       expect(queryByTestId('clear-gemini-api-key-button')).toBeNull();
 
       fireEvent.changeText(getByTestId('gemini-api-key-input'), 'AIzaSySettingsKey1234');
-      fireEvent.press(getByTestId('save-gemini-api-key-button'));
+      fireEvent.press(saveButton);
 
       await waitFor(() => {
         expect(geminiAssistConfigStore.setApiKey).toHaveBeenCalledWith('AIzaSySettingsKey1234');
@@ -354,13 +436,21 @@ describe('SettingsScreen (AI & Updates)', () => {
       expect(getByTestId('gemini-api-key-status').props.children).toBe(
         'API キー: 登録済み（••••••••1234）'
       );
+      expect(queryByTestId('gemini-api-key-input')).toBeNull();
+      expect(getByTestId('edit-gemini-api-key-button')).toBeTruthy();
       expect(getByTestId('gemini-assist-toggle').props.disabled).toBe(false);
+
+      fireEvent.press(getByTestId('edit-gemini-api-key-button'));
+      expect(getByTestId('gemini-api-key-input')).toBeTruthy();
+      fireEvent.press(getByTestId('cancel-gemini-api-key-button'));
+      expect(queryByTestId('gemini-api-key-input')).toBeNull();
 
       fireEvent(getByTestId('gemini-assist-toggle'), 'valueChange', true);
       await waitFor(() => {
         expect(geminiAssistConfigStore.setEnabled).toHaveBeenCalledWith(true);
       });
       expect(getByTestId('gemini-assist-toggle').props.value).toBe(true);
+      expect(getByTestId('gemini-status-badge').props.children).toBe('オン（Flash-Lite 最新）');
 
       fireEvent.press(getByTestId('clear-gemini-api-key-button'));
       await waitFor(() => {
@@ -389,7 +479,22 @@ describe('SettingsScreen (AI & Updates)', () => {
       expect(getByTestId('gemini-assist-toggle').props.disabled).toBe(true);
     });
 
-    test('renders all Gemini model presets and saves preset or custom direct model ID', async () => {
+    test('hides API key form and disables cloud controls while Gemini config is loading', () => {
+      const { getByTestId, queryByTestId } = render(<SettingsScreen />);
+
+      expect(getByTestId('gemini-api-key-status').props.children).toBe(
+        'Gemini 設定を確認しています...'
+      );
+      expect(queryByTestId('gemini-api-key-input')).toBeNull();
+      expect(queryByTestId('save-gemini-api-key-button')).toBeNull();
+      expect(getByTestId('gemini-model-selector-toggle').props.accessibilityState).toEqual({
+        expanded: false,
+        disabled: true,
+      });
+      expect(getByTestId('gemini-assist-toggle').props.disabled).toBe(true);
+    });
+
+    test('collapses model presets by default, expands selector, marks unsaved custom edits, and rolls back failed preset switch', async () => {
       const { findByTestId, getByTestId, queryByTestId } = render(<SettingsScreen />);
       await triggerLatestFocus();
 
@@ -398,7 +503,17 @@ describe('SettingsScreen (AI & Updates)', () => {
         '選択中: ',
         'Flash-Lite 最新 (gemini-flash-lite-latest)',
       ]);
-      expect(getByTestId('gemini-model-option-gemini-flash-lite-latest')).toBeTruthy();
+      expect(queryByTestId('gemini-model-options-list')).toBeNull();
+
+      const selectorToggle = getByTestId('gemini-model-selector-toggle');
+      expect(selectorToggle.props.accessibilityRole).toBe('button');
+      expect(selectorToggle.props.accessibilityState).toEqual({ expanded: false, disabled: false });
+
+      fireEvent.press(selectorToggle);
+      expect(selectorToggle.props.accessibilityState).toEqual({ expanded: true, disabled: false });
+
+      const defaultOption = getByTestId('gemini-model-option-gemini-flash-lite-latest');
+      expect(defaultOption.props.accessibilityState).toEqual({ checked: true, disabled: false });
       expect(getByTestId('gemini-model-option-gemini-flash-latest')).toBeTruthy();
       expect(getByTestId('gemini-model-option-gemini-4-hydrogen')).toBeTruthy();
       expect(getByTestId('gemini-model-option-gemini-helium')).toBeTruthy();
@@ -431,7 +546,10 @@ describe('SettingsScreen (AI & Updates)', () => {
 
       fireEvent.press(getByTestId('gemini-model-option-custom'));
       fireEvent.changeText(getByTestId('gemini-custom-model-input'), 'gemini-2.5-flash');
-      fireEvent.press(getByTestId('save-gemini-custom-model-button'));
+      expect(getByTestId('gemini-custom-unsaved-badge')).toBeTruthy();
+      const saveCustomButton = getByTestId('save-gemini-custom-model-button');
+      expect(StyleSheet.flatten(saveCustomButton.props.style)?.flex).toBeUndefined();
+      fireEvent.press(saveCustomButton);
 
       await waitFor(() => {
         expect(geminiAssistConfigStore.setModelId).toHaveBeenCalledWith('gemini-2.5-flash');
@@ -440,10 +558,23 @@ describe('SettingsScreen (AI & Updates)', () => {
           'Gemini モデル設定を端末内に保存しました。'
         );
       });
+      expect(queryByTestId('gemini-custom-unsaved-badge')).toBeNull();
       expect(getByTestId('gemini-selected-model-summary').props.children).toEqual([
         '選択中: ',
         'gemini-2.5-flash (gemini-2.5-flash)',
       ]);
+
+      (geminiAssistConfigStore.setModelId as jest.Mock).mockRejectedValueOnce(
+        new Error('disk full')
+      );
+      fireEvent.press(getByTestId('gemini-model-option-gemini-flash-latest'));
+      await waitFor(() => {
+        expect(Alert.alert).toHaveBeenCalledWith('設定を更新できません', 'disk full');
+      });
+      expect(getByTestId('gemini-model-option-custom').props.accessibilityState).toEqual({
+        checked: true,
+        disabled: false,
+      });
     });
   });
 });

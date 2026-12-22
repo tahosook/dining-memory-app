@@ -34,7 +34,11 @@ export {
   type MultiModelRawLabelScore,
   type MultiModelTopRawLabels,
 } from './mediapipeStaticImageNormalizer';
-export { getMediaPipeStaticImageAvailability } from './mediapipeStaticImageProvider';
+export {
+  getMediaPipeMultiModelAvailability,
+  getMediaPipeStaticImageAvailability,
+  type MediaPipeMultiModelAvailability,
+} from './mediapipeStaticImageProvider';
 export {
   DEFAULT_MEDIAPIPE_CLASSIFIER_MODEL_ID,
   MEDIAPIPE_CLASSIFIER_MODELS,

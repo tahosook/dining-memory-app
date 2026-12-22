@@ -33,7 +33,7 @@ export function useSettingsAiComparisonLogs() {
     count: 0,
     estimatedBytes: 0,
   });
-  const [comparisonLogSummaryLoading, setComparisonLogSummaryLoading] = useState(false);
+  const [comparisonLogSummaryLoading, setComparisonLogSummaryLoading] = useState(true);
   const [comparisonLogActionState, setComparisonLogActionState] =
     useState<ComparisonLogActionState>('idle');
 

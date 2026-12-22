@@ -37,7 +37,10 @@ import {
   redownloadMediaPipeModel,
 } from '../src/ai/mealInputAssist/modelInstaller';
 import { MEDIAPIPE_MODEL_DISPLAY_NAME } from '../src/ai/mealInputAssist/modelConfig';
-import { getMediaPipeStaticImageAvailability } from '../src/ai/mealInputAssist/mediapipeStaticImageProvider';
+import {
+  getMediaPipeMultiModelAvailability,
+  getMediaPipeStaticImageAvailability,
+} from '../src/ai/mealInputAssist/mediapipeStaticImageProvider';
 import {
   createMediaPipeModelStatus,
   installSettingsScreenDefaultMocks,
@@ -88,6 +91,7 @@ jest.mock('../src/database/services/geminiAssistConfigStore', () => ({
 }));
 
 jest.mock('../src/ai/mealInputAssist/mediapipeStaticImageProvider', () => ({
+  getMediaPipeMultiModelAvailability: jest.fn(),
   getMediaPipeStaticImageAvailability: jest.fn(),
 }));
 
@@ -158,10 +162,11 @@ describe('SettingsScreen', () => {
     ).toBeTruthy();
     expect(
       getByText(
-        '既定のAI入力補助は端末内のみで動作し写真を外部送信しません（モデルダウンロード時のみ通信）。設定で任意オプションの Gemini（Flash-Lite）を有効にした場合のみ、EXIFを除去した縮小写真を Gemini API へ送信します。'
+        '既定のAI入力補助は端末内のみで動作し、写真を外部送信しません。設定で任意のクラウドAI（Gemini / Gemma）を有効にした場合のみ、EXIFを除去した縮小写真を Google Gemini API へ送信します。'
       )
     ).toBeTruthy();
-    expect(getByText('状態: 未準備')).toBeTruthy();
+    expect(getByText('端末内AI（ローカル3モデル）')).toBeTruthy();
+    expect(queryByTestId('ai-assist-status-badge')?.props.children).toBe('未準備');
     expect(getByText('MediaPipe unavailable')).toBeTruthy();
     expect(queryByTestId('ai-input-assist-toggle')).toBeNull();
     expect(queryByTestId('meal-input-assist-model-download-button')).toBeNull();
@@ -216,18 +221,18 @@ describe('SettingsScreen', () => {
 
   test('enables the AI input assist switch when MediaPipe static-image runtime is ready', async () => {
     (AppSettingsService.getAiInputAssistEnabled as jest.Mock).mockResolvedValue(false);
-    (getMediaPipeStaticImageAvailability as jest.Mock).mockResolvedValue({
+    (getMediaPipeMultiModelAvailability as jest.Mock).mockResolvedValue({
       kind: 'ready',
       mode: 'mediapipe-static-image',
-      description: 'MediaPipe static-image meal input assist provider',
-      provider: { suggest: jest.fn() },
+      readyModelIds: ['cooking_method_9class', 'universal_dining_23class', 'personal_dual_dish'],
     });
 
-    const { getByTestId, findByText, queryByTestId } = render(<SettingsScreen />);
+    const { getByTestId, findByTestId, queryByTestId } = render(<SettingsScreen />);
     await triggerLatestFocus();
 
-    expect(await findByText('状態: 利用可能')).toBeTruthy();
+    expect((await findByTestId('ai-assist-status-badge')).props.children).toBe('利用可能');
     expect(getByTestId('ai-input-assist-toggle').props.disabled).toBe(false);
+    expect(getByTestId('ai-input-assist-toggle').props.accessibilityLabel).toBe('AI入力補助を使う');
     expect(queryByTestId('mediapipe-model-selection-section')).toBeNull();
 
     fireEvent(getByTestId('ai-input-assist-toggle'), 'valueChange', true);
@@ -492,7 +497,7 @@ describe('SettingsScreen', () => {
 
   test('runs explicit legacy model migration and orphaned dual-model cleanup during loadLocalAiRuntimeStatus', async () => {
     (AppSettingsService.migrateLegacyMediaPipeModelSettings as jest.Mock).mockResolvedValue(true);
-    (getMediaPipeStaticImageAvailability as jest.Mock).mockResolvedValue({
+    (getMediaPipeMultiModelAvailability as jest.Mock).mockResolvedValue({
       kind: 'unavailable',
       mode: 'mediapipe-static-image',
       code: 'model_unavailable',
@@ -536,8 +541,9 @@ describe('SettingsScreen', () => {
       expect(cleanupRetiredMediaPipeModels).toHaveBeenCalledTimes(1);
     });
     await waitFor(() => {
-      expect(getMediaPipeStaticImageAvailability).toHaveBeenCalledTimes(1);
+      expect(getMediaPipeMultiModelAvailability).toHaveBeenCalledTimes(1);
     });
+    expect(getMediaPipeStaticImageAvailability).not.toHaveBeenCalled();
     expect(consoleErrorSpy).not.toHaveBeenCalled();
   });
 });

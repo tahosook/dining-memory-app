@@ -18,7 +18,8 @@ describe('settingsFormatters', () => {
     expect(formatAiAssistStateLabel('not_ready')).toBe('未準備');
 
     expect(buildAiAssistDescription('checking')).toContain('確認');
-    expect(buildAiAssistDescription('ready')).toContain('外部送信せず');
+    expect(buildAiAssistDescription('ready')).toContain('外部送信しません');
+    expect(buildAiAssistDescription('ready')).toContain('詳細編集');
     expect(buildAiAssistDescription('not_ready')).toContain('利用できません');
   });
 });
