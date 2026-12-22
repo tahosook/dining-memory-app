@@ -47,7 +47,7 @@ Settings には AI 入力補助の事前許可、任意の Gemini / Gemma クラ
   - capture review では AI 入力補助が有効な場合にローカル 3 つの MediaPipe モデル（`cooking_method_9class` / `universal_dining_23class` / `personal_dual_dish`）をバックグラウンド自動実行して比較提示し、詳細編集モーダル（`MealEditModal`）でもオンデマンド実行（`3モデルで候補を作成` / `3モデル＋Geminiで候補を作成`）で同じ比較を利用できる
   - 採用したモデルの料理名・料理ジャンル・`noteDraft`（全 4 候補で生成）をフォームへ反映し（手入力・既存値は保護、未編集の AI 反映分のみ切替や `どれも選ばない` で復元）、料理名や副菜サジェストボタンから微調整できる
   - 比較 UI 上に各モデル行のステータス（`待機中` / `解析中...` / Gemini は `解析中... (N秒)` 経過秒表示 / 未導入 / エラー時 `再試行`）を表示する
-  - Settings の opt-in と `app_settings` 保存、および任意のクラウド候補設定（`DiningMemoryGeminiConfig.db` に API キー・有効フラグ・モデル選択 `gemini-flash-lite-latest`［既定］/`gemini-flash-latest`/`gemini-4-hydrogen`/`gemma-4-31b-it`/カスタム ID を隔離保存）がある
+  - Settings の opt-in と `app_settings` 保存、および任意のクラウド候補設定（`DiningMemoryGeminiConfig.db` に API キー・有効フラグ・モデル選択 `gemini-flash-lite-latest`［既定］/`gemini-flash-latest`/`gemini-4-hydrogen`/`gemini-helium`/`gemma-4-31b-it`/カスタム ID を隔離保存）がある
   - 比較精度分析向けに独立 DB（`DiningMemoryAiComparison.db`）へ 1 `mealId` あたり 1 件の比較ログ（撮影後・編集時の upsert）を記録し、Settings から JSONL 単体書き出し・削除ができる
   - MediaPipe custom food classifier 向け static-image classification path（`mediapipe-static-image`）が current default runtime として Android native bridge および 4 ファイル 3 モデルの同梱アセット自動シードを配備している（`__DEV__` ビルド時のみ Settings に開発者向け `MediaPipeDevSection` を表示）
   - capture review 中も Android プレビュー安定性のため `ExpoCameraView` を不透明なバックドロップの背後でマウント維持する

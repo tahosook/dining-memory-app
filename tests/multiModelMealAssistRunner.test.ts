@@ -398,5 +398,30 @@ describe('multiModelMealAssistRunner', () => {
       modelVersion: 'gemma-4-31b-it',
       status: 'running',
     });
+
+    const heliumClassifyMock = jest.fn(async () => ({
+      status: 'error' as const,
+      modelVersion: 'gemini-helium',
+      latencyMs: 18.0,
+      errorCode: 'E_GEMINI_OFFLINE' as const,
+      errorMessage: 'オフラインです',
+    }));
+    const heliumEntry = await runGeminiComparisonCandidate({
+      photoUri: 'file:///tmp/photo.jpg',
+      apiKey: 'AIzaSyFakeTestKey',
+      modelId: 'gemini-helium',
+      classifyFn: heliumClassifyMock,
+    });
+    expect(heliumClassifyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        modelId: 'gemini-helium',
+      })
+    );
+    expect(heliumEntry).toMatchObject({
+      modelId: 'gemini_flash_lite',
+      modelVersion: 'gemini-helium',
+      status: 'error',
+      errorCode: 'E_GEMINI_OFFLINE',
+    });
   });
 });

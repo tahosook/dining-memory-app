@@ -74,7 +74,7 @@
 ## Settings Screen
 - Prioritize privacy, current scope, data management (backup export / restore, local data deletion), and app information.
 - AI 入力補助の事前許可トグルを置き、既定では端末内処理だけで写真を外部送信しないこと（任意の Gemini 拡張を有効化したときのみ EXIF 除去済み縮小写真を送信すること）を `PrivacySection` と合わせて短く説明する。デフォルトの MediaPipe static-image ランタイムが利用可能な場合にトグルを有効化できる（旧 GGUF モデル導入 UI および単一モデル選択ラジオ UI は撤去済み）。
-- 「AI入力補助」セクション内に「クラウドAI候補（Gemini Flash-Lite・任意）」ブロックを配置し、API キー入力・マスク表示（末尾 4 文字）・保存・確認付き削除、「Gemini（Flash-Lite）を候補に追加」トグル（既定 OFF、キー未保存時は無効）、および使用モデル選択（`gemini-flash-lite-latest`［既定］、`gemini-flash-latest`、`gemini-4-hydrogen`、`gemma-4-31b-it`、および任意モデル ID の直接入力）を提供する。API キーおよび設定は独立 DB に保存し、アプリ独自のバックアップ ZIP には含めない（Android OS 自動バックアップによる個人 Google Drive への暗号化バックアップには含まれ得る運用とし、OTA 維持のためオーナー判断により除外設定は追加しない）。
+- 「AI入力補助」セクション内に「クラウドAI候補（Gemini Flash-Lite・任意）」ブロックを配置し、API キー入力・マスク表示（末尾 4 文字）・保存・確認付き削除、「Gemini（Flash-Lite）を候補に追加」トグル（既定 OFF、キー未保存時は無効）、および使用モデル選択（`gemini-flash-lite-latest`［既定］、`gemini-flash-latest`、`gemini-4-hydrogen`、`gemini-helium`、`gemma-4-31b-it`、および任意モデル ID の直接入力）を提供する。API キーおよび設定は独立 DB に保存し、アプリ独自のバックアップ ZIP には含めない（Android OS 自動バックアップによる個人 Google Drive への暗号化バックアップには含まれ得る運用とし、OTA 維持のためオーナー判断により除外設定は追加しない）。
 - 「AI入力補助」セクション内に AI モデル比較ログ（撮影後・詳細編集時のローカル 3 モデル＋任意 Gemini 候補比較）の管理ブロックを配置し、蓄積件数と推定テキストサイズを表示するとともに、既存バックアップ ZIP とは独立した「AI比較ログを書き出す（JSONL）」（OS 共有シート経由のテキスト単体書き出し）および確認ダイアログ付きの「AI比較ログを削除」を提供する。
 - 開発ビルド（`__DEV__`）に限り、`MediaPipeDevSection` で MediaPipe モデルの状態表示・リモート取得・再ダウンロード・削除を提供する。
 - 「データ管理」セクションに「バックアップをエクスポート」と「バックアップから復元」ボタンを提供し、食事記録とオリジナル写真の単一 ZIP 書き出しおよび復元を行う。復元時は検証成功後に日時・件数・置換警告を含む確認ダイアログを表示する。

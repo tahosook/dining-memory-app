@@ -237,6 +237,7 @@ describe('geminiFlashLiteProvider', () => {
         'gemini-flash-latest',
         'gemini-3.5-flash-lite',
         'gemini-4-hydrogen',
+        'gemini-helium',
         'gemma-4-31b-it',
         'Gemma-4-27b-it',
         'gemini-2.5-flash',
@@ -273,6 +274,7 @@ describe('geminiFlashLiteProvider', () => {
       }
 
       for (const unsupportedId of [
+        'gemini-helium',
         'gemma-4-31b-it',
         'Gemma-4-27b-it',
         'gemini-2.5-flash',
