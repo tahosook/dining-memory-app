@@ -37,7 +37,24 @@ type QueueTask = {
 const inFlightGenerationMap = new Map<string, Promise<string | null>>();
 const inFlightMealMap = new Map<string, Promise<string | null>>();
 const taskQueue: QueueTask[] = [];
+const idleWaiters: Array<() => void> = [];
 let activeTaskCount = 0;
+let totalInFlightMealLookups = 0;
+let queueEpoch = 0;
+
+function isQueueIdle(): boolean {
+  return taskQueue.length === 0 && activeTaskCount === 0 && totalInFlightMealLookups === 0;
+}
+
+function notifyIfIdle(): void {
+  if (!isQueueIdle() || idleWaiters.length === 0) {
+    return;
+  }
+  const waiters = idleWaiters.splice(0, idleWaiters.length);
+  for (const resolve of waiters) {
+    resolve();
+  }
+}
 
 function pumpQueue() {
   while (activeTaskCount < MAX_CONCURRENT_THUMBNAILS && taskQueue.length > 0) {
@@ -46,6 +63,7 @@ function pumpQueue() {
       break;
     }
 
+    const taskEpoch = queueEpoch;
     activeTaskCount += 1;
     nextTask
       .run()
@@ -59,9 +77,12 @@ function pumpQueue() {
       })
       .finally(() => {
         activeTaskCount -= 1;
-        inFlightGenerationMap.delete(nextTask.generationKey);
-        unregisterInFlightThumbnailGeneration(nextTask.generationKey);
+        if (taskEpoch === queueEpoch) {
+          inFlightGenerationMap.delete(nextTask.generationKey);
+          unregisterInFlightThumbnailGeneration(nextTask.generationKey);
+        }
         pumpQueue();
+        notifyIfIdle();
       });
   }
 }
@@ -206,15 +227,21 @@ export function ensureMealThumbnail(
     return inFlightMeal;
   }
 
+  const callEpoch = queueEpoch;
+  totalInFlightMealLookups += 1;
   const promise = (async () => {
     try {
       const meal = await MealService.getMealById(mealId);
-      if (!meal || meal.is_deleted || !meal.photo_path) {
+      if (callEpoch !== queueEpoch || !meal || meal.is_deleted || !meal.photo_path) {
         return null;
       }
       return await ensureMealThumbnail(mealId, meal.photo_path);
     } finally {
-      inFlightMealMap.delete(mealId);
+      totalInFlightMealLookups -= 1;
+      if (callEpoch === queueEpoch) {
+        inFlightMealMap.delete(mealId);
+      }
+      notifyIfIdle();
     }
   })();
 
@@ -316,10 +343,23 @@ export function requestMealThumbnails(
   });
 }
 
+export function __waitForThumbnailQueueIdleForTest(): Promise<void> {
+  if (isQueueIdle()) {
+    return Promise.resolve();
+  }
+  return new Promise<void>(resolve => {
+    idleWaiters.push(resolve);
+  });
+}
+
 export function __clearThumbnailQueueForTest(): void {
-  taskQueue.length = 0;
+  queueEpoch += 1;
+  const droppedTasks = taskQueue.splice(0, taskQueue.length);
+  for (const task of droppedTasks) {
+    task.resolve(null);
+  }
   inFlightGenerationMap.clear();
   inFlightMealMap.clear();
   clearInFlightThumbnailRegistry();
-  activeTaskCount = 0;
+  notifyIfIdle();
 }
