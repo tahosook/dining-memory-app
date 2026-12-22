@@ -84,6 +84,12 @@ PR を起票する際は、差分の内容から以下のいずれかの Tier �
 
 ## 5. 実機確認の証跡記録フォーマット
 
+### 自動投稿される PR 固定コメント（全 PR 共通）
+同一リポジトリ PR では、CI の集約ジョブ `verification-summary`（`scripts/lib/build-verification-summary.cjs`）が、マーカー `<!-- dining-memory-verification-summary -->` を用いた **1 つの固定コメント** を自動更新します（fork PR では Step Summary のみ出力）。コメントには検証区分（Tier 0〜3）、実機確認要否、各ゲート結果、テスト件数（Jest / Python / Kotlin）、Release 検証結果、OTA リハーサル結果、Workflow Run / Artifact ダウンロードリンク（取得不可時は `取得不可` と明示）といった非機密メタデータのみが含まれます。
+- **Tier 2 / Tier 3**: `> [!IMPORTANT]` バナーで該当ブロック（A〜D）と本チェックリストへのリンクを表示します。
+- **Tier 0 / Tier 1**: 注意バナーは省略します（`static-analysis-summary` 未取得時は `> [!WARNING]` で手動確認を促します）。
+
+### 手動の実機確認証跡（Tier 2 / Tier 3 のみ）
 Tier 2 / Tier 3 で実機確認を実施した場合は、PR 本文の `### 客観的証拠 (Evidence)` または PR コメントに以下の形式で記録します。
 
 > [!CAUTION]

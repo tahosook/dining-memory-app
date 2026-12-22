@@ -38,6 +38,7 @@ jobs:
           cache: npm
 
       - name: Verify Machine PR Gates
+        id: pr_gates
         if: github.event_name == 'pull_request'
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
@@ -94,25 +95,31 @@ jobs:
         run: npm ci
 
       - name: Check React version compatibility
+        id: react_versions
         if: steps.scope.outputs.docs_only != 'true'
         run: npm run check:react-versions
 
       - name: Check dependencies
+        id: deps
         if: steps.scope.outputs.docs_only != 'true'
         run: npm run check:deps
 
       - name: Check documentation integrity
+        id: docs
         run: npm run check:docs
 
       - name: Type check
+        id: type_check
         if: steps.scope.outputs.docs_only != 'true'
         run: npm run type-check
 
       - name: Lint
+        id: lint
         if: steps.scope.outputs.docs_only != 'true'
         run: npm run lint
 
       - name: Format check
+        id: format
         if: steps.scope.outputs.docs_only != 'true'
         run: npm run format:check
 
@@ -184,6 +191,57 @@ jobs:
             echo "- Inspect the step log above: resolve structural/schema errors or major SDK mismatches immediately; same-SDK patch mismatches may be batched per \`docs/engineering/dependency-policy.md\`."
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Write static-analysis summary JSON
+        if: (success() || failure()) && github.event_name == 'pull_request'
+        env:
+          OUT_PATH: ${{ runner.temp }}/static-analysis-summary.json
+          BASE_BRANCH: ${{ github.base_ref }}
+          DOCS_ONLY: ${{ steps.scope.outputs.docs_only }}
+          GATE_PR_GATES: ${{ steps.pr_gates.outcome }}
+          GATE_REACT_VERSIONS: ${{ steps.react_versions.outcome }}
+          GATE_DEPS: ${{ steps.deps.outcome }}
+          GATE_DOCS: ${{ steps.docs.outcome }}
+          GATE_TYPE_CHECK: ${{ steps.type_check.outcome }}
+          GATE_LINT: ${{ steps.lint.outcome }}
+          GATE_FORMAT: ${{ steps.format.outcome }}
+          GATE_EXPO_DOCTOR: ${{ steps.expo_doctor.outcome }}
+        run: |
+          CHANGED_FILES_TEXT="$(git diff --name-only "origin/${BASE_BRANCH}...HEAD" || true)"
+          CHANGED_FILES_TEXT="$CHANGED_FILES_TEXT" node -e '
+            const fs = require("node:fs");
+            const changedFiles = (process.env.CHANGED_FILES_TEXT || "")
+              .split(/\r?\n/)
+              .map(s => s.trim())
+              .filter(Boolean);
+            const expoOutcome = process.env.GATE_EXPO_DOCTOR === "failure"
+              ? "warning"
+              : (process.env.GATE_EXPO_DOCTOR || "skipped");
+            const payload = {
+              docs_only: process.env.DOCS_ONLY === "true",
+              changed_files: changedFiles,
+              gates: {
+                pr_gates: process.env.GATE_PR_GATES || "skipped",
+                react_versions: process.env.GATE_REACT_VERSIONS || "skipped",
+                deps: process.env.GATE_DEPS || "skipped",
+                docs: process.env.GATE_DOCS || "skipped",
+                type_check: process.env.GATE_TYPE_CHECK || "skipped",
+                lint: process.env.GATE_LINT || "skipped",
+                format: process.env.GATE_FORMAT || "skipped",
+                expo_doctor: expoOutcome,
+              },
+            };
+            fs.writeFileSync(process.env.OUT_PATH, JSON.stringify(payload, null, 2) + "\n", "utf8");
+          '
+
+      - name: Upload static-analysis summary
+        if: (success() || failure()) && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: static-analysis-summary
+          path: ${{ runner.temp }}/static-analysis-summary.json
+          if-no-files-found: warn
+          retention-days: 14
+
   test:
     runs-on: ubuntu-latest
 
@@ -239,7 +297,7 @@ jobs:
 
       - name: Test
         if: steps.scope.outputs.docs_only != 'true'
-        run: npm run test:coverage
+        run: npm run test:coverage -- --json --outputFile="${{ runner.temp }}/jest-results.json"
 
       - name: Setup Python
         if: steps.scope.outputs.docs_only != 'true' && steps.scope.outputs.run_python == 'true'
@@ -249,11 +307,47 @@ jobs:
 
       - name: Run Python unit tests
         if: steps.scope.outputs.docs_only != 'true' && steps.scope.outputs.run_python == 'true'
-        run: npm run test:python:fast
+        run: |
+          set -o pipefail
+          npm run test:python:fast 2>&1 | tee "${{ runner.temp }}/python-test.log"
 
       - name: Docs-only PR notice
         if: steps.scope.outputs.docs_only == 'true'
         run: echo "Docs-only PR detected. Skipping JS/Python test suites."
+
+      - name: Write test summary JSON
+        if: (success() || failure()) && github.event_name == 'pull_request'
+        env:
+          OUT_PATH: ${{ runner.temp }}/test-summary.json
+          JEST_JSON_PATH: ${{ runner.temp }}/jest-results.json
+          PY_LOG_PATH: ${{ runner.temp }}/python-test.log
+          DOCS_ONLY: ${{ steps.scope.outputs.docs_only }}
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const { parseJestResults, parsePythonTestLog } = require("./scripts/lib/build-verification-summary.cjs");
+            const jestJson = fs.existsSync(process.env.JEST_JSON_PATH)
+              ? JSON.parse(fs.readFileSync(process.env.JEST_JSON_PATH, "utf8"))
+              : null;
+            const pyLog = fs.existsSync(process.env.PY_LOG_PATH)
+              ? fs.readFileSync(process.env.PY_LOG_PATH, "utf8")
+              : "";
+            const payload = {
+              docs_only: process.env.DOCS_ONLY === "true",
+              jest: parseJestResults(jestJson),
+              python: parsePythonTestLog(pyLog),
+            };
+            fs.writeFileSync(process.env.OUT_PATH, JSON.stringify(payload, null, 2) + "\n", "utf8");
+          '
+
+      - name: Upload test summary
+        if: (success() || failure()) && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-summary
+          path: ${{ runner.temp }}/test-summary.json
+          if-no-files-found: warn
+          retention-days: 14
 
   native-build:
     runs-on: ubuntu-latest
@@ -370,6 +464,7 @@ jobs:
           cache: 'gradle'
 
       - name: Run Android Kotlin unit tests
+        id: kotlin_tests
         if: steps.preflight.outputs.native_changed == 'true' || steps.filter.outputs.native_changed == 'true' || steps.preflight.outputs.ci_workflow_changed == 'true'
         run: npm run test:android
 
@@ -426,6 +521,7 @@ jobs:
           retention-days: 14
 
       - name: Build Android Debug APK
+        id: debug_build
         if: steps.preflight.outputs.native_changed == 'true' || steps.filter.outputs.native_changed == 'true'
         run: npm run build:android:debug
 
@@ -478,6 +574,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Run OTA dry-run rehearsal
+        id: ota_rehearsal
         if: steps.preflight.outputs.docs_only != 'true' && steps.preflight.outputs.native_changed != 'true' && steps.filter.outputs.native_changed != 'true'
         run: npm run update:rehearse -- --base "${{ steps.preflight.outputs.base_ref }}" --summary-json "${{ runner.temp }}/ota-rehearsal-summary.json"
 
@@ -512,3 +609,90 @@ jobs:
           path: ${{ runner.temp }}/ota-rehearsal-summary.json
           if-no-files-found: warn
           retention-days: 14
+
+      - name: Write native-build meta JSON
+        if: (success() || failure()) && github.event_name == 'pull_request'
+        env:
+          OUT_PATH: ${{ runner.temp }}/native-build-meta.json
+          DOCS_ONLY: ${{ steps.preflight.outputs.docs_only }}
+          PREFLIGHT_NATIVE: ${{ steps.preflight.outputs.native_changed }}
+          FILTER_NATIVE: ${{ steps.filter.outputs.native_changed }}
+          CI_WORKFLOW_CHANGED: ${{ steps.preflight.outputs.ci_workflow_changed }}
+          KOTLIN_OUTCOME: ${{ steps.kotlin_tests.outcome }}
+          DEBUG_OUTCOME: ${{ steps.debug_build.outcome }}
+          RELEASE_OUTCOME: ${{ steps.release_build.outcome }}
+          OTA_OUTCOME: ${{ steps.ota_rehearsal.outcome }}
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const { parseKotlinJunitDir } = require("./scripts/lib/build-verification-summary.cjs");
+            const payload = {
+              docs_only: process.env.DOCS_ONLY === "true",
+              native_changed: process.env.PREFLIGHT_NATIVE === "true" || process.env.FILTER_NATIVE === "true",
+              ci_workflow_changed: process.env.CI_WORKFLOW_CHANGED === "true",
+              kotlin_outcome: process.env.KOTLIN_OUTCOME || "skipped",
+              kotlin_tests: parseKotlinJunitDir("android/app/build/test-results/testDebugUnitTest"),
+              debug_build_outcome: process.env.DEBUG_OUTCOME || "skipped",
+              release_build_outcome: process.env.RELEASE_OUTCOME || "skipped",
+              ota_rehearsal_outcome: process.env.OTA_OUTCOME || "skipped",
+            };
+            fs.writeFileSync(process.env.OUT_PATH, JSON.stringify(payload, null, 2) + "\n", "utf8");
+          '
+
+      - name: Upload native-build meta
+        if: (success() || failure()) && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-build-meta
+          path: ${{ runner.temp }}/native-build-meta.json
+          if-no-files-found: warn
+          retention-days: 14
+
+  verification-summary:
+    runs-on: ubuntu-latest
+    needs: [static-analysis, test, native-build]
+    if: always() && github.event_name == 'pull_request'
+    permissions:
+      contents: read
+      pull-requests: write
+      actions: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26.x
+
+      - name: Download CI verification artifacts
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/ci-artifacts
+
+      - name: Build Step Summary and update sticky PR comment
+        env:
+          COMMIT_SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          STATIC_ANALYSIS_RESULT: ${{ needs.static-analysis.result }}
+          TEST_RESULT: ${{ needs.test.result }}
+          NATIVE_BUILD_RESULT: ${{ needs.native-build.result }}
+          IS_SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_SERVER_URL: ${{ github.server_url }}
+          GITHUB_API_URL: ${{ github.api_url }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          ARGS=(--artifacts-dir "${{ runner.temp }}/ci-artifacts")
+          if [ "$IS_SAME_REPO" = "true" ]; then
+            ARGS+=(--post-comment)
+          else
+            echo "Fork PR detected; skipping sticky PR comment and writing Step Summary only."
+          fi
+          node ./scripts/lib/build-verification-summary.cjs "${ARGS[@]}"
