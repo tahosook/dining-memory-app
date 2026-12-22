@@ -165,7 +165,7 @@ flowchart TD
 - **Scope**: 課題解決に直結する最小限の変更（スコープ外の周辺コードを触らない）。
 
 ### PR 本文の標準構成（必須4セクション＋設計条件チェックリスト）
-PR を起票する際は、CI の Evidence Gate（`verify:pr-gates`）で検査される以下の必須 4 セクションを必ず含め、さらに外部レビュー（ChatGPT / Grok）との照合基準となる **「設計条件チェックリスト (Design Criteria Checklist)」** を明記します。
+PR を起票する際は、CI の Evidence Gate（`verify:pr-gates`）で検査される以下の必須 4 セクションを必ず含め、さらに外部レビュー（ChatGPT / Grok）との照合基準となる **「設計条件チェックリスト (Design Criteria Checklist)」** を明記します（唯一の例外: CI の `pull_request` 実行において、同一リポジトリの `dependabot[bot]` による `dependabot/*` ブランチかつ変更がルート直下の `package.json` / `package-lock.json` の変更（`M`）のみである場合のみ Gate 5 が免除されます）。
 
 ```markdown
 ### 具体的な問題 (Problem)
@@ -208,7 +208,7 @@ PR を起票する際は、CI の Evidence Gate（`verify:pr-gates`）で検査�
 ## Review Gate
 - **PR 作成時の標準検証コマンド (Standard PR Gate)**: **`npm run verify`**
   - PR 作成前に手元で必ず実行し、以下の決定論的全 9 ゲートが exit 0 でパスすることを確認する:
-    1. `npm run verify:pr-gates`（Machine gate: 差分ゼロ、eslint-disable、テスト削除・弱体化、.jules/ 保護、PR 本文 Evidence Gate）
+    1. `npm run verify:pr-gates`（Machine gate: 差分ゼロ、eslint-disable、テスト削除・弱体化、.jules/ 保護、PR 本文 Evidence Gate［CI `pull_request` の同一リポジトリ `dependabot[bot]` かつルート直下 `package.json` / `package-lock.json` の `M` 変更のみの場合は Gate 5 免除］）
     2. `npm run check:react-versions`（React / React Native バージョン整合性）
     3. `npm run check:deps`（Knip による依存関係チェック）
     4. `npm run check:docs`（ドキュメント整合性・リンク切れチェック）
@@ -226,7 +226,7 @@ PR を起票する際は、CI の Evidence Gate（`verify:pr-gates`）で検査�
     3. `app.json` / `app.config.*` / `metro.config.*` / `babel.config.*` / `android/` のビルド構成変更時
     4. ローカルリリースビルド（`npm run release:android`）を伴うマイルストーン更新時
 - Test-only PR gate: PRs that add or update tests must pass the full test suite (`npm test`) across the entire repository. Running only the single targeted test file (e.g. `npx jest tests/myTest.test.ts`) is strictly insufficient to prevent Jest global mock collisions and cross-suite regressions.
-- Machine gate for PRs: `npm run verify:pr-gates` (`bash scripts/verify-pr-gates.sh`). Automatically enforced in CI for pull requests (zero diff check, `eslint-disable` escape-hatch check across `*.ts`/`*.tsx`/`*.js`/`*.jsx`/`*.cjs`/`*.mjs`, test protection across `tests/`, `scripts/tests/`, and `android/app/src/test/` including `@Ignore`, `.jules/` protection, and PR body Evidence Gate). Supports `--working-tree` for pre-commit local validation.
+- Machine gate for PRs: `npm run verify:pr-gates` (`bash scripts/verify-pr-gates.sh`). Automatically enforced in CI for pull requests (zero diff check, `eslint-disable` escape-hatch check across `*.ts`/`*.tsx`/`*.js`/`*.jsx`/`*.cjs`/`*.mjs`, test protection across `tests/`, `scripts/tests/`, and `android/app/src/test/` including `@Ignore`, `.jules/` protection, and PR body Evidence Gate). In CI `pull_request` runs, Gate 5 (PR body Evidence Gate) is exempted **only** when `scripts/lib/check-dependabot-pr-exemption.cjs` confirms a same-repo `dependabot[bot]` (`type: "Bot"`, `dependabot/*` head ref) PR whose diff consists strictly of `M` modifications to root `package.json` and/or `package-lock.json` (fail-closed; Gates 1–4 and all Tier 4 workflow PR checks remain enforced). Supports `--working-tree` for pre-commit local validation (never exempted).
 - The same standard gate runs in GitHub Actions CI for `main` pushes and pull requests (`pull_request` では変更ファイルに基づき fail-closed で docs-only 時の不要ジョブスキップ、および未変更時の `test:python:fast` スキップを行う。`check:expo-doctor` は `pull_request` / `main` push ともに差分ベースでネイティブ・Expo 構成・ワークフロー変更時のみ non-blocking 実行する。コード変更 PR の `edited`/`labeled` でもコード検査は省略しない)。
 - Add `npm run check:deps` and `npm run check:react-versions` when dependencies are added, removed, or reorganized. Follow [docs/engineering/dependency-policy.md](dependency-policy.md).
 - If native dependencies (Tier 1) or Expo SDK change, run `npm run build:android:debug` locally (Jest tests pass via mocks and do not guarantee native compatibility). In CI, the `native-build` job automatically runs `npm run test:android` (Kotlin unit tests), `build:android:debug`, and `build:android:release` (debug-signing fallback `arm64-v8a`, MediaPipe 4-model cache, lightweight metadata artifact `android-release-verify-metadata`) when native-sensitive files change (and runs `npm run test:android` + `build:android:release` when `.github/workflows/ci.yml` changes). Weekly/manual full Release verification also runs in `.github/workflows/android-release-verify.yml` (non-required). For non-docs-only PRs without native changes, `native-build` runs `npm run update:rehearse` (Stage 1 OTA Dry-Run: compatibility check + base/HEAD fingerprint invariance + `expo export --platform android`) and uploads `ota-rehearsal-summary`.
