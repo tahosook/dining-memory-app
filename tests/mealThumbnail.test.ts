@@ -8,6 +8,7 @@ import {
   CONCURRENCY_LIMIT,
   THUMBNAIL_CHECK_CHUNK_SIZE,
   __clearThumbnailQueueForTest,
+  __waitForThumbnailQueueIdleForTest,
 } from '../src/media/mealThumbnail';
 import { persistThumbnailToStablePath } from '../src/media/photoStorage';
 import { cleanupTempFile } from '../src/media/tempFiles';
@@ -899,6 +900,114 @@ describe('mealThumbnail', () => {
       } finally {
         warnSpy.mockRestore();
       }
+    });
+  });
+
+  describe('test queue cleanup safety', () => {
+    test('__waitForThumbnailQueueIdleForTest waits until in-flight tasks finish', async () => {
+      let resolveResize!: (value: {
+        uri: string;
+        path: string;
+        width: number;
+        height: number;
+      }) => void;
+      let markResizeStarted!: () => void;
+      const resizeStarted = new Promise<void>(resolve => {
+        markResizeStarted = resolve;
+      });
+      (ImageResizer.createResizedImage as jest.Mock).mockImplementationOnce(
+        () =>
+          new Promise(resolve => {
+            resolveResize = resolve;
+            markResizeStarted();
+          })
+      );
+      (MealService.getMealById as jest.Mock).mockResolvedValueOnce(
+        createMockMeal({ id: 'meal-wait', photo_path: 'file:///docs/meal-wait.jpg' })
+      );
+
+      let idleResolved = false;
+      const taskPromise = ensureMealThumbnail('meal-wait', 'file:///docs/meal-wait.jpg');
+      const idlePromise = __waitForThumbnailQueueIdleForTest().then(() => {
+        idleResolved = true;
+      });
+
+      await resizeStarted;
+      expect(idleResolved).toBe(false);
+
+      resolveResize({
+        uri: 'file:///tmp/resized-wait.jpg',
+        path: '/tmp/resized-wait.jpg',
+        width: 320,
+        height: 240,
+      });
+
+      await taskPromise;
+      await idlePromise;
+      expect(idleResolved).toBe(true);
+    });
+
+    test('stale task finishing after __clearThumbnailQueueForTest does not corrupt concurrency limit', async () => {
+      const resolvers: Array<
+        (value: { uri: string; path: string; width: number; height: number }) => void
+      > = [];
+      let markStaleStarted!: () => void;
+      const staleStarted = new Promise<void>(resolve => {
+        markStaleStarted = resolve;
+      });
+      let currentActive = 0;
+      let maxActiveAfterClear = 0;
+
+      // First task (pre-clear) hangs until manually resolved after clear.
+      (ImageResizer.createResizedImage as jest.Mock).mockImplementationOnce(
+        () =>
+          new Promise(resolve => {
+            resolvers.push(resolve);
+            markStaleStarted();
+          })
+      );
+      (MealService.getMealById as jest.Mock).mockResolvedValue(
+        createMockMeal({ id: 'meal-stale', photo_path: 'file:///docs/meal-stale.jpg' })
+      );
+
+      const staleTask = ensureMealThumbnail('meal-stale', 'file:///docs/meal-stale.jpg');
+      await staleStarted;
+
+      // Clear while staleTask is still in flight.
+      __clearThumbnailQueueForTest();
+
+      // Track concurrency strictly for post-clear tasks.
+      (ImageResizer.createResizedImage as jest.Mock).mockImplementation(async (uri: string) => {
+        currentActive += 1;
+        maxActiveAfterClear = Math.max(maxActiveAfterClear, currentActive);
+        await new Promise(resolve => setTimeout(resolve, 15));
+        currentActive -= 1;
+        return { uri: `${uri}.resized.jpg`, path: `${uri}.resized.jpg`, width: 320, height: 240 };
+      });
+
+      // Start 1 post-clear task first, then resolve the stale task from the previous epoch.
+      (MealService.getMealById as jest.Mock).mockImplementation(async (id: string) =>
+        createMockMeal({ id, photo_path: `file:///docs/${id}.jpg` })
+      );
+      const t1 = ensureMealThumbnail('m1', 'file:///docs/m1.jpg');
+      await Promise.resolve();
+
+      // Resolving stale task must NOT decrement activeTaskCount below actual post-clear count.
+      resolvers[0]({
+        uri: 'file:///tmp/stale-resized.jpg',
+        path: '/tmp/stale-resized.jpg',
+        width: 320,
+        height: 240,
+      });
+      await staleTask;
+
+      const t2 = ensureMealThumbnail('m2', 'file:///docs/m2.jpg');
+      const t3 = ensureMealThumbnail('m3', 'file:///docs/m3.jpg');
+      const t4 = ensureMealThumbnail('m4', 'file:///docs/m4.jpg');
+      await Promise.all([t1, t2, t3, t4]);
+      await __waitForThumbnailQueueIdleForTest();
+
+      expect(maxActiveAfterClear).toBeLessThanOrEqual(MAX_CONCURRENT_THUMBNAILS);
     });
   });
 });

@@ -172,7 +172,10 @@ jest.mock('expo-media-library', () => ({
 import RootNavigator from '../src/navigation/RootNavigator';
 import { MealService } from '../src/database/services/MealService';
 import { resetInMemoryDatabase } from '../src/database/services/localDatabase';
-import { __clearThumbnailQueueForTest } from '../src/media/mealThumbnail';
+import {
+  __clearThumbnailQueueForTest,
+  __waitForThumbnailQueueIdleForTest,
+} from '../src/media/mealThumbnail';
 
 function makePermission(
   overrides: Partial<PermissionResponse> & Pick<PermissionResponse, 'granted' | 'status'>
@@ -221,7 +224,8 @@ describe('Core User Flows (real RootNavigator & real screens)', () => {
     alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(jest.fn());
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    await __waitForThumbnailQueueIdleForTest();
     __clearThumbnailQueueForTest();
     alertSpy.mockRestore();
   });
