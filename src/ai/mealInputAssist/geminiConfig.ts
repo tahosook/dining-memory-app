@@ -32,6 +32,13 @@ export const GEMINI_MODEL_PRESETS = [
     description: 'Gemini 4 Hydrogen モデル。',
   },
   {
+    id: 'gemini-helium',
+    label: 'Gemini Helium',
+    shortLabel: 'Gemini Helium',
+    comparisonTitle: 'Gemini（Helium・クラウド）',
+    description: '普段使い候補の Gemini Helium モデル。',
+  },
+  {
     id: 'gemma-4-31b-it',
     label: 'Gemma 4 31B',
     shortLabel: 'Gemma 4 31B',

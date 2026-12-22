@@ -401,6 +401,7 @@ describe('SettingsScreen (AI & Updates)', () => {
       expect(getByTestId('gemini-model-option-gemini-flash-lite-latest')).toBeTruthy();
       expect(getByTestId('gemini-model-option-gemini-flash-latest')).toBeTruthy();
       expect(getByTestId('gemini-model-option-gemini-4-hydrogen')).toBeTruthy();
+      expect(getByTestId('gemini-model-option-gemini-helium')).toBeTruthy();
       expect(getByTestId('gemini-model-option-gemma-4-31b-it')).toBeTruthy();
       expect(getByTestId('gemini-model-option-custom')).toBeTruthy();
       expect(queryByTestId('gemini-custom-model-input')).toBeNull();
@@ -412,6 +413,15 @@ describe('SettingsScreen (AI & Updates)', () => {
       expect(getByTestId('gemini-selected-model-summary').props.children).toEqual([
         '選択中: ',
         'Gemini 4 Hydrogen (gemini-4-hydrogen)',
+      ]);
+
+      fireEvent.press(getByTestId('gemini-model-option-gemini-helium'));
+      await waitFor(() => {
+        expect(geminiAssistConfigStore.setModelId).toHaveBeenCalledWith('gemini-helium');
+      });
+      expect(getByTestId('gemini-selected-model-summary').props.children).toEqual([
+        '選択中: ',
+        'Gemini Helium (gemini-helium)',
       ]);
 
       fireEvent.press(getByTestId('gemini-model-option-gemma-4-31b-it'));
