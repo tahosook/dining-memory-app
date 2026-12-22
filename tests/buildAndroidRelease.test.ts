@@ -531,7 +531,11 @@ ${mappingScriptCommands}${
     });
 
     expect(res.status).toBe(1);
-    expect(res.stderr).toContain('error: failed to download MediaPipe model');
+    // macOS curl 8.14.1 may exit 0 after printing curl: (37) for a missing file:// URL,
+    // which then triggers the 0-byte guard in ensure-mediapipe-model.sh.
+    expect(res.stderr).toMatch(
+      /error: (failed to download MediaPipe model|downloaded model file is empty)/
+    );
 
     // Verify no temporary files remain
     const remainingFiles = fs.readdirSync(mockModelDir);
