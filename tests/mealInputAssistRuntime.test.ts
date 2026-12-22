@@ -5,6 +5,7 @@ jest.mock('expo-file-system/legacy', () => ({
 
 import { NativeModules, Platform } from 'react-native';
 import {
+  getMediaPipeMultiModelAvailability,
   getMediaPipeStaticImageAvailability,
   normalizeMealInputAssistResult,
 } from '../src/ai/mealInputAssist';
@@ -180,5 +181,88 @@ describe('MediaPipe static-image availability', () => {
       'universal_dining_23class'
     );
     expect(rawResult.mealNames).toEqual([{ value: 'カレーライス', confidence: 0.92 }]);
+  });
+});
+
+describe('MediaPipe multi-model availability', () => {
+  beforeEach(() => {
+    jest.restoreAllMocks();
+    Object.defineProperty(Platform, 'OS', {
+      configurable: true,
+      value: 'android',
+    });
+    NativeModules.PlatformConstants = {};
+  });
+
+  test('returns runtime_unavailable on non-Android platforms', async () => {
+    Object.defineProperty(Platform, 'OS', {
+      configurable: true,
+      value: 'ios',
+    });
+
+    await expect(getMediaPipeMultiModelAvailability()).resolves.toEqual({
+      kind: 'unavailable',
+      mode: 'mediapipe-static-image',
+      code: 'runtime_unavailable',
+      reason:
+        'MediaPipe static-image classifier は Android native bridge が必要なため、この platform ではまだ利用できません。',
+    });
+  });
+
+  test('returns ready when at least one of the 3 local models is ready', async () => {
+    const getStatusForModel = jest.fn(async (modelId: string) => {
+      if (modelId === 'universal_dining_23class') {
+        return { kind: 'ready' };
+      }
+      return {
+        kind: 'unavailable',
+        reason: `MediaPipe meal input assist model file が見つかりません: ${modelId}.task`,
+      };
+    });
+    NativeModules.MediaPipeMealInputAssist = {
+      getClassifierStatusForModel: getStatusForModel,
+      classifyStaticImageWithModels: jest.fn(),
+    };
+
+    await expect(getMediaPipeMultiModelAvailability()).resolves.toEqual({
+      kind: 'ready',
+      mode: 'mediapipe-static-image',
+      readyModelIds: ['universal_dining_23class'],
+    });
+  });
+
+  test('returns unavailable when all 3 local models are missing or dual model is partial', async () => {
+    const getStatusForModel = jest.fn(async (modelId: string) => {
+      if (modelId === 'personal_main_dish') {
+        return { kind: 'ready' };
+      }
+      return {
+        kind: 'unavailable',
+        reason: `MediaPipe meal input assist model file が見つかりません: ${modelId}.task`,
+      };
+    });
+    NativeModules.MediaPipeMealInputAssist = {
+      getClassifierStatusForModel: getStatusForModel,
+      classifyStaticImageWithModels: jest.fn(),
+    };
+
+    await expect(getMediaPipeMultiModelAvailability()).resolves.toEqual({
+      kind: 'unavailable',
+      mode: 'mediapipe-static-image',
+      code: 'model_unavailable',
+      reason: 'MediaPipe meal input assist model file が見つかりません: cooking_method_9class.task',
+    });
+  });
+
+  test('returns runtime_unavailable when the Android bridge is missing', async () => {
+    NativeModules.MediaPipeMealInputAssist = undefined;
+
+    await expect(getMediaPipeMultiModelAvailability()).resolves.toEqual({
+      kind: 'unavailable',
+      mode: 'mediapipe-static-image',
+      code: 'runtime_unavailable',
+      reason:
+        'この build には MediaPipe static-image classifier bridge がまだ組み込まれていません。',
+    });
   });
 });

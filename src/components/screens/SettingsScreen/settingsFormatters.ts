@@ -32,9 +32,9 @@ export function formatAiAssistStateLabel(status: AiAssistState): string {
 export function buildAiAssistDescription(status: AiAssistState): string {
   switch (status) {
     case 'checking':
-      return 'AI入力補助を利用できるか確認しています。';
+      return '端末内AIの利用可否を確認しています。';
     case 'ready':
-      return '写真を外部送信せず、端末内で食事メモの候補を作成できます。';
+      return '撮影後や詳細編集で、端末内の3モデルから候補を提案します。既定では写真を外部送信しません。';
     default:
       return 'この端末・ビルドでは現在 AI 入力補助を利用できません。';
   }

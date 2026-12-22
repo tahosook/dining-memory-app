@@ -4,9 +4,9 @@ import {
   cleanupOrphanedDualMediaPipeModel,
   cleanupRetiredMediaPipeModels,
   getMediaPipeModelStatusForModel,
-  getMediaPipeStaticImageAvailability,
+  getMediaPipeMultiModelAvailability,
   MEDIAPIPE_CLASSIFIER_MODELS,
-  type MealInputAssistRuntimeAvailability,
+  type MediaPipeMultiModelAvailability,
 } from '../../ai/mealInputAssist';
 import { AppSettingsService } from '../../database/services/AppSettingsService';
 import { sanitizeLogObject } from '../../utils/logSanitizer';
@@ -22,7 +22,7 @@ export function useSettingsAiInputAssist() {
   const [aiInputAssistEnabled, setAiInputAssistEnabled] = useState(false);
   const [aiInputAssistLoading, setAiInputAssistLoading] = useState(true);
   const [mediaPipeRuntimeAvailability, setMediaPipeRuntimeAvailability] =
-    useState<MealInputAssistRuntimeAvailability | null>(null);
+    useState<MediaPipeMultiModelAvailability | null>(null);
   const [localAiRuntimeStatusLoading, setLocalAiRuntimeStatusLoading] = useState(true);
 
   const loadAiInputAssistSetting = useCallback(async () => {
@@ -46,7 +46,7 @@ export function useSettingsAiInputAssist() {
       await AppSettingsService.migrateLegacyMediaPipeModelSettings().catch(() => false);
       await cleanupRetiredMediaPipeModels().catch(() => {});
 
-      const nextMediaPipeAvailability = await getMediaPipeStaticImageAvailability().catch(
+      const nextMediaPipeAvailability = await getMediaPipeMultiModelAvailability().catch(
         () => null
       );
       setMediaPipeRuntimeAvailability(nextMediaPipeAvailability);
@@ -98,7 +98,7 @@ export function useSettingsAiInputAssist() {
   const aiAssistSwitchDisabled = aiInputAssistLoading || !runtimeReady;
   const aiAssistDisabledReason =
     aiAssistState === 'checking'
-      ? '状態を確認しています。'
+      ? null
       : !runtimeReady
         ? ((mediaPipeRuntimeAvailability?.kind === 'unavailable'
             ? mediaPipeRuntimeAvailability.reason

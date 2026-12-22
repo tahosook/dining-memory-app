@@ -96,6 +96,7 @@ export function MediaPipeDevSection({
           <TouchableOpacity
             style={[
               settingsStyles.actionButton,
+              settingsStyles.actionRowButton,
               mediaPipeActionState !== 'idle' ? settingsStyles.actionButtonDisabled : null,
             ]}
             onPress={() => onDownload('install')}
@@ -112,6 +113,7 @@ export function MediaPipeDevSection({
           <TouchableOpacity
             style={[
               settingsStyles.actionButton,
+              settingsStyles.actionRowButton,
               mediaPipeActionState !== 'idle' ? settingsStyles.actionButtonDisabled : null,
             ]}
             onPress={() => onDownload('redownload')}

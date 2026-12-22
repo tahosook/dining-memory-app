@@ -65,6 +65,12 @@ export const settingsStyles = StyleSheet.create({
   runtimeStatusBadgeUnavailable: {
     backgroundColor: '#fde5e5',
   },
+  runtimeStatusBadgeNeutral: {
+    backgroundColor: '#eef0f2',
+  },
+  runtimeStatusBadgeWarning: {
+    backgroundColor: '#fff3cd',
+  },
   runtimeStatusBadgeText: {
     fontSize: 12,
     fontWeight: '700',
@@ -106,11 +112,13 @@ export const settingsStyles = StyleSheet.create({
     marginTop: 8,
   },
   actionButton: {
-    flex: 1,
     backgroundColor: Colors.primary,
     borderRadius: 10,
     paddingVertical: 12,
     alignItems: 'center',
+  },
+  actionRowButton: {
+    flex: 1,
   },
   actionButtonDisabled: {
     opacity: 0.6,
