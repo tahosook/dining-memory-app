@@ -16,6 +16,7 @@ const {
   parseJestResults,
   parsePythonTestLog,
   parseKotlinJunitDir,
+  fetchWorkflowArtifacts,
   renderVerificationSummaryMarkdown,
   upsertStickyPrComment,
 } = require('../scripts/lib/build-verification-summary.cjs') as {
@@ -47,6 +48,18 @@ const {
     errors: number;
     skipped: number;
   } | null;
+  fetchWorkflowArtifacts: (opts: {
+    token?: string;
+    repository?: string;
+    runId?: string | number;
+    serverUrl?: string;
+    apiBaseUrl?: string;
+    fetchImpl?: typeof fetch;
+  }) => Promise<{
+    status: 'ok' | 'unavailable';
+    artifacts: Array<{ id: number; name: string; url: string }>;
+    reason: string;
+  }>;
   renderVerificationSummaryMarkdown: (input: Record<string, unknown>) => string;
   upsertStickyPrComment: (opts: {
     token: string;
@@ -103,13 +116,24 @@ describe('build-verification-summary.cjs', () => {
       expect(result.blocks).toEqual(['A', 'B', 'C']);
     });
 
-    test('classifies camera, MediaPipe, release build, and OTA config as Tier 3 with exact blocks', () => {
+    test.each(['app.json', 'app.config.ts', 'fingerprint.config.js', '.fingerprintignore'])(
+      'classifies %s alone as Tier 2 (build config) without requiring Block D',
+      file => {
+        const result = classifyVerificationTier({ changedFiles: [file] });
+        expect(result.tier).toBe('Tier 2');
+        expect(result.deviceCheckRequired).toBe(true);
+        expect(result.blocks).toEqual(['A', 'B', 'C']);
+        expect(result.blocks).not.toContain('D');
+      }
+    );
+
+    test('classifies camera, MediaPipe, release build, and OTA apply paths as Tier 3 with exact blocks', () => {
       const result = classifyVerificationTier({
         changedFiles: [
           'src/media/photoExif.ts',
           'android/app/src/main/java/com/tahosook/diningmemory/MediaPipeMealInputAssistModule.kt',
           'android/app/build.gradle',
-          'app.json',
+          'src/hooks/settings/useSettingsOtaUpdate.ts',
         ],
       });
       expect(result.tier).toBe('Tier 3');
@@ -216,7 +240,18 @@ describe('build-verification-summary.cjs', () => {
           bundle_bytes: 4592640,
           asset_count: 36,
         },
-        availableArtifacts: ['static-analysis-summary', 'test-summary', 'ota-rehearsal-summary'],
+        artifactLinks: [
+          {
+            id: 102,
+            name: 'static-analysis-summary',
+            url: 'https://github.com/owner/repo/actions/runs/123/artifacts/102',
+          },
+          {
+            id: 101,
+            name: 'ota-rehearsal-summary',
+            url: 'https://github.com/owner/repo/actions/runs/123/artifacts/101',
+          },
+        ],
       });
 
       expect(md.startsWith(STICKY_MARKER)).toBe(true);
@@ -224,7 +259,12 @@ describe('build-verification-summary.cjs', () => {
       expect(md).not.toContain('> [!IMPORTANT]');
       expect(md).toContain('56/56 suites, 786/786 passed');
       expect(md).toContain('de479618...');
-      expect(md).toContain('`ota-rehearsal-summary`');
+      expect(md).toContain(
+        '[ota-rehearsal-summary](https://github.com/owner/repo/actions/runs/123/artifacts/101)'
+      );
+      expect(md).toContain(
+        '[static-analysis-summary](https://github.com/owner/repo/actions/runs/123/artifacts/102)'
+      );
       expect(md).toContain('https://github.com/owner/repo/actions/runs/123');
     });
 
@@ -259,7 +299,13 @@ describe('build-verification-summary.cjs', () => {
           configuration_txt_exists: true,
         },
         otaSummary: null,
-        availableArtifacts: ['android-release-verify-metadata'],
+        artifactLinks: [
+          {
+            id: 201,
+            name: 'android-release-verify-metadata',
+            url: 'https://github.com/owner/repo/actions/runs/456/artifacts/201',
+          },
+        ],
       });
 
       expect(md).toContain('> [!IMPORTANT]');
@@ -287,6 +333,81 @@ describe('build-verification-summary.cjs', () => {
       expect(md).toContain('**未判定**');
       expect(md).toContain('手動確認要');
       expect(md).not.toContain('**Tier 1**');
+    });
+
+    test('renders explicit unavailable text instead of unlinked artifact names when metadata fetch fails', () => {
+      const md = renderVerificationSummaryMarkdown({
+        commitSha: 'abcdef1234567890',
+        jobResults: {
+          staticAnalysis: 'success',
+          test: 'success',
+          nativeBuild: 'success',
+        },
+        staticSummary: {
+          changed_files: ['docs/index.md'],
+          gates: { pr_gates: 'success', docs: 'success' },
+        },
+        artifactLinks: [],
+        artifactsUnavailable: true,
+        artifactsUnavailableReason: 'HTTP 403',
+      });
+
+      expect(md).toContain('- Artifacts: 取得不可（HTTP 403）');
+      expect(md).not.toContain('`static-analysis-summary`');
+    });
+  });
+
+  describe('fetchWorkflowArtifacts', () => {
+    test('returns sorted artifact links across pagination', async () => {
+      const page1 = Array.from({ length: 100 }, (_, i) => ({
+        id: i + 1,
+        name: `z-artifact-${String(i).padStart(3, '0')}`,
+        expired: false,
+      }));
+      const page2 = [
+        { id: 501, name: 'a-first', expired: false },
+        { id: 502, name: 'expired-one', expired: true },
+      ];
+      const mockFetch = (async (url: string) => {
+        if (new URL(url).searchParams.get('page') === '1') {
+          return new Response(JSON.stringify({ artifacts: page1 }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ artifacts: page2 }), { status: 200 });
+      }) as unknown as typeof fetch;
+
+      const res = await fetchWorkflowArtifacts({
+        token: 'fake-token',
+        repository: 'tahosook/dining-memory-app',
+        runId: 12345,
+        fetchImpl: mockFetch,
+      });
+
+      expect(res.status).toBe('ok');
+      expect(res.artifacts).toHaveLength(101);
+      expect(res.artifacts[0]).toEqual({
+        id: 501,
+        name: 'a-first',
+        url: 'https://github.com/tahosook/dining-memory-app/actions/runs/12345/artifacts/501',
+      });
+    });
+
+    test('returns unavailable when API responds non-OK or parameters are missing', async () => {
+      const missing = await fetchWorkflowArtifacts({
+        token: '',
+        repository: 'tahosook/dining-memory-app',
+        runId: 12345,
+      });
+      expect(missing.status).toBe('unavailable');
+
+      const mockFetch = (async () =>
+        new Response('forbidden', { status: 403 })) as unknown as typeof fetch;
+      const forbidden = await fetchWorkflowArtifacts({
+        token: 'fake-token',
+        repository: 'tahosook/dining-memory-app',
+        runId: 12345,
+        fetchImpl: mockFetch,
+      });
+      expect(forbidden).toEqual({ status: 'unavailable', artifacts: [], reason: 'HTTP 403' });
     });
   });
 

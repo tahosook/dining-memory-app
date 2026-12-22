@@ -42,12 +42,8 @@ const TIER3_BLOCK_RULES = [
   },
   {
     block: 'D',
-    label: 'EAS Update (OTA) 設定・適用',
+    label: 'EAS Update (OTA) 実配信・適用',
     patterns: [
-      /^app\.json$/,
-      /^app\.config\./,
-      /^fingerprint\.config\./,
-      /^\.fingerprintignore$/,
       /^android\/app\/src\/main\/res\/values\/strings\.xml$/,
       /^android\/app\/src\/main\/AndroidManifest\.xml$/,
       /^src\/hooks\/settings\/useSettingsOtaUpdate\.ts$/,
@@ -57,6 +53,10 @@ const TIER3_BLOCK_RULES = [
 
 const TIER2_PATTERNS = [
   /^android\//,
+  /^app\.json$/,
+  /^app\.config\./,
+  /^fingerprint\.config\./,
+  /^\.fingerprintignore$/,
   /^babel\.config\./,
   /^metro\.config\./,
   /^eas\.json$/,
@@ -259,7 +259,9 @@ function renderVerificationSummaryMarkdown({
   nativeMeta = null,
   releaseSummary = null,
   otaSummary = null,
-  availableArtifacts = [],
+  artifactLinks = null,
+  artifactsUnavailable = false,
+  artifactsUnavailableReason = '',
 }) {
   const hasStaticSummary = Boolean(staticSummary && Array.isArray(staticSummary.changed_files));
   const changedFiles = hasStaticSummary ? staticSummary.changed_files : [];
@@ -395,14 +397,26 @@ function renderVerificationSummaryMarkdown({
   if (runUrl) {
     lines.push(`- Workflow Run: [Actions 実行ページ](${runUrl})`);
   }
-  if (availableArtifacts.length > 0) {
-    lines.push(
-      `- Artifacts: ${availableArtifacts
+  const validArtifactLinks = Array.isArray(artifactLinks)
+    ? artifactLinks
+        .filter(
+          a =>
+            a &&
+            typeof a.name === 'string' &&
+            a.name.trim() !== '' &&
+            typeof a.url === 'string' &&
+            a.url.trim() !== ''
+        )
         .slice()
-        .sort()
-        .map(name => `\`${name}\``)
-        .join(', ')}`
+        .sort((a, b) => a.name.localeCompare(b.name))
+    : [];
+  if (validArtifactLinks.length > 0) {
+    lines.push(
+      `- Artifacts: ${validArtifactLinks.map(a => `[${a.name}](${a.url})`).join(', ')}`
     );
+  } else if (artifactsUnavailable) {
+    const suffix = artifactsUnavailableReason ? `（${artifactsUnavailableReason}）` : '';
+    lines.push(`- Artifacts: 取得不可${suffix}`);
   } else {
     lines.push('- Artifacts: なし');
   }
@@ -412,6 +426,71 @@ function renderVerificationSummaryMarkdown({
   );
 
   return lines.join('\n') + '\n';
+}
+
+async function fetchWorkflowArtifacts({
+  token,
+  repository,
+  runId,
+  serverUrl = 'https://github.com',
+  apiBaseUrl = 'https://api.github.com',
+  fetchImpl = globalThis.fetch,
+}) {
+  if (!token || !repository || !runId) {
+    return { status: 'unavailable', artifacts: [], reason: 'metadata 取得パラメータ不足' };
+  }
+  const [owner, repo] = repository.split('/');
+  if (!owner || !repo) {
+    return { status: 'unavailable', artifacts: [], reason: 'repository 形式不正' };
+  }
+
+  const normalizedServer = serverUrl.replace(/\/+$/, '');
+  const normalizedApiBase = apiBaseUrl.replace(/\/+$/, '');
+  const headers = {
+    Authorization: `Bearer ${token}`,
+    Accept: 'application/vnd.github+json',
+    'User-Agent': 'dining-memory-ci-summary',
+  };
+
+  const artifacts = [];
+  let page = 1;
+  try {
+    while (true) {
+      const url = `${normalizedApiBase}/repos/${owner}/${repo}/actions/runs/${runId}/artifacts?per_page=100&page=${page}`;
+      const res = await fetchImpl(url, { method: 'GET', headers });
+      if (!res.ok) {
+        return {
+          status: 'unavailable',
+          artifacts: [],
+          reason: `HTTP ${res.status}`,
+        };
+      }
+      const data = await res.json();
+      const batch = Array.isArray(data?.artifacts) ? data.artifacts : null;
+      if (!batch) {
+        return { status: 'unavailable', artifacts: [], reason: 'レスポンス形式不正' };
+      }
+      for (const item of batch) {
+        if (!item || item.expired || !item.id || !item.name) {
+          continue;
+        }
+        artifacts.push({
+          id: Number(item.id),
+          name: String(item.name),
+          url: `${normalizedServer}/${owner}/${repo}/actions/runs/${runId}/artifacts/${item.id}`,
+        });
+      }
+      if (batch.length < 100) {
+        break;
+      }
+      page += 1;
+    }
+  } catch {
+    return { status: 'unavailable', artifacts: [], reason: 'API 通信失敗' };
+  }
+
+  artifacts.sort((a, b) => a.name.localeCompare(b.name));
+  return { status: 'ok', artifacts, reason: '' };
 }
 
 async function upsertStickyPrComment({
@@ -548,12 +627,31 @@ async function main() {
   );
 
   const availableArtifacts = collectAvailableArtifacts(artifactsDir);
-
   const commitSha = process.env.COMMIT_SHA || '';
   const serverUrl = (process.env.GITHUB_SERVER_URL || 'https://github.com').replace(/\/+$/, '');
+  const apiBaseUrl = (process.env.GITHUB_API_URL || 'https://api.github.com').replace(/\/+$/, '');
   const repository = process.env.GITHUB_REPOSITORY || '';
+  const token = process.env.GH_TOKEN || '';
+  const runId = process.env.GITHUB_RUN_ID || '';
   const checklistUrl =
     repository && commitSha ? `${serverUrl}/${repository}/blob/${commitSha}/${CHECKLIST_PATH}` : '';
+
+  const artifactResult = await fetchWorkflowArtifacts({
+    token,
+    repository,
+    runId,
+    serverUrl,
+    apiBaseUrl,
+  });
+  const artifactsUnavailable =
+    artifactResult.status !== 'ok' ||
+    (artifactResult.artifacts.length === 0 && availableArtifacts.length > 0);
+  const artifactsUnavailableReason =
+    artifactResult.status !== 'ok'
+      ? artifactResult.reason
+      : availableArtifacts.length > 0 && artifactResult.artifacts.length === 0
+        ? 'API 応答に artifact metadata なし'
+        : '';
 
   const markdown = renderVerificationSummaryMarkdown({
     commitSha,
@@ -569,7 +667,9 @@ async function main() {
     nativeMeta,
     releaseSummary,
     otaSummary,
-    availableArtifacts,
+    artifactLinks: artifactResult.artifacts,
+    artifactsUnavailable,
+    artifactsUnavailableReason,
   });
 
   if (opts.outputPath) {
@@ -608,6 +708,7 @@ module.exports = {
   parseJestResults,
   parsePythonTestLog,
   parseKotlinJunitDir,
+  fetchWorkflowArtifacts,
   renderVerificationSummaryMarkdown,
   upsertStickyPrComment,
 };
