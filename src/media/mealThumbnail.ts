@@ -39,17 +39,11 @@ const inFlightMealMap = new Map<string, Promise<string | null>>();
 const taskQueue: QueueTask[] = [];
 const idleWaiters: Array<() => void> = [];
 let activeTaskCount = 0;
-let totalInFlightTaskCount = 0;
 let totalInFlightMealLookups = 0;
 let queueEpoch = 0;
 
 function isQueueIdle(): boolean {
-  return (
-    taskQueue.length === 0 &&
-    activeTaskCount === 0 &&
-    totalInFlightTaskCount === 0 &&
-    totalInFlightMealLookups === 0
-  );
+  return taskQueue.length === 0 && activeTaskCount === 0 && totalInFlightMealLookups === 0;
 }
 
 function notifyIfIdle(): void {
@@ -71,7 +65,6 @@ function pumpQueue() {
 
     const taskEpoch = queueEpoch;
     activeTaskCount += 1;
-    totalInFlightTaskCount += 1;
     nextTask
       .run()
       .then(nextTask.resolve)
@@ -83,13 +76,12 @@ function pumpQueue() {
         nextTask.resolve(null);
       })
       .finally(() => {
-        totalInFlightTaskCount -= 1;
+        activeTaskCount -= 1;
         if (taskEpoch === queueEpoch) {
-          activeTaskCount -= 1;
           inFlightGenerationMap.delete(nextTask.generationKey);
           unregisterInFlightThumbnailGeneration(nextTask.generationKey);
-          pumpQueue();
         }
+        pumpQueue();
         notifyIfIdle();
       });
   }
@@ -369,6 +361,5 @@ export function __clearThumbnailQueueForTest(): void {
   inFlightGenerationMap.clear();
   inFlightMealMap.clear();
   clearInFlightThumbnailRegistry();
-  activeTaskCount = 0;
   notifyIfIdle();
 }

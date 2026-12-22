@@ -947,7 +947,7 @@ describe('mealThumbnail', () => {
       expect(idleResolved).toBe(true);
     });
 
-    test('stale task finishing after __clearThumbnailQueueForTest does not corrupt concurrency limit', async () => {
+    test('stale task finishing after __clearThumbnailQueueForTest keeps global concurrency within limit', async () => {
       const resolvers: Array<
         (value: { uri: string; path: string; width: number; height: number }) => void
       > = [];
@@ -955,14 +955,19 @@ describe('mealThumbnail', () => {
       const staleStarted = new Promise<void>(resolve => {
         markStaleStarted = resolve;
       });
-      let currentActive = 0;
-      let maxActiveAfterClear = 0;
+      let currentActiveOverall = 0;
+      let maxActiveOverall = 0;
 
       // First task (pre-clear) hangs until manually resolved after clear.
       (ImageResizer.createResizedImage as jest.Mock).mockImplementationOnce(
         () =>
           new Promise(resolve => {
-            resolvers.push(resolve);
+            currentActiveOverall += 1;
+            maxActiveOverall = Math.max(maxActiveOverall, currentActiveOverall);
+            resolvers.push(value => {
+              currentActiveOverall -= 1;
+              resolve(value);
+            });
             markStaleStarted();
           })
       );
@@ -984,23 +989,29 @@ describe('mealThumbnail', () => {
       await Promise.resolve();
       expect(idleAfterClearResolved).toBe(false);
 
-      // Track concurrency strictly for post-clear tasks.
+      // Track total concurrency across BOTH pre-clear and post-clear tasks.
       (ImageResizer.createResizedImage as jest.Mock).mockImplementation(async (uri: string) => {
-        currentActive += 1;
-        maxActiveAfterClear = Math.max(maxActiveAfterClear, currentActive);
+        currentActiveOverall += 1;
+        maxActiveOverall = Math.max(maxActiveOverall, currentActiveOverall);
         await new Promise(resolve => setTimeout(resolve, 15));
-        currentActive -= 1;
+        currentActiveOverall -= 1;
         return { uri: `${uri}.resized.jpg`, path: `${uri}.resized.jpg`, width: 320, height: 240 };
       });
 
-      // Start 1 post-clear task first, then resolve the stale task from the previous epoch.
+      // Enqueue 4 post-clear tasks WHILE the stale task is still occupying 1 slot.
       (MealService.getMealById as jest.Mock).mockImplementation(async (id: string) =>
         createMockMeal({ id, photo_path: `file:///docs/${id}.jpg` })
       );
       const t1 = ensureMealThumbnail('m1', 'file:///docs/m1.jpg');
-      await Promise.resolve();
+      const t2 = ensureMealThumbnail('m2', 'file:///docs/m2.jpg');
+      const t3 = ensureMealThumbnail('m3', 'file:///docs/m3.jpg');
+      const t4 = ensureMealThumbnail('m4', 'file:///docs/m4.jpg');
+      await new Promise(resolve => setTimeout(resolve, 5));
 
-      // Resolving stale task must NOT decrement activeTaskCount below actual post-clear count.
+      // Even with staleTask still active + 4 post-clear tasks queued, total concurrency must be <= 2.
+      expect(maxActiveOverall).toBeLessThanOrEqual(MAX_CONCURRENT_THUMBNAILS);
+
+      // Resolve stale task; freed slot must pump the remaining queued post-clear tasks.
       resolvers[0]({
         uri: 'file:///tmp/stale-resized.jpg',
         path: '/tmp/stale-resized.jpg',
@@ -1009,14 +1020,11 @@ describe('mealThumbnail', () => {
       });
       await staleTask;
 
-      const t2 = ensureMealThumbnail('m2', 'file:///docs/m2.jpg');
-      const t3 = ensureMealThumbnail('m3', 'file:///docs/m3.jpg');
-      const t4 = ensureMealThumbnail('m4', 'file:///docs/m4.jpg');
       await Promise.all([t1, t2, t3, t4]);
       await idleAfterClear;
 
       expect(idleAfterClearResolved).toBe(true);
-      expect(maxActiveAfterClear).toBeLessThanOrEqual(MAX_CONCURRENT_THUMBNAILS);
+      expect(maxActiveOverall).toBeLessThanOrEqual(MAX_CONCURRENT_THUMBNAILS);
     });
   });
 });
