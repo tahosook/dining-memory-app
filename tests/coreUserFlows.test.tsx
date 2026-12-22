@@ -158,12 +158,6 @@ jest.mock('../src/ai/mealInputAssist/mediapipeStaticImageTypes', () => {
   };
 });
 
-// Mock only background thumbnail resize scheduling to avoid stray async work in Jest.
-jest.mock('../src/media/mealThumbnail', () => ({
-  requestMealThumbnail: jest.fn(),
-  requestMealThumbnails: jest.fn(),
-}));
-
 jest.mock('expo-media-library', () => ({
   Asset: { create: jest.fn(async () => ({ id: 'mock-asset-id' })) },
   Album: {
@@ -178,6 +172,7 @@ jest.mock('expo-media-library', () => ({
 import RootNavigator from '../src/navigation/RootNavigator';
 import { MealService } from '../src/database/services/MealService';
 import { resetInMemoryDatabase } from '../src/database/services/localDatabase';
+import { __clearThumbnailQueueForTest } from '../src/media/mealThumbnail';
 
 function makePermission(
   overrides: Partial<PermissionResponse> & Pick<PermissionResponse, 'granted' | 'status'>
@@ -194,6 +189,7 @@ describe('Core User Flows (real RootNavigator & real screens)', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    __clearThumbnailQueueForTest();
     resetInMemoryDatabase();
     mockFiles.clear();
     mockUuidSeq = 0;
@@ -226,6 +222,7 @@ describe('Core User Flows (real RootNavigator & real screens)', () => {
   });
 
   afterEach(() => {
+    __clearThumbnailQueueForTest();
     alertSpy.mockRestore();
   });
 
@@ -260,6 +257,12 @@ describe('Core User Flows (real RootNavigator & real screens)', () => {
     const savedMeals = await MealService.getRecentMeals(10);
     expect(savedMeals).toHaveLength(1);
     const mealId = savedMeals[0].id;
+
+    // Verify real mealThumbnail queue runs after save and persists photo_thumbnail_path in DB.
+    await waitFor(async () => {
+      const mealWithThumb = await MealService.getMealById(mealId);
+      expect(mealWithThumb?.photo_thumbnail_path).toMatch(/-thumb\.jpg$/);
+    });
 
     // 4. Verify Stats tab reflects the newly saved takeout meal.
     await act(async () => {
@@ -338,9 +341,14 @@ describe('Core User Flows (real RootNavigator & real screens)', () => {
       fireEvent.press(screen.getByTestId('save-meal-button'));
     });
 
-    // 2. Arrives at Records with the newly saved homemade meal.
+    // 2. Arrives at Records with the newly saved homemade meal and background thumbnail persisted.
     expect(await screen.findByText('親子丼')).toBeTruthy();
     expect(screen.getByText('自家製')).toBeTruthy();
+    await waitFor(async () => {
+      const saved = await MealService.getRecentMeals(10);
+      expect(saved).toHaveLength(1);
+      expect(saved[0].photo_thumbnail_path).toMatch(/-thumb\.jpg$/);
+    });
 
     // 3. Stats reflects 100% homemade.
     await act(async () => {
