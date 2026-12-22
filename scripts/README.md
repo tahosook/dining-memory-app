@@ -1,7 +1,7 @@
 # Scripts Catalog (scripts/)
 
 ## Meta
-- Purpose: `scripts/` 配下に実在する全スクリプト群（MediaPipe 関連 32 本および共通・ツール 18 本、計 50 本）の役割、入出力、実行例、および対応テストスイートを一覧化するカタログ。
+- Purpose: `scripts/` 配下に実在する全スクリプト群（MediaPipe 関連 32 本および共通・ツール 19 本、計 51 本）の役割、入出力、実行例、および対応テストスイートを一覧化するカタログ。
 - Audience: ML/パイプライン開発者、保守者、AI エージェント。
 - Update trigger: `scripts/` 配下にスクリプトやテストを追加・変更・削除したとき。
 - Related docs: [docs/engineering/mediapipe-overview.md](../docs/engineering/mediapipe-overview.md), [docs/engineering/context-map.md](../docs/engineering/context-map.md), [docs/engineering/golden-test-set-v2-specification.md](../docs/engineering/golden-test-set-v2-specification.md)
@@ -10,7 +10,7 @@
 
 ## 1. 概要
 
-`scripts/` には、MediaPipe 食事分類モデルの学習・評価・配布、疑似ラベルのブラインド監査・採用、データセット検証、ラベル探索、および食事分類刷新（Step 1 & Step 2）を行うためのスクリプト群（計 32 本）と、プロジェクト共通の CI・ガバナンス・ビルド・保守・分析用スクリプト群（計 18 本）の合計 50 本が配置されています。
+`scripts/` には、MediaPipe 食事分類モデルの学習・評価・配布、疑似ラベルのブラインド監査・採用、データセット検証、ラベル探索、および食事分類刷新（Step 1 & Step 2）を行うためのスクリプト群（計 32 本）と、プロジェクト共通の CI・ガバナンス・ビルド・保守・分析用スクリプト群（計 19 本）の合計 51 本が配置されています。
 
 ---
 
@@ -90,7 +90,7 @@
 
 ---
 
-## 3. プロジェクト共通 / ガバナンス / ビルド / ツール関連スクリプト (参考・18 本)
+## 3. プロジェクト共通 / ガバナンス / ビルド / ツール関連スクリプト (参考・19 本)
 
 | スクリプト名 | 役割 / 責務 | 主要な用途 | 実行コマンド例 |
 |---|---|---|---|
@@ -106,6 +106,7 @@
 | `check-docs.cjs` | Canonical docs 実在確認、内部相対リンク切れ、退役仕様語・ツール中立性違反を機械的検査する。 | CI (`npm run check:docs`) | `node ./scripts/check-docs.cjs` |
 | `check-react-versions.cjs` | `react` と `react-dom` のバージョン一致を機械的検査する。 | CI (`npm run check:react-versions`) | `node ./scripts/check-react-versions.cjs` |
 | `build-android-release.sh` | Android リリース APK のビルド・同梱 4 モデル SHA-256 検証・`runtimeVersion` / `assets/fingerprint` 検証を行う。 | ローカル / CI ビルド (`npm run build:android:release`) | `bash ./scripts/build-android-release.sh` |
+| `lib/summarize-android-release.cjs` | `build-android-release.sh` の出力から非機密メタデータ（ABI・バージョン・`runtime_version`・APK/mapping サイズ・SHA-256）のみを抽出し、`release-verify-summary.json` と `$GITHUB_STEP_SUMMARY` を生成する。 | CI `native-build` / `android-release-verify.yml` (`summarizeAndroidRelease.test.ts` 対応) | `node ./scripts/lib/summarize-android-release.cjs --artifact-dir <dir>` |
 | `install-android-artifact.sh` | ビルドした Android APK を adb 経由で実機にインストールする。 | ローカル実機検証 (`npm run install:android:release`) | `bash ./scripts/install-android-artifact.sh` |
 | `benchmark-android-photo-save.sh` | Android 実機環境における写真保存パイプラインのプロファイリングを実行する。 | パフォーマンス評価 | `bash ./scripts/benchmark-android-photo-save.sh` |
 | `benchmarks/benchmark-meals-query.ts` | `searchMeals` 等の SQLite ページネーション（OFFSET vs Keyset）および複合インデックスのクエリプラン・実行時間をベンチマーク測定する。 | DB クエリ性能評価 (`docs/notes/pagination-index-benchmark-report.md` 参照) | `npx ts-node scripts/benchmarks/benchmark-meals-query.ts` |
