@@ -976,6 +976,14 @@ describe('mealThumbnail', () => {
       // Clear while staleTask is still in flight.
       __clearThumbnailQueueForTest();
 
+      // Idle wait must still wait for the stale in-flight task from the previous epoch.
+      let idleAfterClearResolved = false;
+      const idleAfterClear = __waitForThumbnailQueueIdleForTest().then(() => {
+        idleAfterClearResolved = true;
+      });
+      await Promise.resolve();
+      expect(idleAfterClearResolved).toBe(false);
+
       // Track concurrency strictly for post-clear tasks.
       (ImageResizer.createResizedImage as jest.Mock).mockImplementation(async (uri: string) => {
         currentActive += 1;
@@ -1005,8 +1013,9 @@ describe('mealThumbnail', () => {
       const t3 = ensureMealThumbnail('m3', 'file:///docs/m3.jpg');
       const t4 = ensureMealThumbnail('m4', 'file:///docs/m4.jpg');
       await Promise.all([t1, t2, t3, t4]);
-      await __waitForThumbnailQueueIdleForTest();
+      await idleAfterClear;
 
+      expect(idleAfterClearResolved).toBe(true);
       expect(maxActiveAfterClear).toBeLessThanOrEqual(MAX_CONCURRENT_THUMBNAILS);
     });
   });
