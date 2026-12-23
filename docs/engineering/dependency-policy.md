@@ -243,9 +243,9 @@ npm run build:android:debug
     - `npm run lint`
     - `npm run format:check`
     - `npm run check:expo-doctor` (**条件付き非ブロッキング警告**: `npm ci` 後に `scripts/lib/check-native-changes.cjs --mode ci` でネイティブ／Expo 構成変更または CI ワークフロー変更が検出された場合のみ実行し、`continue-on-error: true` で必須チェック `static-analysis` を落とさずに `::warning::`＋Step Summary へ出力。純粋 JS の Dependabot PR や通常 JS/TS 変更時はスキップし、`main` push 時も `github.event.before..github.sha` で push 全体を比較して同条件判定、`github.event.before` が空・ゼロ SHA や対象コミットが取得不能な場合は fail-safe で実行)
-- **月次定期棚卸しワークフロー (`.github/workflows/expo-doctor.yml`)**:
-  - `schedule`（毎月 1 日 `0 0 * * *` = 09:00 JST）および `workflow_dispatch` で `npm run check:expo-doctor` を独立実行（`permissions: contents: read`、Branch Protection / Ruleset の必須チェック対象外）。
-  - 失敗時は GitHub Actions 標準通知と Step Summary で可視化する。同一 SDK 内のパッチ差異のみであれば、都度単独 PR を作らず **脆弱性 Alert（Dependabot Alerts）・不具合修正・APK 再ビルド（`npm run release:android`）・Expo SDK アップグレード時** にまとめて追従要否を判断する。
+- **週次定期棚卸しワークフロー (`.github/workflows/expo-doctor.yml`)**:
+  - `schedule`（毎週月曜 `15 0 * * 1` UTC = 09:15 JST、Dependabot `npm` および日次同期 `09:00 JST` と 15 分ずらし）および `workflow_dispatch` で `npm run check:expo-doctor` を独立実行（`permissions: contents: read`、Branch Protection / Ruleset の必須チェック対象外）。
+  - `Run Expo Doctor` ステップのみ `continue-on-error: true` の **非ブロッキング警告** とし（`npm ci` 等のセットアップ失敗は通常どおり失敗）、不整合検出時は `::warning::` アノテーションと Step Summary（検出項目の抜粋＋対応方針）で可視化する。ジョブ自体は緑（Success）で完了するため workflow-failure メール通知は飛ばず、月曜朝の Dependabot PR 確認導線と合わせて参照する。同一 SDK 内のパッチ差異のみであれば、都度単独 PR を作らず **脆弱性 Alert（Dependabot Alerts）・不具合修正・APK 再ビルド（`npm run release:android`）・Expo SDK アップグレード時** にまとめて追従要否を判断する。
 - **ローカルでの `check:expo-doctor` 必須実行イベント**:
   - `npm run verify`（決定論的 9 ゲート）からは分離し、以下の重要イベント時にのみローカル必須確認とする（構造エラー・メジャー不整合は即解消、パッチ差異のみは記録の上で上記タイミングに集約可能）:
     1. Expo SDK メジャーアップグレード時（上記 15-Step Protocol に従い `npx expo install --fix` 含め解消）
