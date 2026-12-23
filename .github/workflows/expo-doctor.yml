@@ -1,9 +1,10 @@
-name: Expo Doctor Monthly Audit
+name: Expo Doctor Weekly Audit
 
 on:
   schedule:
-    # Run monthly on the 1st at 00:00 UTC (09:00 JST)
-    - cron: '0 0 1 * *'
+    # Run weekly on Monday at 00:15 UTC (09:15 JST), staggered 15 minutes after
+    # Dependabot npm (09:00 JST) and daily sync-github-status (09:00 JST).
+    - cron: '15 0 * * 1'
   workflow_dispatch:
 
 concurrency:
@@ -30,15 +31,49 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run Expo Doctor
-        run: npm run check:expo-doctor
+      - name: Run Expo Doctor (non-blocking)
+        id: expo_doctor
+        continue-on-error: true
+        shell: bash
+        env:
+          NO_COLOR: '1'
+        run: |
+          set -o pipefail
+          npm run check:expo-doctor 2>&1 | tee "${{ runner.temp }}/expo-doctor.log"
 
-      - name: Summarize Expo Doctor findings on failure
-        if: failure()
+      - name: Report Expo Doctor warning (non-blocking)
+        if: steps.expo_doctor.outcome == 'failure'
+        shell: bash
+        env:
+          LOG_FILE: ${{ runner.temp }}/expo-doctor.log
+        run: |
+          echo "::warning title=Expo Doctor Weekly Audit (non-blocking)::expo-doctor reported issues. Review the Step Summary and step log to separate structural/SDK mismatches from same-SDK patch advisories (patch updates are batched on vulnerability alerts, bug fixes, APK rebuilds, or SDK upgrades)."
+          {
+            echo "### Expo Doctor Weekly Audit Warning (Non-blocking)"
+            echo ""
+            echo "- \`npm run check:expo-doctor\` exited with non-zero status, but this workflow remains green because the scheduled audit is configured as a non-blocking warning."
+            echo "- Review the \`Run Expo Doctor (non-blocking)\` step output to separate structural/SDK mismatches from same-SDK patch advisories."
+            echo "- Patch alignments do not require an immediate standalone PR unless triggered by a Dependabot security alert, bug fix, planned APK rebuild, or Expo SDK upgrade (see \`docs/engineering/dependency-policy.md\`)."
+            echo "- Note: Because the job completes with success (warning annotation only), GitHub Actions does not send a workflow-failure email notification."
+            if [ -f "$LOG_FILE" ]; then
+              EXCERPT="$(grep -E '^[[:space:]]*(✖|Check failed|Advice:|Expected |Found |Major version |Minor version |Patch version )' "$LOG_FILE" | head -n 30 || true)"
+              if [ -n "$EXCERPT" ]; then
+                echo ""
+                echo "#### Detected Findings Excerpt"
+                echo ""
+                echo '```text'
+                printf '%s\n' "$EXCERPT"
+                echo '```'
+              fi
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Summarize Expo Doctor success
+        if: steps.expo_doctor.outcome == 'success'
+        shell: bash
         run: |
           {
-            echo "### Expo Doctor Monthly Audit Failed"
+            echo "### Expo Doctor Weekly Audit Passed"
             echo ""
-            echo "- Review the \`Run Expo Doctor\` step output to separate structural/SDK mismatches from same-SDK patch advisories."
-            echo "- Patch alignments do not require an immediate standalone PR unless triggered by a Dependabot security alert, bug fix, planned APK rebuild, or Expo SDK upgrade (see \`docs/engineering/dependency-policy.md\`)."
+            echo "- All \`npm run check:expo-doctor\` checks passed on \`main\`."
           } >> "$GITHUB_STEP_SUMMARY"

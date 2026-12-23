@@ -219,7 +219,7 @@ PR を起票する際は、CI の Evidence Gate（`verify:pr-gates`）で検査�
     9. `npm run test:python:fast`（Python 単体テスト）
 - **`npm run check:expo-doctor` の運用境界（非ブロッキング警告＋定期棚卸し＋重要イベント必須実行）**:
   - `expo-doctor` は外部 API の最新推奨パッチ値に依存する非決定論的チェックであるため、`npm run verify`（決定論的ゲート）からは除外し、単体コマンド（`npm run check:expo-doctor`）として維持する。
-  - CI `static-analysis` では `scripts/lib/check-native-changes.cjs --mode ci` によりネイティブ・Expo 構成影響または CI ワークフロー変更が検出された場合のみ実行し、`continue-on-error: true` による **non-blocking 警告**（`::warning::`＋Step Summary 出力）とする（純粋 JS の Dependabot PR や通常 JS/TS 変更時はスキップ）。定期棚卸しは月次ワークフロー（`.github/workflows/expo-doctor.yml`）で実施する。
+  - CI `static-analysis` では `scripts/lib/check-native-changes.cjs --mode ci` によりネイティブ・Expo 構成影響または CI ワークフロー変更が検出された場合のみ実行し、`continue-on-error: true` による **non-blocking 警告**（`::warning::`＋Step Summary 出力）とする（純粋 JS の Dependabot PR や通常 JS/TS 変更時はスキップ）。定期棚卸しは週次ワークフロー（`.github/workflows/expo-doctor.yml`、毎週月曜 09:15 JST / `workflow_dispatch`、non-blocking 警告）で実施する。
   - ローカルでは、以下の **重要イベント 4 条件** に該当する場合に `npm run check:expo-doctor` の実行を必須とし、構造エラーおよびメジャー/マイナー SDK 不整合が 0 であることを確認する（同一 SDK 内パッチ差異のみの場合は内容を記録し、脆弱性 Alert・不具合修正・APK 再ビルド・Expo SDK アップグレード時にまとめて判断・追従する）:
     1. Expo SDK メジャーアップグレード時
     2. Tier 1 ネイティブ依存の追加・削除・メジャー/マイナー更新時
