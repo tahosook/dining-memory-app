@@ -527,7 +527,7 @@ jobs:
 
       - name: Cache bundled MediaPipe models
         if: steps.preflight.outputs.native_changed == 'true' || steps.filter.outputs.native_changed == 'true' || steps.preflight.outputs.ci_workflow_changed == 'true'
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: android/app/src/main/assets/mediapipe/*.task
           key: mediapipe-models-${{ hashFiles('scripts/ensure-mediapipe-model.sh') }}
