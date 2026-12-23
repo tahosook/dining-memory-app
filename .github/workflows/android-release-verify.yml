@@ -44,7 +44,7 @@ jobs:
           cache: 'gradle'
 
       - name: Cache bundled MediaPipe models
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: android/app/src/main/assets/mediapipe/*.task
           key: mediapipe-models-${{ hashFiles('scripts/ensure-mediapipe-model.sh') }}
