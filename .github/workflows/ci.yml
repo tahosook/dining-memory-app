@@ -235,7 +235,7 @@ jobs:
 
       - name: Upload static-analysis summary
         if: (success() || failure()) && github.event_name == 'pull_request'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: static-analysis-summary
           path: ${{ runner.temp }}/static-analysis-summary.json
@@ -342,7 +342,7 @@ jobs:
 
       - name: Upload test summary
         if: (success() || failure()) && github.event_name == 'pull_request'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: test-summary
           path: ${{ runner.temp }}/test-summary.json
@@ -513,7 +513,7 @@ jobs:
 
       - name: Upload Android Kotlin test report
         if: (success() || failure()) && (steps.preflight.outputs.native_changed == 'true' || steps.filter.outputs.native_changed == 'true' || steps.preflight.outputs.ci_workflow_changed == 'true')
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: android-kotlin-test-results
           path: android/app/build/test-results/testDebugUnitTest/*.xml
@@ -551,7 +551,7 @@ jobs:
 
       - name: Upload Android Release verification metadata
         if: (success() || failure()) && (steps.release_build.outcome == 'success' || steps.release_build.outcome == 'failure')
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: android-release-verify-metadata
           path: |
@@ -603,7 +603,7 @@ jobs:
 
       - name: Upload OTA rehearsal summary
         if: (success() || failure()) && steps.preflight.outputs.docs_only != 'true' && steps.preflight.outputs.native_changed != 'true' && steps.filter.outputs.native_changed != 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ota-rehearsal-summary
           path: ${{ runner.temp }}/ota-rehearsal-summary.json
@@ -641,7 +641,7 @@ jobs:
 
       - name: Upload native-build meta
         if: (success() || failure()) && github.event_name == 'pull_request'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: native-build-meta
           path: ${{ runner.temp }}/native-build-meta.json
