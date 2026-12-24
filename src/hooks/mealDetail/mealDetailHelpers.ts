@@ -63,11 +63,8 @@ export function getAdjacentMealIndex(
   return Math.max(currentIndex - 1, 0);
 }
 
-export function canNavigateMealDetail(
-  editingVisible: boolean,
-  shareComposerVisible: boolean
-): boolean {
-  return !editingVisible && !shareComposerVisible;
+export function canNavigateMealDetail(editingVisible: boolean, overlayVisible: boolean): boolean {
+  return !editingVisible && !overlayVisible;
 }
 
 export function createMealDetailViewerPhotos(meals: Meal[]): MealDetailViewerPhoto[] {

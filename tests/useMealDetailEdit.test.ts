@@ -147,16 +147,13 @@ describe('useMealDetailEdit + 3-model integration', () => {
   function renderUseMealDetailEdit(initialMeal: Meal = createSampleMeal()) {
     return renderHook(() => {
       const [meals, setMeals] = useState<Meal[]>([initialMeal]);
-      const [, setShareText] = useState('');
       const meal = meals[0];
       const edit = useMealDetailEdit({
         meal,
         photoUri: meal.photo_path,
         currentIndex: 0,
         isMountedRef: { current: true },
-        shareComposerVisible: false,
         setDetailMeals: setMeals,
-        setShareText,
       });
       return { meal, ...edit };
     });
