@@ -54,7 +54,7 @@ Jest 単体テストは、以下のようにネイティブモジュールを完
 │         👉 Dependabot グループ自動更新 (minor/patch, 週1回)       │
 ├──────────────────────────────────────────────────────────────────┤
 │ Tier 4: CI & GitHub Actions                                      │
-│         👉 Dependabot 週次自動更新 (月曜 09:30 JST)              │
+│         👉 Dependabot 週次自動更新 (月曜 08:15 JST)              │
 └──────────────────────────────────────────────────────────────────┘
 ```
 
@@ -107,7 +107,7 @@ React Native や Expo の公式プリセットが特定のメジャーバージ�
 | `piexifjs` | Pure JS Runtime Lib | EXIF 操作の純粋 JS ライブラリ。`runtime-utils` グループで minor/patch 更新。 |
 
 ### Tier 4: CI & GitHub Actions (Dependabot 週次更新)
-GitHub Actions のワークフロー（`actions/checkout`, `actions/setup-node` 等）は安定しており、CI 実行時に即座に成否が検証できるため、週次（月曜 09:30 JST）の更新を維持します。
+GitHub Actions のワークフロー（`actions/checkout`, `actions/setup-node` 等）は安定しており、CI 実行時に即座に成否が検証できるため、週次（月曜 08:15 JST）の更新を維持します。
 
 ---
 
@@ -244,7 +244,7 @@ npm run build:android:debug
     - `npm run format:check`
     - `npm run check:expo-doctor` (**条件付き非ブロッキング警告**: `npm ci` 後に `scripts/lib/check-native-changes.cjs --mode ci` でネイティブ／Expo 構成変更または CI ワークフロー変更が検出された場合のみ実行し、`continue-on-error: true` で必須チェック `static-analysis` を落とさずに `::warning::`＋Step Summary へ出力。純粋 JS の Dependabot PR や通常 JS/TS 変更時はスキップし、`main` push 時も `github.event.before..github.sha` で push 全体を比較して同条件判定、`github.event.before` が空・ゼロ SHA や対象コミットが取得不能な場合は fail-safe で実行)
 - **週次定期棚卸しワークフロー (`.github/workflows/expo-doctor.yml`)**:
-  - `schedule`（毎週月曜 `15 0 * * 1` UTC = 09:15 JST、Dependabot `npm` および日次同期 `09:00 JST` と 15 分ずらし）および `workflow_dispatch` で `npm run check:expo-doctor` を独立実行（`permissions: contents: read`、Branch Protection / Ruleset の必須チェック対象外）。
+  - `schedule`（毎週日曜 `30 23 * * 0` UTC = 月曜 08:30 JST、Dependabot `npm`［08:00 JST］・`github-actions`［08:15 JST］および日次同期［09:00 JST］と時刻をずらし）および `workflow_dispatch` で `npm run check:expo-doctor` を独立実行（`permissions: contents: read`、Branch Protection / Ruleset の必須チェック対象外）。
   - `Run Expo Doctor` ステップのみ `continue-on-error: true` の **非ブロッキング警告** とし（`npm ci` 等のセットアップ失敗は通常どおり失敗）、不整合検出時は `::warning::` アノテーションと Step Summary（検出項目の抜粋＋対応方針）で可視化する。ジョブ自体は緑（Success）で完了するため workflow-failure メール通知は飛ばず、月曜朝の Dependabot PR 確認導線と合わせて参照する。同一 SDK 内のパッチ差異のみであれば、都度単独 PR を作らず **脆弱性 Alert（Dependabot Alerts）・不具合修正・APK 再ビルド（`npm run release:android`）・Expo SDK アップグレード時** にまとめて追従要否を判断する。
 - **ローカルでの `check:expo-doctor` 必須実行イベント**:
   - `npm run verify`（決定論的 9 ゲート）からは分離し、以下の重要イベント時にのみローカル必須確認とする（構造エラー・メジャー不整合は即解消、パッチ差異のみは記録の上で上記タイミングに集約可能）:

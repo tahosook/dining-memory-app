@@ -2,9 +2,9 @@ name: Expo Doctor Weekly Audit
 
 on:
   schedule:
-    # Run weekly on Monday at 00:15 UTC (09:15 JST), staggered 15 minutes after
-    # Dependabot npm (09:00 JST) and daily sync-github-status (09:00 JST).
-    - cron: '15 0 * * 1'
+    # Run weekly on Sunday 23:30 UTC (Monday 08:30 JST), staggered 15 minutes after
+    # Dependabot github-actions (08:15 JST) and 30 minutes after Dependabot npm (08:00 JST).
+    - cron: '30 23 * * 0'
   workflow_dispatch:
 
 concurrency:

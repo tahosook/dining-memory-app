@@ -18,11 +18,11 @@
 - CI の `GITHUB_TOKEN` permission は workflow top-level で `contents: read` に制限する。
 - CI required check として使う job 名は `static-analysis`、`test`、`native-build` とする（`static-analysis` 内で `check:react-versions`、`check:deps`、`check:docs`、`type-check`、`lint`、`format:check` を実行し、ネイティブ／Expo 構成変更時のみ `expo-doctor` を `continue-on-error: true` の非ブロッキング警告として実行。`native-build` はネイティブ影響ファイル変更時に `test:android`・`build:android:debug`・debug 署名フォールバック `build:android:release` 検証を実行し、`ci.yml` 変更時は `test:android`・`build:android:release` 検証を実行、非 docs-only かつネイティブ非変更 PR では `update:rehearse`［OTA Dry-Run］を実行）。
 - PR 検証結果の集約ジョブ `verification-summary`（`needs: [static-analysis, test, native-build]`、`if: always() && github.event_name == 'pull_request'`）は Branch Protection / Ruleset の required check には含めない。実行ジョブ（`static-analysis`, `test`, `native-build`）は読み取り専用を維持し、`pull-requests: write` および Artifact URL 取得用の `actions: read` は集約ジョブ `verification-summary` のみに限定付与する。fork PR ではコメント投稿をスキップし、Step Summary のみ出力する。
-- Expo Doctor 週次定期棚卸しは `.github/workflows/expo-doctor.yml`（毎週月曜 09:15 JST / `workflow_dispatch`、`expo-doctor` ステップのみ `continue-on-error: true` の非ブロッキング警告）で管理し、権限は `contents: read` に制限する。Branch Protection / Ruleset の required check には含めない。
+- Expo Doctor 週次定期棚卸しは `.github/workflows/expo-doctor.yml`（毎週月曜 08:30 JST / `workflow_dispatch`、`expo-doctor` ステップのみ `continue-on-error: true` の非ブロッキング警告）で管理し、権限は `contents: read` に制限する。Branch Protection / Ruleset の required check には含めない。
 - Android Release ビルド定期検証は `.github/workflows/android-release-verify.yml`（毎週日曜 18:00 UTC = 月曜 03:00 JST / `workflow_dispatch`、本番 Keystore 未使用の debug 署名フォールバック `arm64-v8a`）で管理し、権限は `contents: read` に制限する。Branch Protection / Ruleset の required check には含めない。
 - Dependabot version updates は `.github/dependabot.yml` で管理する。詳細な 4 層分類方針と運用プロトコルは [docs/engineering/dependency-policy.md](dependency-policy.md) を参照する。
-- npm updates は週1回、月曜 09:00 JST、open PR 上限 3、Tier 1（Expo/RN コア・ネイティブ境界）は除外し Tier 3 の純粋 JS / TS ツールを中心にグループ化。
-- GitHub Actions updates は週1回、月曜 09:30 JST、open PR 上限 3。
+- npm updates は週1回、月曜 08:00 JST、open PR 上限 3、Tier 1（Expo/RN コア・ネイティブ境界）は除外し Tier 3 の純粋 JS / TS ツールを中心にグループ化。
+- GitHub Actions updates は週1回、月曜 08:15 JST、open PR 上限 3。
 - GitHub / プロジェクトステータスの Google Drive 同期は `.github/workflows/sync-github-status.yml` で管理し、権限は `contents: read`, `issues: read`, `pull-requests: read` に制限する。ステータス生成には `scripts/generate_github_status.py` を使用し、Three-Tier Tracking Model（`TASKS.md` の優先度インデックス、`docs/issues/` の仕様・受入基準進捗、GitHub PR/Issue の Active vs Later 分類）を統合して同期する。
 
 ## GitHub UI Checklist
