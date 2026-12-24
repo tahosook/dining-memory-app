@@ -4,7 +4,6 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { MealEditModal } from '../../components/common/MealEditModal';
 import { MealPhotoViewer } from '../../components/common/MealPhotoViewer';
 import { MealDetailContent } from '../../components/screens/mealDetail/MealDetailContent';
-import { MealShareComposerModal } from '../../components/screens/mealDetail/MealShareComposerModal';
 import { Colors } from '../../constants/Colors';
 import { useMealDetailScreen } from '../../hooks/mealDetail/useMealDetailScreen';
 import type { RootStackParamList } from '../../navigation/types';
@@ -35,12 +34,7 @@ export const MealDetailScreen: React.FC<MealDetailScreenProps> = ({ route, navig
     isAtFirstMeal,
     isAtLastMeal,
     navigateToAdjacentMeal,
-    shareComposerVisible,
-    shareText,
-    setShareText,
-    openShareComposer,
-    closeShareComposer,
-    submitShare,
+    handleShare,
     confirmDelete,
     editingMeal,
     editDraft,
@@ -72,7 +66,7 @@ export const MealDetailScreen: React.FC<MealDetailScreenProps> = ({ route, navig
         onOpenPhotoViewer={openPhotoViewer}
         onNavigateToAdjacentMeal={navigateToAdjacentMeal}
         onOpenEditModal={openEditModal}
-        onOpenShareComposer={openShareComposer}
+        onShare={handleShare}
         onConfirmDelete={confirmDelete}
       />
 
@@ -99,15 +93,6 @@ export const MealDetailScreen: React.FC<MealDetailScreenProps> = ({ route, navig
           onIndexChange={handlePhotoViewerIndexChange}
         />
       ) : null}
-
-      <MealShareComposerModal
-        visible={shareComposerVisible}
-        photoUri={photoUri}
-        shareText={shareText}
-        onChangeShareText={setShareText}
-        onClose={closeShareComposer}
-        onSubmit={submitShare}
-      />
     </View>
   );
 };

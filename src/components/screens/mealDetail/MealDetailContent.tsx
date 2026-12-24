@@ -18,7 +18,7 @@ interface MealDetailContentProps {
   onOpenPhotoViewer: () => void;
   onNavigateToAdjacentMeal: (direction: DetailNavigationDirection) => void;
   onOpenEditModal: () => void;
-  onOpenShareComposer: () => void;
+  onShare: () => void | Promise<void>;
   onConfirmDelete: () => void;
 }
 
@@ -33,7 +33,7 @@ export const MealDetailContent: React.FC<MealDetailContentProps> = ({
   onOpenPhotoViewer,
   onNavigateToAdjacentMeal,
   onOpenEditModal,
-  onOpenShareComposer,
+  onShare,
   onConfirmDelete,
 }) => (
   <ScrollView testID="meal-detail-scroll" contentContainerStyle={styles.content}>
@@ -116,7 +116,7 @@ export const MealDetailContent: React.FC<MealDetailContentProps> = ({
       </TouchableOpacity>
       <TouchableOpacity
         style={styles.primaryButton}
-        onPress={onOpenShareComposer}
+        onPress={onShare}
         testID="meal-detail-share-button"
         accessibilityRole="button"
         accessibilityLabel="共有"

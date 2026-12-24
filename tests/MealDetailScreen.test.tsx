@@ -266,7 +266,7 @@ describe('MealDetailScreen', () => {
     expect(getAdjacentMealIndex(0, 3, 'previous')).toBe(0);
   });
 
-  test('detail navigation is disabled while edit or share modal is visible', () => {
+  test('detail navigation is disabled while edit or overlay is visible', () => {
     expect(canNavigateMealDetail(false, false)).toBe(true);
     expect(canNavigateMealDetail(true, false)).toBe(false);
     expect(canNavigateMealDetail(false, true)).toBe(false);
@@ -339,7 +339,7 @@ describe('MealDetailScreen', () => {
     expect(queryByText('古い食事')).toBeNull();
   });
 
-  test('detail navigation buttons do not navigate while share composer is visible', () => {
+  test('detail navigation buttons do not navigate while photo viewer is visible', () => {
     const olderMeal = { ...baseMeal, id: 'meal-2', uuid: 'meal-2', meal_name: '古い食事' };
 
     const { getByTestId, queryByText } = render(
@@ -358,7 +358,7 @@ describe('MealDetailScreen', () => {
       />
     );
 
-    fireEvent.press(getByTestId('meal-detail-share-button'));
+    fireEvent.press(getByTestId('meal-detail-image-button'));
     fireEvent.press(getByTestId('meal-detail-photo-nav-next'));
 
     expect(queryByText('古い食事')).toBeNull();
@@ -1151,43 +1151,37 @@ describe('MealDetailScreen', () => {
     expect(deleteMealPhotoFileIfSafe).toHaveBeenCalledWith('file:///rotated-fail.jpg');
   });
 
-  test('opens the share composer with photo preview and shares the edited text', async () => {
-    const { getByTestId, getByText } = render(<MealDetailScreen {...createProps()} />);
+  test('shares photo directly with empty text and without showing a composer', async () => {
+    const { getByTestId, queryByTestId, queryByText } = render(
+      <MealDetailScreen {...createProps()} />
+    );
 
     fireEvent.press(getByTestId('meal-detail-share-button'));
 
-    expect(getByText('共有する前に確認')).toBeTruthy();
-    expect(getByTestId('share-preview-image').props.source).toEqual({
-      uri: 'file:///full-photo.jpg',
-    });
-    expect(getByTestId('share-text-input').props.value).toBe('');
-
-    fireEvent.changeText(
-      getByTestId('share-text-input'),
-      '食事記録: 焼き魚定食\n料理ジャンル: 和食'
-    );
-    fireEvent.press(getByTestId('share-submit-button'));
+    expect(queryByText('共有する前に確認')).toBeNull();
+    expect(queryByTestId('share-text-input')).toBeNull();
 
     await waitFor(() => {
       expect(Share.share).toHaveBeenCalledWith({
         title: '焼き魚定食',
-        message: '食事記録: 焼き魚定食\n料理ジャンル: 和食',
+        message: '',
         url: 'file:///full-photo.jpg',
       });
     });
+    expect((Share.share as jest.Mock).mock.calls[0][0].message).not.toContain('焼き加減がよかった');
+    expect((Share.share as jest.Mock).mock.calls[0][0].message).not.toContain('自宅');
+    expect((Share.share as jest.Mock).mock.calls[0][0].message).not.toContain('場所');
   });
 
   test('shows an alert when shareMealContent fails', async () => {
     const error = new Error('share failed: /data/user/0/com.app/photos/meal.jpg');
     jest.spyOn(MealShareModule, 'shareMealContent').mockRejectedValueOnce(error);
 
-    const { getByTestId, getByText } = render(<MealDetailScreen {...createProps()} />);
+    const { getByTestId, queryByTestId } = render(<MealDetailScreen {...createProps()} />);
 
     fireEvent.press(getByTestId('meal-detail-share-button'));
 
-    expect(getByText('共有する前に確認')).toBeTruthy();
-
-    fireEvent.press(getByTestId('share-submit-button'));
+    expect(queryByTestId('share-text-input')).toBeNull();
 
     await waitFor(() => {
       expect(Alert.alert).toHaveBeenCalledWith('エラー', '共有シートを開けませんでした。');
@@ -1232,12 +1226,14 @@ describe('MealDetailScreen', () => {
     const mockShareMeal = jest.fn().mockResolvedValue({ success: true });
     NativeModules.MealShare = { shareMeal: mockShareMeal };
 
-    const { getByTestId, getByText } = render(<MealDetailScreen {...createProps()} />);
+    const { getByTestId, queryByTestId, queryByText } = render(
+      <MealDetailScreen {...createProps()} />
+    );
 
     fireEvent.press(getByTestId('meal-detail-share-button'));
 
-    expect(getByText('共有する前に確認')).toBeTruthy();
-    fireEvent.press(getByTestId('share-submit-button'));
+    expect(queryByText('共有する前に確認')).toBeNull();
+    expect(queryByTestId('share-text-input')).toBeNull();
 
     await waitFor(() => {
       expect(mockShareMeal).toHaveBeenCalledWith({
@@ -1257,13 +1253,11 @@ describe('MealDetailScreen', () => {
   test('uses expo-sharing to attach the photo on Android when native module is unavailable', async () => {
     Platform.OS = 'android';
 
-    const { getByTestId, getByText } = render(<MealDetailScreen {...createProps()} />);
+    const { getByTestId, queryByTestId } = render(<MealDetailScreen {...createProps()} />);
 
     fireEvent.press(getByTestId('meal-detail-share-button'));
 
-    expect(getByText('共有する前に確認')).toBeTruthy();
-    expect(getByText('写真を共有します。投稿文は共有先で調整できます。')).toBeTruthy();
-    fireEvent.press(getByTestId('share-submit-button'));
+    expect(queryByTestId('share-text-input')).toBeNull();
 
     await waitFor(() => {
       expect(Sharing.shareAsync).toHaveBeenCalledWith('file:///full-photo.jpg', {
@@ -1291,12 +1285,11 @@ describe('MealDetailScreen', () => {
       },
     });
 
-    const { getByTestId, queryByText } = render(<MealDetailScreen {...props} />);
+    const { getByTestId, queryByTestId } = render(<MealDetailScreen {...props} />);
 
     fireEvent.press(getByTestId('meal-detail-share-button'));
 
-    expect(queryByText('写真を共有します。投稿文は共有先で調整できます。')).toBeNull();
-    fireEvent.press(getByTestId('share-submit-button'));
+    expect(queryByTestId('share-text-input')).toBeNull();
 
     await waitFor(() => {
       expect(Share.share).toHaveBeenCalledWith(
@@ -1315,7 +1308,7 @@ describe('MealDetailScreen', () => {
     expect(Sharing.shareAsync).not.toHaveBeenCalled();
   });
 
-  test('action buttons and share modal buttons have accessibilityRole="button" and explicit accessibilityLabel', () => {
+  test('action buttons have accessibilityRole="button" and explicit accessibilityLabel', () => {
     const props = createProps();
     const { getByTestId } = render(<MealDetailScreen {...props} />);
 
@@ -1330,19 +1323,9 @@ describe('MealDetailScreen', () => {
     const deleteBtn = getByTestId('meal-detail-delete-button');
     expect(deleteBtn.props.accessibilityRole).toBe('button');
     expect(deleteBtn.props.accessibilityLabel).toBe('削除');
-
-    fireEvent.press(shareBtn);
-
-    const cancelBtn = getByTestId('share-cancel-button');
-    expect(cancelBtn.props.accessibilityRole).toBe('button');
-    expect(cancelBtn.props.accessibilityLabel).toBe('閉じる');
-
-    const submitBtn = getByTestId('share-submit-button');
-    expect(submitBtn.props.accessibilityRole).toBe('button');
-    expect(submitBtn.props.accessibilityLabel).toBe('共有を開く');
   });
 
-  test('displays placeholder in share composer when meal has no notes', () => {
+  test('shares directly with empty text when meal has no notes and without showing a composer', async () => {
     const props = createProps({
       route: {
         key: 'MealDetail-test',
@@ -1356,11 +1339,17 @@ describe('MealDetailScreen', () => {
       },
     });
 
-    const { getByTestId, getByPlaceholderText } = render(<MealDetailScreen {...props} />);
+    const { getByTestId, queryByTestId } = render(<MealDetailScreen {...props} />);
 
     fireEvent.press(getByTestId('meal-detail-share-button'));
 
-    expect(getByPlaceholderText('写真のみ共有されます（テキストを追加可能）')).toBeTruthy();
-    expect(getByTestId('share-text-input').props.value).toBe('');
+    expect(queryByTestId('share-text-input')).toBeNull();
+    await waitFor(() => {
+      expect(Share.share).toHaveBeenCalledWith({
+        title: '焼き魚定食',
+        message: '',
+        url: 'file:///full-photo.jpg',
+      });
+    });
   });
 });

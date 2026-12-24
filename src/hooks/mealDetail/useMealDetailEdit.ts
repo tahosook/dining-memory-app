@@ -14,16 +14,14 @@ import { requestMealThumbnail } from '../../media/mealThumbnail';
 import type { Meal } from '../../types/MealTypes';
 import { sanitizeLogObject } from '../../utils/logSanitizer';
 import { deleteMealPhotoFileIfSafe, rotateMealPhotoClockwise } from '../../utils/mealPhotoRotation';
-import { buildInitialShareText, createMealEditDraft, emptyEditDraft } from './mealDetailHelpers';
+import { createMealEditDraft, emptyEditDraft } from './mealDetailHelpers';
 
 interface UseMealDetailEditParams {
   meal: Meal;
   photoUri: string | undefined;
   currentIndex: number;
   isMountedRef: React.MutableRefObject<boolean>;
-  shareComposerVisible: boolean;
   setDetailMeals: React.Dispatch<React.SetStateAction<Meal[]>>;
-  setShareText: React.Dispatch<React.SetStateAction<string>>;
 }
 
 /**
@@ -34,9 +32,7 @@ export function useMealDetailEdit({
   photoUri,
   currentIndex,
   isMountedRef,
-  shareComposerVisible,
   setDetailMeals,
-  setShareText,
 }: UseMealDetailEditParams) {
   const [editingMeal, setEditingMeal] = useState<Meal | null>(null);
   const [editDraft, setEditDraft] = useState<MealEditDraft>(emptyEditDraft);
@@ -153,9 +149,6 @@ export function useMealDetailEdit({
         setDetailMeals(current =>
           current.map((item, index) => (index === currentIndex ? updatedMeal : item))
         );
-        if (!shareComposerVisible) {
-          setShareText(buildInitialShareText(updatedMeal));
-        }
 
         const selectionKind = editSelection.kind;
         const shouldUpsertComparisonLog =
@@ -201,8 +194,6 @@ export function useMealDetailEdit({
     editSelection.kind,
     editingMeal,
     setDetailMeals,
-    setShareText,
-    shareComposerVisible,
   ]);
 
   const rotatePhotoClockwise = useCallback(async () => {

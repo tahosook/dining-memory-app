@@ -25,7 +25,7 @@ interface UseMealDetailScreenParams {
 }
 
 /**
- * Coordinates MealDetail screen navigation, photo viewer, X share composer, deletion, and edit workflows.
+ * Coordinates MealDetail screen navigation, photo viewer, direct OS share sheet, deletion, and edit workflows.
  */
 export function useMealDetailScreen({
   initialMeal,
@@ -43,9 +43,7 @@ export function useMealDetailScreen({
   });
   const meal = detailMeals[currentIndex] ?? detailMeals[0] ?? initialMeal;
 
-  const [shareComposerVisible, setShareComposerVisible] = useState(false);
   const [photoViewerVisible, setPhotoViewerVisible] = useState(false);
-  const [shareText, setShareText] = useState(() => buildInitialShareText(meal));
 
   const isMountedRef = useRef(true);
   useEffect(() => {
@@ -67,19 +65,8 @@ export function useMealDetailScreen({
     photoUri,
     currentIndex,
     isMountedRef,
-    shareComposerVisible,
     setDetailMeals,
-    setShareText,
   });
-
-  const openShareComposer = useCallback(() => {
-    setShareText(buildInitialShareText(meal));
-    setShareComposerVisible(true);
-  }, [meal]);
-
-  const closeShareComposer = useCallback(() => {
-    setShareComposerVisible(false);
-  }, []);
 
   const openPhotoViewer = useCallback(() => {
     if (!photoUri) {
@@ -108,7 +95,6 @@ export function useMealDetailScreen({
       }
 
       setCurrentIndex(nextMealIndex);
-      setShareText(buildInitialShareText(nextMeal));
     },
     [currentIndex, detailMeals, viewerPhotos]
   );
@@ -134,7 +120,7 @@ export function useMealDetailScreen({
 
   const canNavigateDetail = canNavigateMealDetail(
     Boolean(editState.editingMeal),
-    shareComposerVisible || photoViewerVisible
+    photoViewerVisible
   );
   const isAtFirstMeal = currentIndex === 0;
   const isAtLastMeal = currentIndex >= detailMeals.length - 1;
@@ -149,27 +135,24 @@ export function useMealDetailScreen({
 
       if (nextIndex !== currentIndex) {
         setCurrentIndex(nextIndex);
-        setShareText(buildInitialShareText(detailMeals[nextIndex]));
       }
     },
     [canNavigateDetail, currentIndex, detailMeals]
   );
 
-  const submitShare = useCallback(async () => {
+  const handleShare = useCallback(async () => {
     try {
       await shareMealContent({
         title: meal.meal_name,
-        text: shareText,
+        text: buildInitialShareText(meal),
         photoUri,
         mimeType: 'image/jpeg',
       });
-
-      setShareComposerVisible(false);
     } catch (error) {
       console.error('Failed to open share sheet:', sanitizeLogObject(error));
       Alert.alert('エラー', '共有シートを開けませんでした。');
     }
-  }, [meal.meal_name, photoUri, shareText]);
+  }, [meal, photoUri]);
 
   return {
     meal,
@@ -186,12 +169,7 @@ export function useMealDetailScreen({
     isAtFirstMeal,
     isAtLastMeal,
     navigateToAdjacentMeal,
-    shareComposerVisible,
-    shareText,
-    setShareText,
-    openShareComposer,
-    closeShareComposer,
-    submitShare,
+    handleShare,
     confirmDelete,
     ...editState,
   };
