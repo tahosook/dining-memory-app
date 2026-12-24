@@ -422,24 +422,25 @@ describe('mealShare', () => {
   });
 
   describe('buildMealShareText', () => {
-    test('returns only trimmed notes when notes are provided', () => {
+    test('returns empty string and excludes notes when notes are provided', () => {
       const shareText = buildMealShareText({
         notes: '出汁が効いて美味しい',
       });
 
-      expect(shareText).toBe('出汁が効いて美味しい');
+      expect(shareText).toBe('');
+      expect(shareText).not.toContain('出汁が効いて美味しい');
       expect(shareText).not.toContain('食事記録');
       expect(shareText).not.toContain('メモ');
       expect(shareText).not.toContain('料理ジャンル');
       expect(shareText).not.toContain('#');
     });
 
-    test('trims surrounding whitespace from notes', () => {
+    test('returns empty string when notes have surrounding whitespace', () => {
       const shareText = buildMealShareText({
         notes: '  ピリ辛で美味しかった！ \n ',
       });
 
-      expect(shareText).toBe('ピリ辛で美味しかった！');
+      expect(shareText).toBe('');
     });
 
     test('returns empty string when notes is empty or undefined', () => {
@@ -456,7 +457,7 @@ describe('mealShare', () => {
       expect(shareText).toBe('');
     });
 
-    test('strictly excludes meal_name, location_name, and cuisine_type from share text', () => {
+    test('strictly excludes notes, meal_name, location_name, and cuisine_type from share text', () => {
       const meal = {
         meal_name: '自宅 の 朝食',
         location_name: '自宅',
@@ -465,7 +466,8 @@ describe('mealShare', () => {
       };
       const shareText = buildMealShareText(meal);
 
-      expect(shareText).toBe('朝ごはんメモ');
+      expect(shareText).toBe('');
+      expect(shareText).not.toContain('朝ごはんメモ');
       expect(shareText).not.toContain('自宅');
       expect(shareText).not.toContain('朝食');
       expect(shareText).not.toContain('和食');
