@@ -17,13 +17,12 @@ export interface MealShareTextInput {
 
 /**
  * Builds the initial share text for a meal.
- * Privacy rule: Only user-written notes (trimmed) are included in the share text.
- * Location, meal_name, cuisine_type, and system labels are strictly excluded
- * to prevent unintentional disclosure of location or other meal attributes (Issue #228).
- * If notes is empty or whitespace-only, returns an empty string ("").
+ * Privacy rule: Notes, location, meal_name, cuisine_type, and system labels are all
+ * excluded so the share composer always starts empty and prevents unintentional
+ * disclosure of meal attributes or user-written notes (Issue #228).
  */
-export function buildMealShareText(meal: MealShareTextInput): string {
-  return meal.notes?.trim() || '';
+export function buildMealShareText(_meal: MealShareTextInput): string {
+  return '';
 }
 
 export type StorageLocationType =

@@ -32,7 +32,7 @@
 4. Review the larger photo and saved details on the dedicated detail screen.
 5. Tap the detail photo when needed to inspect it in the full-screen viewer; close it with swipe down, the close button, or platform back.
 6. Use the compact previous/next buttons below the detail photo to move to the adjacent newer or older record from the Records list order; tapping at either end does nothing.
-7. Edit or delete the record, optionally trigger on-demand multi-model AI comparison (3 local models plus optional concurrent Gemini/Gemma) inside the edit modal when a saved photo exists (explicit CTA run preserving existing meal name, cuisine, and notes from automatic overwrite, supporting Gemini-only inline retry on error, and restoring pre-chip values on `どれも選ばない`), or open the explicit X share path.
+7. Edit or delete the record, optionally trigger on-demand multi-model AI comparison (3 local models plus optional concurrent Gemini/Gemma) inside the edit modal when a saved photo exists (explicit CTA run preserving existing meal name, cuisine, and notes from automatic overwrite, supporting Gemini-only inline retry on error, and restoring pre-chip values on `どれも選ばない`), or open the explicit X share path (the share composer always starts with an empty text field without auto-including saved notes; users manually enter text only if needed before sharing with the photo).
 
 ## Search Flow
 1. Open Search.

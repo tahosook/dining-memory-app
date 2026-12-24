@@ -1160,6 +1160,7 @@ describe('MealDetailScreen', () => {
     expect(getByTestId('share-preview-image').props.source).toEqual({
       uri: 'file:///full-photo.jpg',
     });
+    expect(getByTestId('share-text-input').props.value).toBe('');
 
     fireEvent.changeText(
       getByTestId('share-text-input'),
@@ -1241,11 +1242,12 @@ describe('MealDetailScreen', () => {
     await waitFor(() => {
       expect(mockShareMeal).toHaveBeenCalledWith({
         title: '共有',
-        text: '焼き加減がよかった',
+        text: '',
         photoUri: 'file:///full-photo.jpg',
         mimeType: 'image/jpeg',
       });
     });
+    expect(mockShareMeal.mock.calls[0][0].text).not.toContain('焼き加減がよかった');
     expect(mockShareMeal.mock.calls[0][0].text).not.toContain('自宅');
     expect(mockShareMeal.mock.calls[0][0].text).not.toContain('場所');
     expect(Sharing.shareAsync).not.toHaveBeenCalled();
@@ -1300,13 +1302,14 @@ describe('MealDetailScreen', () => {
       expect(Share.share).toHaveBeenCalledWith(
         {
           title: '焼き魚定食',
-          message: '焼き加減がよかった',
+          message: '',
         },
         {
           dialogTitle: '共有',
         }
       );
     });
+    expect((Share.share as jest.Mock).mock.calls[0][0].message).not.toContain('焼き加減がよかった');
     expect((Share.share as jest.Mock).mock.calls[0][0].message).not.toContain('自宅');
     expect((Share.share as jest.Mock).mock.calls[0][0].message).not.toContain('場所');
     expect(Sharing.shareAsync).not.toHaveBeenCalled();
