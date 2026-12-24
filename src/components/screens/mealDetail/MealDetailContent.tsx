@@ -114,15 +114,17 @@ export const MealDetailContent: React.FC<MealDetailContentProps> = ({
       >
         <Text style={styles.secondaryButtonText}>編集</Text>
       </TouchableOpacity>
-      <TouchableOpacity
-        style={styles.primaryButton}
-        onPress={onShare}
-        testID="meal-detail-share-button"
-        accessibilityRole="button"
-        accessibilityLabel="共有"
-      >
-        <Text style={styles.primaryButtonText}>共有</Text>
-      </TouchableOpacity>
+      {photoUri ? (
+        <TouchableOpacity
+          style={styles.primaryButton}
+          onPress={onShare}
+          testID="meal-detail-share-button"
+          accessibilityRole="button"
+          accessibilityLabel="共有"
+        >
+          <Text style={styles.primaryButtonText}>共有</Text>
+        </TouchableOpacity>
+      ) : null}
       <TouchableOpacity
         style={styles.dangerButton}
         onPress={onConfirmDelete}

@@ -1,6 +1,6 @@
 import React from 'react';
 import { Alert, NativeModules, Platform, Share } from 'react-native';
-import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, renderHook, waitFor } from '@testing-library/react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import * as Sharing from 'expo-sharing';
 import {
@@ -29,6 +29,7 @@ import {
   rotateMealPhotoClockwise,
 } from '../src/utils/mealPhotoRotation';
 import { requestMealThumbnail } from '../src/media/mealThumbnail';
+import { useMealDetailScreen } from '../src/hooks/mealDetail/useMealDetailScreen';
 import * as MealShareModule from '../src/media/mealShare';
 import type {
   AppliedMealInputAssistMetadata,
@@ -1268,8 +1269,9 @@ describe('MealDetailScreen', () => {
     expect(Share.share).not.toHaveBeenCalled();
   });
 
-  test('falls back to the standard Android share sheet when there is no photo', async () => {
+  test('hides the share button when there is no photo and does not invoke share', () => {
     Platform.OS = 'android';
+    const shareSpy = jest.spyOn(MealShareModule, 'shareMealContent');
 
     const props = createProps({
       route: {
@@ -1285,26 +1287,35 @@ describe('MealDetailScreen', () => {
       },
     });
 
-    const { getByTestId, queryByTestId } = render(<MealDetailScreen {...props} />);
+    const { queryByTestId } = render(<MealDetailScreen {...props} />);
 
-    fireEvent.press(getByTestId('meal-detail-share-button'));
+    expect(queryByTestId('meal-detail-share-button')).toBeNull();
+    expect(shareSpy).not.toHaveBeenCalled();
+    expect(Share.share).not.toHaveBeenCalled();
+    expect(Sharing.shareAsync).not.toHaveBeenCalled();
+  });
 
-    expect(queryByTestId('share-text-input')).toBeNull();
+  test('handleShare guard skips shareMealContent when meal has no photoUri', async () => {
+    const shareSpy = jest.spyOn(MealShareModule, 'shareMealContent');
+    const mealWithoutPhoto = {
+      ...baseMeal,
+      photo_path: '',
+      photo_thumbnail_path: undefined,
+    };
 
-    await waitFor(() => {
-      expect(Share.share).toHaveBeenCalledWith(
-        {
-          title: '焼き魚定食',
-          message: '',
-        },
-        {
-          dialogTitle: '共有',
-        }
-      );
+    const { result } = renderHook(() =>
+      useMealDetailScreen({
+        initialMeal: mealWithoutPhoto,
+        onNavigateBack: jest.fn(),
+      })
+    );
+
+    await act(async () => {
+      await result.current.handleShare();
     });
-    expect((Share.share as jest.Mock).mock.calls[0][0].message).not.toContain('焼き加減がよかった');
-    expect((Share.share as jest.Mock).mock.calls[0][0].message).not.toContain('自宅');
-    expect((Share.share as jest.Mock).mock.calls[0][0].message).not.toContain('場所');
+
+    expect(shareSpy).not.toHaveBeenCalled();
+    expect(Share.share).not.toHaveBeenCalled();
     expect(Sharing.shareAsync).not.toHaveBeenCalled();
   });
 

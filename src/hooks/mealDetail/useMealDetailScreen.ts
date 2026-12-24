@@ -141,6 +141,10 @@ export function useMealDetailScreen({
   );
 
   const handleShare = useCallback(async () => {
+    if (!photoUri || photoUri.trim() === '') {
+      return;
+    }
+
     try {
       await shareMealContent({
         title: meal.meal_name,
