@@ -16,6 +16,7 @@
 ## Repo Settings Already Managed In Code
 - CI workflow は `.github/workflows/ci.yml` で管理する。
 - CI の `GITHUB_TOKEN` permission は workflow top-level で `contents: read` に制限する。
+- 全ワークフロー（`ci.yml`, `android-release-verify.yml`, `expo-doctor.yml`, `sync-github-status.yml`）の `actions/checkout` は `persist-credentials: false` を明示する（`git push` が必要なジョブを除く）。
 - CI required check として使う job 名は `static-analysis`、`test`、`native-build` とする（`static-analysis` 内で `check:react-versions`、`check:deps`、`check:docs`、`type-check`、`lint`、`format:check` を実行し、ネイティブ／Expo 構成変更時のみ `expo-doctor` を `continue-on-error: true` の非ブロッキング警告として実行。`native-build` はネイティブ影響ファイル変更時に `test:android`・`build:android:debug`・debug 署名フォールバック `build:android:release` 検証を実行し、`ci.yml` 変更時は `test:android`・`build:android:release` 検証を実行、非 docs-only かつネイティブ非変更 PR では `update:rehearse`［OTA Dry-Run］を実行）。
 - PR 検証結果の集約ジョブ `verification-summary`（`needs: [static-analysis, test, native-build]`、`if: always() && github.event_name == 'pull_request'`）は Branch Protection / Ruleset の required check には含めない。実行ジョブ（`static-analysis`, `test`, `native-build`）は読み取り専用を維持し、`pull-requests: write` および Artifact URL 取得用の `actions: read` は集約ジョブ `verification-summary` のみに限定付与する。fork PR ではコメント投稿をスキップし、Step Summary のみ出力する。
 - Expo Doctor 週次定期棚卸しは `.github/workflows/expo-doctor.yml`（毎週月曜 08:30 JST / `workflow_dispatch`、`expo-doctor` ステップのみ `continue-on-error: true` の非ブロッキング警告）で管理し、権限は `contents: read` に制限する。Branch Protection / Ruleset の required check には含めない。
