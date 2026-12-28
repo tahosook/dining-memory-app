@@ -87,24 +87,24 @@ React Native や Expo の公式プリセットが特定のメジャーバージ�
 
 | パッケージ名 | 分類 | 判断理由 |
 | :--- | :--- | :--- |
-| `eslint` | Linter Core | `@react-native/eslint-config` が `eslint: ^8.0.0 \|\| ^9.0.0` を要求。v10 は peerDependency 破壊となるため **メジャー更新 ignore**。9.x 内の minor/patch は可。 |
-| `jest`, `@types/jest` | Test Runner & Types | `jest-expo` および `@react-native/jest-preset` が Jest 30 系に依存。v31 はロックファイル肥大化と二重管理を招くため **メジャー更新 ignore**。 |
+| `eslint` | Linter Core | `@react-native/eslint-config` が `eslint: ^8.0.0 \|\| ^9.0.0` を要求。v10 は peerDependency 破壊となるため **メジャー更新 ignore**。9.x 内の minor/patch は `npm-minor-patch` グループに含めて週次配信。 |
+| `jest`, `@types/jest` | Test Runner & Types | `jest-expo` および `@react-native/jest-preset` が Jest 30 系に依存。v31 はロックファイル肥大化と二重管理を招くため **メジャー更新 ignore**。30.x 内の minor/patch は `npm-minor-patch` グループに含めて週次配信。 |
 | `@react-native/eslint-config` | RN Tooling | React Native 公式 ESLint 設定。React Native 本体更新時に手動追従。 |
 | `@react-native/jest-preset` | RN Tooling | `jest-expo` から厳格に peerDependency 指定されているため手動管理。 |
-| `@testing-library/react-native` | Testing Tooling | React Native テストユーティリティ（非ネイティブ）。メジャー更新は React / RN 互換境界を跨ぐ可能性があるため **メジャー更新 ignore**。minor / patch は `tooling` グループで安全に自動配信。 |
+| `@testing-library/react-native` | Testing Tooling | React Native テストユーティリティ（非ネイティブ）。メジャー更新は React / RN 互換境界を跨ぐ可能性があるため **メジャー更新 ignore**。minor / patch は `npm-minor-patch` グループで安全に自動配信。 |
 | `@react-native-community/cli` | RN Tooling | React Native CLI ツール。本体と連動。 |
 | `jest-environment-jsdom` | Test Environment | `package.json` の `overrides` で jsdom バージョンを固定しているため手動管理。 |
 
 ### Tier 3: Pure JS / TS Tooling & Safe Ecosystem Libraries (Dependabot 自動化)
-ネイティブコードを持たず、peerDependency 競合リスクの低い純粋な JS / TS ライブラリです。Dependabot による **minor / patch のグループ更新** を適用します。
+ネイティブコードを持たず、peerDependency 競合リスクの低い純粋な JS / TS ライブラリです。従来分割していた `tooling` / `react-navigation` / `runtime-utils` の 3 グループは単一の **`npm-minor-patch` グループ**（`patterns: ["*"]`, `update-types: ["minor", "patch"]`）に統合し、ignore 対象外の npm minor / patch 更新（Tier 2 の許可分を含む）を週 1 回 1 つの PR にまとめて配信します。メジャー更新はグループ対象外（個別 PR で手動確認）です。
 
 | パッケージ名 / グループ | 分類 | 運用方針 |
 | :--- | :--- | :--- |
-| `prettier`, `knip`, `semver` | Pure Tooling | `tooling` グループとして minor/patch を週次配信。 |
-| `@typescript-eslint/*`<br>`eslint-config-prettier`<br>`eslint-plugin-react-hooks` | Linter Plugins | `tooling` グループとして minor/patch を週次配信。 |
-| `typescript` | Language Compiler | `~6.0.3`。マイナー/パッチ更新は CI 型検査 (`npm run type-check`) で検証。 |
-| `@react-navigation/*` | Navigation | 純粋な JS ナビゲーションロジック。`react-navigation` グループで minor/patch 更新。メジャーは手動。 |
-| `piexifjs` | Pure JS Runtime Lib | EXIF 操作の純粋 JS ライブラリ。`runtime-utils` グループで minor/patch 更新。 |
+| `prettier`, `knip`, `semver` | Pure Tooling | `npm-minor-patch` グループとして minor/patch を週次配信。 |
+| `@typescript-eslint/*`<br>`eslint-config-prettier`<br>`eslint-plugin-react-hooks` | Linter Plugins | `npm-minor-patch` グループとして minor/patch を週次配信。 |
+| `typescript` | Language Compiler | `~6.0.3`。マイナー/パッチ更新は `npm-minor-patch` グループで週次配信し、CI 型検査 (`npm run type-check`) で検証。 |
+| `@react-navigation/*` | Navigation | 純粋な JS ナビゲーションロジック。`npm-minor-patch` グループで minor/patch 更新。メジャーは手動。 |
+| `piexifjs` | Pure JS Runtime Lib | EXIF 操作の純粋 JS ライブラリ。`npm-minor-patch` グループで minor/patch 更新。 |
 
 ### Tier 4: CI & GitHub Actions (Dependabot 週次更新)
 GitHub Actions のワークフロー（`actions/checkout`, `actions/setup-node` 等）は安定しており、CI 実行時に即座に成否が検証できるため、週次（月曜 08:15 JST）の更新を維持します。
