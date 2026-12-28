@@ -38,6 +38,63 @@ const BLOCKED_DEV_NATIVE_TOOLS = new Set([
 ]);
 
 /**
+ * Explicit allowlist of known pure-JS packages whose removal may pass OTA / CI
+ * checks when strictly transitive (absent from root package.json / lockfile root
+ * sections) and free of install scripts or symlinked entries.
+ *
+ * Addition rule: Any future PR adding a package here MUST include objective
+ * evidence in the PR body confirming the package is pure JS (no android/,
+ * ios/*.podspec, expo-module.config.json, react-native.config.*, app.plugin.*,
+ * codegenConfig, binding.gyp, or install scripts).
+ */
+const REMOVABLE_PURE_JS_TRANSITIVE_PACKAGES = new Set([
+  // React 16-18 shim for useSyncExternalStore (built into React 19); pure JS only.
+  'use-sync-external-store',
+]);
+
+/**
+ * Returns true when `pkgName` is declared directly in a root manifest/lockfile entry.
+ */
+function isDirectRootDependency(rootEntry, pkgName) {
+  if (!rootEntry || typeof rootEntry !== 'object') {
+    return false;
+  }
+  const sections = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'];
+  return sections.some(
+    section =>
+      rootEntry[section] &&
+      typeof rootEntry[section] === 'object' &&
+      Object.prototype.hasOwnProperty.call(rootEntry[section], pkgName)
+  );
+}
+
+/**
+ * Returns true only when removing `pkgName` from the lockfile matches the explicit
+ * pure-JS transitive allowlist and satisfies all fail-closed safety preconditions.
+ */
+function isAllowedRemovedPureJsTransitivePackage(pkgName, baseEntry, baseRootEntry, headRootEntry) {
+  if (!REMOVABLE_PURE_JS_TRANSITIVE_PACKAGES.has(pkgName)) {
+    return false;
+  }
+  if (isBlockedDevNativeTool(pkgName) || isTier1NativePackageName(pkgName)) {
+    return false;
+  }
+  if (!baseEntry || typeof baseEntry !== 'object') {
+    return false;
+  }
+  if (baseEntry.hasInstallScript === true || baseEntry.link === true) {
+    return false;
+  }
+  if (
+    isDirectRootDependency(baseRootEntry, pkgName) ||
+    isDirectRootDependency(headRootEntry, pkgName)
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/**
  * Returns true when a package name belongs to Tier 1 Expo / React Native / core native modules.
  */
 function isTier1NativePackageName(name) {
@@ -362,6 +419,7 @@ function inspectLockfileChanges({ rootDir, baseRef }) {
   const reasons = [];
   const verifiedPureJsPackages = new Set();
   const devOnlyPackages = new Set();
+  const removedPureJsPackages = new Set();
   const changedPackageNames = new Set();
 
   let baseLock;
@@ -375,6 +433,7 @@ function inspectLockfileChanges({ rootDir, baseRef }) {
       reasons,
       verifiedPureJsPackages: [],
       devOnlyPackages: [],
+      removedPureJsPackages: [],
       changedPackageNames,
     };
   }
@@ -387,6 +446,7 @@ function inspectLockfileChanges({ rootDir, baseRef }) {
       reasons,
       verifiedPureJsPackages: [],
       devOnlyPackages: [],
+      removedPureJsPackages: [],
       changedPackageNames,
     };
   }
@@ -407,6 +467,7 @@ function inspectLockfileChanges({ rootDir, baseRef }) {
       reasons,
       verifiedPureJsPackages: [],
       devOnlyPackages: [],
+      removedPureJsPackages: [],
       changedPackageNames,
     };
   }
@@ -458,9 +519,15 @@ function inspectLockfileChanges({ rootDir, baseRef }) {
 
     if (!headEntry) {
       if (!packagePresenceInHead.has(pkgName)) {
-        reasons.push(
-          `${pkgName}: removed from lockfile; cannot verify removed package for native code`
-        );
+        if (
+          isAllowedRemovedPureJsTransitivePackage(pkgName, baseEntry, baseRootEntry, headRootEntry)
+        ) {
+          removedPureJsPackages.add(pkgName);
+        } else {
+          reasons.push(
+            `${pkgName}: removed from lockfile; cannot verify removed package for native code`
+          );
+        }
       }
       continue;
     }
@@ -497,6 +564,7 @@ function inspectLockfileChanges({ rootDir, baseRef }) {
     reasons,
     verifiedPureJsPackages: Array.from(verifiedPureJsPackages),
     devOnlyPackages: Array.from(devOnlyPackages),
+    removedPureJsPackages: Array.from(removedPureJsPackages),
     changedPackageNames,
   };
 }
@@ -608,6 +676,7 @@ function evaluateNativeChanges({ rootDir, baseRef, diffTarget, mode = 'ota' }) {
       dependencyReasons: [`git: invalid or unresolved base ref '${baseRef}' (${error.message})`],
       verifiedPureJsPackages: [],
       devOnlyPackages: [],
+      removedPureJsPackages: [],
     };
   }
 
@@ -626,6 +695,7 @@ function evaluateNativeChanges({ rootDir, baseRef, diffTarget, mode = 'ota' }) {
       dependencyReasons: [`git: failed to diff against '${resolvedDiffTarget}' (${error.message})`],
       verifiedPureJsPackages: [],
       devOnlyPackages: [],
+      removedPureJsPackages: [],
     };
   }
 
@@ -642,6 +712,7 @@ function evaluateNativeChanges({ rootDir, baseRef, diffTarget, mode = 'ota' }) {
       dependencyReasons: [],
       verifiedPureJsPackages: [],
       devOnlyPackages: [],
+      removedPureJsPackages: [],
     };
   }
 
@@ -656,6 +727,7 @@ function evaluateNativeChanges({ rootDir, baseRef, diffTarget, mode = 'ota' }) {
       dependencyReasons: [],
       verifiedPureJsPackages: [],
       devOnlyPackages: [],
+      removedPureJsPackages: [],
     };
   }
 
@@ -670,12 +742,14 @@ function evaluateNativeChanges({ rootDir, baseRef, diffTarget, mode = 'ota' }) {
       dependencyReasons: [],
       verifiedPureJsPackages: [],
       devOnlyPackages: [],
+      removedPureJsPackages: [],
     };
   }
 
   const dependencyReasons = [];
   const verifiedPureJs = new Set();
   const devOnly = new Set();
+  const removedPureJs = new Set();
 
   let lockfileResult = null;
   if (lockfileChanged) {
@@ -683,6 +757,7 @@ function evaluateNativeChanges({ rootDir, baseRef, diffTarget, mode = 'ota' }) {
     dependencyReasons.push(...lockfileResult.reasons);
     lockfileResult.verifiedPureJsPackages.forEach(pkg => verifiedPureJs.add(pkg));
     lockfileResult.devOnlyPackages.forEach(pkg => devOnly.add(pkg));
+    lockfileResult.removedPureJsPackages.forEach(pkg => removedPureJs.add(pkg));
   }
 
   if (packageJsonChanged) {
@@ -699,6 +774,7 @@ function evaluateNativeChanges({ rootDir, baseRef, diffTarget, mode = 'ota' }) {
     dependencyReasons,
     verifiedPureJsPackages: Array.from(verifiedPureJs),
     devOnlyPackages: Array.from(devOnly),
+    removedPureJsPackages: Array.from(removedPureJs),
   };
 }
 
@@ -786,6 +862,11 @@ function main() {
       `  ✓ Verified pure-JS dependency changes on disk (${result.verifiedPureJsPackages.join(', ')}).`
     );
   }
+  if (result.removedPureJsPackages.length > 0) {
+    console.log(
+      `  ✓ Allowed removal of known pure-JS transitive dependency (${result.removedPureJsPackages.join(', ')}).`
+    );
+  }
   process.exit(0);
 }
 
@@ -794,10 +875,12 @@ if (require.main === module) {
 }
 
 module.exports = {
+  REMOVABLE_PURE_JS_TRANSITIVE_PACKAGES,
   STATIC_NATIVE_PATTERNS,
   evaluateNativeChanges,
   extractPackageNameFromLockKey,
   inspectInstalledPackage,
+  isAllowedRemovedPureJsTransitivePackage,
   isBlockedDevNativeTool,
   isTier1NativePackageName,
 };
