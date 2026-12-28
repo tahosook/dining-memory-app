@@ -53,41 +53,84 @@ const REMOVABLE_PURE_JS_TRANSITIVE_PACKAGES = new Set([
 ]);
 
 /**
+ * Returns true when `value` is a non-null, non-array object.
+ */
+function isPlainObject(value) {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+}
+
+const ROOT_DEPENDENCY_SECTIONS = [
+  'dependencies',
+  'devDependencies',
+  'optionalDependencies',
+  'peerDependencies',
+];
+
+/**
+ * Returns true when `rootEntry` is a plain object whose dependency sections are
+ * either omitted or plain objects.
+ */
+function hasValidDependencySections(rootEntry) {
+  if (!isPlainObject(rootEntry)) {
+    return false;
+  }
+  return ROOT_DEPENDENCY_SECTIONS.every(
+    section => rootEntry[section] === undefined || isPlainObject(rootEntry[section])
+  );
+}
+
+/**
  * Returns true when `pkgName` is declared directly in a root manifest/lockfile entry.
  */
 function isDirectRootDependency(rootEntry, pkgName) {
-  if (!rootEntry || typeof rootEntry !== 'object') {
+  if (!isPlainObject(rootEntry)) {
     return false;
   }
-  const sections = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'];
-  return sections.some(
+  return ROOT_DEPENDENCY_SECTIONS.some(
     section =>
-      rootEntry[section] &&
-      typeof rootEntry[section] === 'object' &&
+      isPlainObject(rootEntry[section]) &&
       Object.prototype.hasOwnProperty.call(rootEntry[section], pkgName)
   );
 }
 
 /**
  * Returns true only when removing `pkgName` from the lockfile matches the explicit
- * pure-JS transitive allowlist and satisfies all fail-closed safety preconditions.
+ * pure-JS transitive allowlist and satisfies all fail-closed safety preconditions
+ * against both package-lock.json root entries and package.json manifests.
  */
-function isAllowedRemovedPureJsTransitivePackage(pkgName, baseEntry, baseRootEntry, headRootEntry) {
+function isAllowedRemovedPureJsTransitivePackage(
+  pkgName,
+  baseEntry,
+  baseRootEntry,
+  headRootEntry,
+  basePkg,
+  headPkg
+) {
   if (!REMOVABLE_PURE_JS_TRANSITIVE_PACKAGES.has(pkgName)) {
     return false;
   }
   if (isBlockedDevNativeTool(pkgName) || isTier1NativePackageName(pkgName)) {
     return false;
   }
-  if (!baseEntry || typeof baseEntry !== 'object') {
+  if (!isPlainObject(baseEntry)) {
     return false;
   }
   if (baseEntry.hasInstallScript === true || baseEntry.link === true) {
     return false;
   }
   if (
+    !hasValidDependencySections(baseRootEntry) ||
+    !hasValidDependencySections(headRootEntry) ||
+    !hasValidDependencySections(basePkg) ||
+    !hasValidDependencySections(headPkg)
+  ) {
+    return false;
+  }
+  if (
     isDirectRootDependency(baseRootEntry, pkgName) ||
-    isDirectRootDependency(headRootEntry, pkgName)
+    isDirectRootDependency(headRootEntry, pkgName) ||
+    isDirectRootDependency(basePkg, pkgName) ||
+    isDirectRootDependency(headPkg, pkgName)
   ) {
     return false;
   }
@@ -494,6 +537,36 @@ function inspectLockfileChanges({ rootDir, baseRef }) {
     }
   }
 
+  let rootManifestsCache = null;
+  function loadRootManifests() {
+    if (rootManifestsCache) {
+      return rootManifestsCache;
+    }
+    const errors = [];
+    let basePkg = null;
+    let headPkg = null;
+    try {
+      basePkg = readGitFileJson(rootDir, baseRef, 'package.json');
+      if (!isPlainObject(basePkg)) {
+        errors.push(`package.json: invalid JSON root at ${baseRef}`);
+        basePkg = null;
+      }
+    } catch (error) {
+      errors.push(`package.json: failed to read at ${baseRef} (${error.message})`);
+    }
+    try {
+      headPkg = readHeadFileJson(rootDir, 'package.json');
+      if (!isPlainObject(headPkg)) {
+        errors.push('package.json: invalid JSON root in HEAD/working tree');
+        headPkg = null;
+      }
+    } catch (error) {
+      errors.push(`package.json: failed to read HEAD file (${error.message})`);
+    }
+    rootManifestsCache = { basePkg, headPkg, errors };
+    return rootManifestsCache;
+  }
+
   for (const lockKey of allKeys) {
     if (!lockKey) {
       continue;
@@ -519,10 +592,28 @@ function inspectLockfileChanges({ rootDir, baseRef }) {
 
     if (!headEntry) {
       if (!packagePresenceInHead.has(pkgName)) {
-        if (
-          isAllowedRemovedPureJsTransitivePackage(pkgName, baseEntry, baseRootEntry, headRootEntry)
-        ) {
-          removedPureJsPackages.add(pkgName);
+        if (REMOVABLE_PURE_JS_TRANSITIVE_PACKAGES.has(pkgName)) {
+          const manifests = loadRootManifests();
+          if (manifests.errors.length > 0) {
+            reasons.push(
+              `${pkgName}: removed from lockfile; cannot verify transitive removal (${manifests.errors.join('; ')})`
+            );
+          } else if (
+            isAllowedRemovedPureJsTransitivePackage(
+              pkgName,
+              baseEntry,
+              baseRootEntry,
+              headRootEntry,
+              manifests.basePkg,
+              manifests.headPkg
+            )
+          ) {
+            removedPureJsPackages.add(pkgName);
+          } else {
+            reasons.push(
+              `${pkgName}: removed from lockfile; cannot verify removed package for native code`
+            );
+          }
         } else {
           reasons.push(
             `${pkgName}: removed from lockfile; cannot verify removed package for native code`

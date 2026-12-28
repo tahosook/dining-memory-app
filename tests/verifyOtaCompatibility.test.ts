@@ -1445,6 +1445,8 @@ describe('verify-ota-compatibility.sh', () => {
         'use-sync-external-store',
         { version: '1.7.0' },
         {},
+        {},
+        {},
         {}
       )
     ).toBe(true);
@@ -1452,6 +1454,8 @@ describe('verify-ota-compatibility.sh', () => {
       isAllowedRemovedPureJsTransitivePackage(
         'use-sync-external-store',
         { version: '1.7.0', link: true },
+        {},
+        {},
         {},
         {}
       )
@@ -1461,17 +1465,21 @@ describe('verify-ota-compatibility.sh', () => {
         'use-sync-external-store',
         { version: '1.7.0', hasInstallScript: true },
         {},
+        {},
+        {},
         {}
       )
     ).toBe(false);
-    expect(isAllowedRemovedPureJsTransitivePackage('use-sync-external-store', null, {}, {})).toBe(
-      false
-    );
+    expect(
+      isAllowedRemovedPureJsTransitivePackage('use-sync-external-store', null, {}, {}, {}, {})
+    ).toBe(false);
     expect(
       isAllowedRemovedPureJsTransitivePackage(
         'use-sync-external-store',
         { version: '1.7.0' },
         { devDependencies: { 'use-sync-external-store': '^1.7.0' } },
+        {},
+        {},
         {}
       )
     ).toBe(false);
@@ -1480,13 +1488,76 @@ describe('verify-ota-compatibility.sh', () => {
         'use-sync-external-store',
         { version: '1.7.0' },
         {},
-        { dependencies: { 'use-sync-external-store': '^1.7.0' } }
+        { dependencies: { 'use-sync-external-store': '^1.7.0' } },
+        {},
+        {}
+      )
+    ).toBe(false);
+    // Reject when declared in any package.json dependency section (even if lockfile root omits it)
+    for (const section of [
+      'dependencies',
+      'devDependencies',
+      'peerDependencies',
+      'optionalDependencies',
+    ]) {
+      expect(
+        isAllowedRemovedPureJsTransitivePackage(
+          'use-sync-external-store',
+          { version: '1.7.0' },
+          {},
+          {},
+          { [section]: { 'use-sync-external-store': '^1.7.0' } },
+          {}
+        )
+      ).toBe(false);
+      expect(
+        isAllowedRemovedPureJsTransitivePackage(
+          'use-sync-external-store',
+          { version: '1.7.0' },
+          {},
+          {},
+          {},
+          { [section]: { 'use-sync-external-store': '^1.7.0' } }
+        )
+      ).toBe(false);
+    }
+    // Reject when package.json manifests are missing or malformed (fail-closed)
+    expect(
+      isAllowedRemovedPureJsTransitivePackage(
+        'use-sync-external-store',
+        { version: '1.7.0' },
+        {},
+        {},
+        null,
+        {}
+      )
+    ).toBe(false);
+    expect(
+      isAllowedRemovedPureJsTransitivePackage(
+        'use-sync-external-store',
+        { version: '1.7.0' },
+        {},
+        {},
+        {},
+        null
+      )
+    ).toBe(false);
+    expect(
+      isAllowedRemovedPureJsTransitivePackage(
+        'use-sync-external-store',
+        { version: '1.7.0' },
+        {},
+        {},
+        { dependencies: [] },
+        {}
       )
     ).toBe(false);
     expect(
       isAllowedRemovedPureJsTransitivePackage(
         'expo-modules-autolinking',
         { version: '1.0.0' },
+        {},
+        {},
         {},
         {}
       )
@@ -1496,8 +1567,260 @@ describe('verify-ota-compatibility.sh', () => {
         'react-native-reanimated',
         { version: '1.0.0' },
         {},
+        {},
+        {},
         {}
       )
     ).toBe(false);
+  });
+
+  test('fails closed when allowlisted package remains in package.json or manifest cannot be parsed', () => {
+    // 1. Lockfile root omits use-sync-external-store, but package.json still declares it (unchanged manifest)
+    const mismatchRepoDir = setupTestRepo('allowlisted-package-json-mismatch-test');
+    fs.writeFileSync(
+      path.join(mismatchRepoDir, 'package.json'),
+      JSON.stringify(
+        {
+          name: 'dining-memory',
+          version: '1.0.0',
+          dependencies: {
+            react: '18.3.1',
+            'react-native': '0.76.7',
+            expo: '~52.0.0',
+            'use-sync-external-store': '^1.7.0',
+          },
+        },
+        null,
+        2
+      )
+    );
+    fs.writeFileSync(
+      path.join(mismatchRepoDir, 'package-lock.json'),
+      JSON.stringify(
+        {
+          name: 'dining-memory',
+          version: '1.0.0',
+          lockfileVersion: 3,
+          packages: {
+            '': {
+              dependencies: {
+                react: '18.3.1',
+                'react-native': '0.76.7',
+                expo: '~52.0.0',
+              },
+            },
+            'node_modules/use-sync-external-store': {
+              version: '1.7.0',
+            },
+          },
+        },
+        null,
+        2
+      )
+    );
+    spawnSync('git', ['add', 'package.json', 'package-lock.json'], {
+      cwd: mismatchRepoDir,
+      encoding: 'utf-8',
+    });
+    spawnSync('git', ['commit', '-m', 'add mismatched manifest and lockfile'], {
+      cwd: mismatchRepoDir,
+      encoding: 'utf-8',
+    });
+
+    // Only lockfile changes, removing use-sync-external-store while package.json still declares it
+    fs.writeFileSync(
+      path.join(mismatchRepoDir, 'package-lock.json'),
+      JSON.stringify(
+        {
+          name: 'dining-memory',
+          version: '1.0.0',
+          lockfileVersion: 3,
+          packages: {
+            '': {
+              dependencies: {
+                react: '18.3.1',
+                'react-native': '0.76.7',
+                expo: '~52.0.0',
+              },
+            },
+          },
+        },
+        null,
+        2
+      )
+    );
+    spawnSync('git', ['commit', '-am', 'remove use-sync-external-store from lockfile only'], {
+      cwd: mismatchRepoDir,
+      encoding: 'utf-8',
+    });
+
+    const mismatchRes = spawnSync('bash', [scriptPath, '--base', 'HEAD~1'], {
+      cwd: mismatchRepoDir,
+      env: { ...process.env, ROOT_DIR: mismatchRepoDir },
+      encoding: 'utf-8',
+    });
+    expect(mismatchRes.status).toBe(1);
+    expect(mismatchRes.stderr).toContain('use-sync-external-store');
+    expect(mismatchRes.stderr).toContain('cannot verify removed package for native code');
+
+    // 2. Unparseable package.json at HEAD (working tree / commit) -> fail closed
+    const badHeadRepoDir = setupTestRepo('allowlisted-unparseable-head-manifest-test');
+    fs.writeFileSync(
+      path.join(badHeadRepoDir, 'package-lock.json'),
+      JSON.stringify(
+        {
+          name: 'dining-memory',
+          version: '1.0.0',
+          lockfileVersion: 3,
+          packages: {
+            '': {
+              dependencies: {
+                react: '18.3.1',
+                'react-native': '0.76.7',
+                expo: '~52.0.0',
+              },
+            },
+            'node_modules/use-sync-external-store': {
+              version: '1.7.0',
+            },
+          },
+        },
+        null,
+        2
+      )
+    );
+    spawnSync('git', ['add', 'package-lock.json'], { cwd: badHeadRepoDir, encoding: 'utf-8' });
+    spawnSync('git', ['commit', '-m', 'add lockfile with transitive shim'], {
+      cwd: badHeadRepoDir,
+      encoding: 'utf-8',
+    });
+    fs.writeFileSync(path.join(badHeadRepoDir, 'package.json'), '{ invalid json');
+    fs.writeFileSync(
+      path.join(badHeadRepoDir, 'package-lock.json'),
+      JSON.stringify(
+        {
+          name: 'dining-memory',
+          version: '1.0.0',
+          lockfileVersion: 3,
+          packages: {
+            '': {
+              dependencies: {
+                react: '18.3.1',
+                'react-native': '0.76.7',
+                expo: '~52.0.0',
+              },
+            },
+          },
+        },
+        null,
+        2
+      )
+    );
+    spawnSync('git', ['commit', '-am', 'corrupt package.json and remove transitive shim'], {
+      cwd: badHeadRepoDir,
+      encoding: 'utf-8',
+    });
+
+    const badHeadRes = spawnSync('bash', [scriptPath, '--base', 'HEAD~1'], {
+      cwd: badHeadRepoDir,
+      env: { ...process.env, ROOT_DIR: badHeadRepoDir },
+      encoding: 'utf-8',
+    });
+    expect(badHeadRes.status).toBe(1);
+
+    const badHeadCheckRes = spawnSync(
+      process.execPath,
+      [checkNativeScriptPath, '--mode', 'ota', '--root', badHeadRepoDir, '--base', 'HEAD~1'],
+      { encoding: 'utf-8' }
+    );
+    expect(badHeadCheckRes.status).toBe(2);
+    expect(badHeadCheckRes.stderr).toContain('use-sync-external-store');
+    expect(badHeadCheckRes.stderr).toContain('failed to read HEAD file');
+
+    // 3. Unparseable package.json at baseRef (HEAD~1) -> fail closed
+    const badBaseRepoDir = setupTestRepo('allowlisted-unparseable-base-manifest-test');
+    fs.writeFileSync(path.join(badBaseRepoDir, 'package.json'), '{ invalid json');
+    fs.writeFileSync(
+      path.join(badBaseRepoDir, 'package-lock.json'),
+      JSON.stringify(
+        {
+          name: 'dining-memory',
+          version: '1.0.0',
+          lockfileVersion: 3,
+          packages: {
+            '': {
+              dependencies: {
+                react: '18.3.1',
+                'react-native': '0.76.7',
+                expo: '~52.0.0',
+              },
+            },
+            'node_modules/use-sync-external-store': {
+              version: '1.7.0',
+            },
+          },
+        },
+        null,
+        2
+      )
+    );
+    spawnSync('git', ['add', 'package.json', 'package-lock.json'], {
+      cwd: badBaseRepoDir,
+      encoding: 'utf-8',
+    });
+    spawnSync('git', ['commit', '-m', 'commit invalid base package.json and lockfile'], {
+      cwd: badBaseRepoDir,
+      encoding: 'utf-8',
+    });
+    fs.writeFileSync(
+      path.join(badBaseRepoDir, 'package.json'),
+      JSON.stringify(
+        {
+          name: 'dining-memory',
+          version: '1.0.0',
+          dependencies: {
+            react: '18.3.1',
+            'react-native': '0.76.7',
+            expo: '~52.0.0',
+          },
+        },
+        null,
+        2
+      )
+    );
+    fs.writeFileSync(
+      path.join(badBaseRepoDir, 'package-lock.json'),
+      JSON.stringify(
+        {
+          name: 'dining-memory',
+          version: '1.0.0',
+          lockfileVersion: 3,
+          packages: {
+            '': {
+              dependencies: {
+                react: '18.3.1',
+                'react-native': '0.76.7',
+                expo: '~52.0.0',
+              },
+            },
+          },
+        },
+        null,
+        2
+      )
+    );
+    spawnSync('git', ['commit', '-am', 'fix package.json and remove transitive shim'], {
+      cwd: badBaseRepoDir,
+      encoding: 'utf-8',
+    });
+
+    const badBaseRes = spawnSync('bash', [scriptPath, '--base', 'HEAD~1'], {
+      cwd: badBaseRepoDir,
+      env: { ...process.env, ROOT_DIR: badBaseRepoDir },
+      encoding: 'utf-8',
+    });
+    expect(badBaseRes.status).toBe(1);
+    expect(badBaseRes.stderr).toContain('use-sync-external-store');
+    expect(badBaseRes.stderr).toContain('failed to read at HEAD~1');
   });
 });
